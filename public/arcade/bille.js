@@ -121,7 +121,7 @@
         S.wait -= dt;
         if (S.wait <= 0) {
           S.wait = 0;
-          X.finish('Joueur ' + S.first.n + ' gagne la manche !');
+          X.finish('Joueur ' + S.first.n + ' gagne la manche !', '', S.first);
         }
       }
     },

@@ -81,6 +81,7 @@
           leaveMode(prevMode);
           enterMode(mode);
         }
+        syncPads();
         updateOverlay();
       } else if (m.t === 'input') {
         // Chaque téléphone est une manette à part : il a son héros, jusqu'à 4 joueurs.
@@ -119,9 +120,35 @@
   }
 
   // Les boutons d'une manette vont au jeu et aux petits jeux (chacun garde ses joueurs).
+  // À l'accueil, les manettes choisissent la carte : ◀ ▶ pour passer, Tir ou Saut pour lancer.
+  var homePrev = {};
+  function homeInput(src, mask) {
+    var was = homePrev[src] || 0;
+    homePrev[src] = mask;
+    var hit = mask & ~was;
+    var n = HOME_APPS.length;
+    if (hit & GAME.KEY.LEFT) homeSel = (homeSel + n - 1) % n;
+    if (hit & GAME.KEY.RIGHT) homeSel = (homeSel + 1) % n;
+    if (hit & (GAME.KEY.FIRE | GAME.KEY.JUMP)) chooseApp(homeSel);
+  }
+
   function setInput(src, mask) {
+    if (effMode() === 'home') {
+      homeInput(src, mask);
+      return;
+    }
     GAME.setInput(src, mask);
     if (window.ARCADE && effMode() === 'arcade') ARCADE.setInput(src, mask);
+  }
+
+  // Chaque manette branchée est un joueur, dans l'ordre d'arrivée : J1, J2, J3, J4.
+  function syncPads() {
+    var list = state && Array.isArray(state.padList) ? state.padList : [];
+    var mode = effMode();
+    list.forEach(function (src) {
+      if (mode === 'game') GAME.connect(src);
+      else if (mode === 'arcade' && window.ARCADE) ARCADE.connect(src);
+    });
   }
 
   function releaseInput(src) {
@@ -1080,7 +1107,7 @@
 
   var HOME_APPS = [
     { app: 'game', title: 'Jeu', sub: 'Plateformes sur tes murs' },
-    { app: 'arcade', title: 'Petits jeux', sub: '17 jeux : combat, quiz…' },
+    { app: 'arcade', title: 'Petits jeux', sub: '21 jeux : combat, tournoi, quiz…' },
     { app: 'view', title: 'Vue 3D', sub: 'Des objets en relief' },
     { app: 'ambiance', title: 'Ambiance', sub: 'Néon, feu, aurore, musique' }
   ];
@@ -1306,7 +1333,7 @@
     ctx.fillText((blink ? '▶ ' : '   ') + 'CHOISIS TON JEU', W / 2, H * 0.215);
     ctx.fillStyle = RETRO.dim;
     ctx.font = '600 ' + Math.round(H * 0.024) + 'px ' + BODY;
-    ctx.fillText('Sur ton téléphone, ou avec ← → puis OK', W / 2, H * 0.258);
+    ctx.fillText('Avec la manette : ◀ ▶ puis Tir (ou ← → puis OK)', W / 2, H * 0.258);
     homeCards().forEach(function (cd, i) {
       var on = i === homeSel;
       var lift = on ? cd.h * (0.025 + 0.02 * (Math.sin(t * 4) * 0.5 + 0.5)) : 0;

@@ -245,7 +245,10 @@
         S.finishT -= dt;
         if (S.finishT <= 0) {
           var first = S.order[0];
-          X.finish(first === S.bot ? 'Le robot gagne !' : 'Course terminée !');
+          // Le gagnant de la fête : le premier arrivé (même s'il a moins de points en tout).
+          var winner = null;
+          A.players.forEach(function (p) { if (S.cars[p.src] === first) winner = p; });
+          X.finish(first === S.bot ? 'Le robot gagne !' : 'Course terminée !', '', first === S.bot ? { label: 'Le robot', color: '#f4f4f8' } : winner || undefined);
         }
       }
     },

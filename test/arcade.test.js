@@ -44,7 +44,7 @@ function load() {
     GAME: { kit }
   };
   vm.createContext(sandbox);
-  const files = ['curves.js', 'templates.js', 'game/world.js', 'modes.js', 'arcade/arcade.js', 'arcade/outils.js', 'arcade/combat/persos.js']
+  const files = ['curves.js', 'templates.js', 'game/world.js', 'modes.js', 'arcade/arcade.js', 'arcade/outils.js', 'arcade/combat/persos.js', 'arcade/combat/moteur.js']
     .concat(fs.readdirSync(path.join(PUB, 'arcade')).filter((f) => f.endsWith('.js') && f !== 'arcade.js' && f !== 'outils.js').map((f) => 'arcade/' + f));
   for (const f of files) vm.runInContext(fs.readFileSync(path.join(PUB, f), 'utf8'), sandbox, { filename: f });
   return sandbox;
@@ -170,4 +170,89 @@ test('combat : à deux, on attend le joueur 2, puis pas d\'ordinateur', () => {
   assert.notStrictEqual(st.phase, 'choose');
   assert.strictEqual(st.fighters.length, 2);
   assert.ok(st.fighters.every((f) => !f.bot), 'pas d\'ordinateur');
+});
+
+// Un joueur automatique : valide les choix, fonce sur l'adversaire le plus proche et frappe.
+function brawl(S, id, players, seconds) {
+  const ctx = fakeContext();
+  const state = { shapes: ROOM, arcade: { game: id }, game: { floor: true }, pads: players };
+  S.ARCADE.enter();
+  for (let i = 1; i <= players; i++) S.ARCADE.aim('p' + i, 0.5, 0.5);
+  let A;
+  for (let t = 0; t < seconds; t += 1 / 30) {
+    const k = Math.round(t * 30);
+    A = S.ARCADE.debug();
+    const st = A.game && A.game.state;
+    for (let i = 1; i <= players; i++) {
+      let m = 0;
+      const f = st && st.fighters.find((x) => x.p && x.p.src === 'p' + i);
+      if (!st || st.phase === 'choose') m = (k + i * 3) % 12 === 0 ? 8 : 0;
+      else if (f) {
+        const foes = st.fighters.filter((o) => o !== f && !o.out && o.hp > 0 && (f.team == null || o.team !== f.team));
+        foes.sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x));
+        const o = foes[0];
+        if (o) {
+          const dx = o.x - f.x;
+          if (Math.abs(dx) > A.u * 0.9) m |= dx > 0 ? 2 : 1;
+          else if (k % 4 === 0) m |= 8;
+          if (o.y < f.y - A.u && k % 20 === 0) m |= 4;
+        }
+      }
+      S.ARCADE.setInput('p' + i, m);
+    }
+    S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
+    if (A.status === 'end') break;
+  }
+  return A;
+}
+
+test('jeux de combat : chacun va jusqu\'à la fin, avec un gagnant fêté', () => {
+  const S = load();
+  const colline = brawl(S, 'colline', 1, 200);
+  assert.strictEqual(colline.status, 'end', 'roi de la colline terminé');
+  assert.ok(colline.game.state.fighters.some((f) => f.score >= 25 || f.score > 0), 'des points sous la couronne');
+  assert.ok(colline.winner, 'un gagnant');
+
+  const survie = brawl(S, 'survie', 2, 400);
+  assert.ok(survie.game.waves.wave >= 2, 'au moins une vague passée (vague ' + survie.game.waves.wave + ')');
+  assert.ok(survie.game.waves.kills > 0, 'des ennemis battus');
+
+  const tournoi = brawl(S, 'tournoi', 1, 400);
+  assert.strictEqual(tournoi.status, 'end');
+  assert.ok(tournoi.game.tournoi.ladder.length === 6, 'six adversaires');
+
+  const ej = brawl(S, 'ejection', 1, 300);
+  assert.strictEqual(ej.status, 'end', 'éjection terminée');
+  assert.ok(ej.game.state.fighters.some((f) => f.out || f.lives < 3), 'quelqu\'un a été éjecté');
+  assert.ok(ej.confetti && ej.confetti.length, 'la fête de fin est prête');
+});
+
+test('fin de partie : à plusieurs, le joueur qui a le plus de points est annoncé et sa manette le sait', () => {
+  const S = load();
+  play(S, 'quiz', ROOM, 2, 3);
+  const A = S.ARCADE.debug();
+  A.status = 'play';
+  A.players[0].pts = 3;
+  A.players[1].pts = 7;
+  S.ARCADE.kit.finish('Fin du quiz !');
+  assert.strictEqual(A.winner, A.players[1]);
+  assert.strictEqual(A.players[1].won, true);
+  assert.strictEqual(A.players.filter((p) => p.won).length, 1);
+  const ctx = fakeContext();
+  S.ARCADE.frame(ctx, 1280, 720, 1 / 30, { shapes: ROOM, arcade: { game: 'quiz' }, game: { floor: true }, pads: 2 }, 1);
+  const hud = S.ARCADE.debug();
+  assert.ok(hud.endT > 0);
+});
+
+test('manettes branchées : chacune a son joueur tout de suite, sans appuyer', () => {
+  const S = load();
+  const ctx = fakeContext();
+  const state = { shapes: ROOM, arcade: { game: 'combat' }, game: { floor: true }, pads: 3 };
+  S.ARCADE.enter();
+  ['pad1', 'pad2', 'pad3'].forEach((src) => S.ARCADE.connect(src));
+  S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
+  const A = S.ARCADE.debug();
+  assert.strictEqual(A.players.map((p) => p.src + ':' + p.n).join(' '), 'pad1:1 pad2:2 pad3:3');
+  S.ARCADE.connect('pad2');
+  assert.strictEqual(A.players.length, 3, 'une manette déjà là ne compte qu\'une fois');
 });

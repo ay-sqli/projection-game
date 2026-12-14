@@ -75,10 +75,27 @@
     combat: {
       label: 'Combat', icon: '🥊', pad: 'move', a: 'Frapper', b: 'Saut', sub: '30 combattants, contre l\'ordinateur ou à deux',
       hint: 'Contre l\'ordinateur ou contre un joueur 2, avec 30 combattants au choix. Les meubles deviennent une arène. Frapper (garde appuyé pour tirer), Saut deux fois en l\'air, recule pour te protéger. Deux manches pour gagner.'
+    },
+    colline: {
+      label: 'Roi de la colline', icon: '👑', pad: 'move', a: 'Frapper', b: 'Saut', sub: 'Reste seul sous la couronne',
+      hint: 'Une couronne se pose sur un meuble : reste seul dessous pour marquer, et pousse les autres. Elle change de meuble de temps en temps. 25 points pour gagner.'
+    },
+    survie: {
+      label: 'Survie', icon: '🛡️', pad: 'move', a: 'Frapper', b: 'Saut', sub: 'Tous ensemble contre les vagues',
+      hint: 'Tous dans la même équipe contre des vagues d\'ennemis de plus en plus forts. Trois vies chacun : tenez le plus de vagues possible.'
+    },
+    tournoi: {
+      label: 'Tournoi', icon: '🏆', pad: 'move', a: 'Frapper', b: 'Saut', sub: 'Six combats jusqu\'au champion',
+      hint: 'Six adversaires de plus en plus forts, et un champion géant à la fin. À plusieurs, vous êtes dans la même équipe.'
+    },
+    ejection: {
+      label: 'Éjection', icon: '💥', pad: 'move', a: 'Frapper', b: 'Saut', sub: 'Sors ton adversaire du mur',
+      hint: 'Les coups font monter un pourcentage : plus il est haut, plus on vole loin. Sors l\'autre du mur ! Trois vies chacun.'
     }
   };
   var ARCADE_ORDER = ['lampe', 'cibles', 'bille', 'defense', 'briques', 'serpent', 'quiz', 'memoire', 'couleurs', 'tour',
-    'chaine', 'course', 'peche', 'enigme', 'fenetre', 'piegeur', 'combat'];
+    'chaine', 'course', 'peche', 'enigme', 'fenetre', 'piegeur', 'combat', 'colline',
+    'survie', 'tournoi', 'ejection'];
 
   // Ambiances : rien à gagner, des animations qui suivent les formes calées.
   var AMBIANCE = {

@@ -34,6 +34,8 @@
     font: 900 13px/1 var(--font-display); color: var(--ink); box-shadow: 0 2px 0 var(--ink);
   }
   #player[hidden] { display: none; }
+  /* Une bande de la couleur du joueur tout en haut : on reconnaît sa manette d'un coup d'œil. */
+  body.hasMe { box-shadow: inset 0 7px 0 var(--me); }
   #hud {
     flex: 1; display: flex; align-items: center; gap: 16px; min-width: 0;
     font: 800 14px/1.1 var(--font-display); text-transform: uppercase; letter-spacing: .01em; white-space: nowrap;
@@ -59,7 +61,7 @@
   #tools { flex: none; display: flex; gap: 8px; }
   #tools button { min-height: 44px; min-width: 46px; padding: 0 11px; font-size: 14px; font-weight: 700; }
   #tools button[hidden] { display: none; }
-  #restart.confirm { background: var(--danger); color: var(--ink); }
+  #restart.confirm, #menu.confirm { background: var(--danger); color: var(--ink); }
   #gmBtn.on { background: var(--yellow); color: var(--ink); }
 
   #turn { display: none; margin: 0; text-align: center; color: var(--text-dim); font-size: 13px; font-weight: 600; }
@@ -233,6 +235,7 @@
     <button id="invite" class="c-blue" aria-label="Inviter un autre joueur">+ Joueur</button>
     <button id="pause" class="c-orange" aria-label="Pause">⏸</button>
     <button id="restart" class="c-orange" aria-label="Recommencer la partie">↻</button>
+    <button id="menu" class="c-red" aria-label="Quitter la partie et revenir au menu">☰ Menu</button>
     <button id="fs" aria-label="Plein écran">⛶</button>
   </div>
 </header>

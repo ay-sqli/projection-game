@@ -3,7 +3,7 @@
 Projection mapping dans une pièce avec un mini-projecteur. Les repères sont posés à la main depuis un téléphone, directement sur le mur, puis l'app s'en sert pour quatre choses :
 
 - **Jeu** : un jeu de plateforme 2D dont le terrain est fait des formes posées sur le mur. On y joue de 1 à 4 joueurs, chacun avec son téléphone (page « manette »), une manette branchée ou le clavier. Le jeu passe par le jour, l'après-midi, la fin de journée et la nuit, chacun avec son ciel, ses couleurs et ses sons.
-- **Petits jeux** (17) : lampe torche, tir aux cibles, bille à guider, défense de base, casse-briques, serpent de lumière, quiz des meubles, mémoire lumineuse, guerre des couleurs, tour en équilibre, réaction en chaîne, course autour des meubles, pêche au mur, énigme de la pièce, fenêtre magique, le piégeur (un joueur pose les pièges au viseur, les autres courent) et le combat (contre l'ordinateur ou contre un joueur 2, 30 combattants au choix, les meubles servent d'arène, deux manches pour gagner), joués sur les mêmes formes.
+- **Petits jeux** (21) : lampe torche, tir aux cibles, bille à guider, défense de base, casse-briques, serpent de lumière, quiz des meubles, mémoire lumineuse, guerre des couleurs, tour en équilibre, réaction en chaîne, course autour des meubles, pêche au mur, énigme de la pièce, fenêtre magique, le piégeur (un joueur pose les pièges au viseur, les autres courent) et le combat (contre l'ordinateur ou contre un joueur 2, 30 combattants au choix, les meubles servent d'arène, deux manches pour gagner), et trois autres jeux de combat avec les mêmes personnages : roi de la colline, survie contre des vagues d'ennemis, tournoi jusqu'au champion, éjection (on gagne en sortant l'autre du mur). Joués sur les mêmes formes. À la fin de chaque partie, une fête annonce le gagnant (confettis, feux d'artifice, classement), et son téléphone vibre.
 - **Vue 3D immersive** : des scènes en anamorphose sur un coin de pièce, calculées pour la place du spectateur : un cube qui flotte devant le coin, le coin qui s'ouvre sur une salle, un aquarium, une fenêtre sur l'espace, un mur qui tombe brique par brique, la pièce qui se remplit d'eau.
 - **Ambiance** : des animations qui suivent les contours des meubles (néon, construction, feu de cheminée, aurore boréale, musique).
 
@@ -37,7 +37,8 @@ Pour essayer la version sans PC en local, comme sur GitHub Pages : `npm run page
 ## Jouer à plusieurs
 
 - Chaque téléphone qui ouvre la manette, chaque manette branchée au projecteur et le clavier sont des manettes à part.
-- Une manette rejoint la partie en appuyant sur un bouton, jusqu'à 4 joueurs. Chaque joueur a sa couleur et son repère (J1 à J4) au-dessus de la tête, et ses propres cœurs ; le score est commun.
+- Chaque téléphone manette branché devient tout seul un joueur, dans l'ordre d'arrivée (Joueur 1 à 4) : le nombre de joueurs de la partie suit les manettes connectées. La manette affiche son numéro et une bande de sa couleur. Une manette branchée au projecteur rejoint en appuyant sur un bouton. Chaque joueur a sa couleur et son repère (J1 à J4) au-dessus de la tête, et ses propres cœurs ; le score est commun.
+- À l'accueil, la manette choisit le jeu (◀ ▶ puis Tir). En partie, « ☰ Menu » (deux appuis) quitte la partie et revient à l'accueil.
 - Un joueur sans cœur est KO jusqu'au niveau suivant. La partie s'arrête quand tous les joueurs sont KO.
 - Pour inviter un ami, touche « + Joueur » sur la manette : il scanne le QR code affiché sur ton téléphone.
 

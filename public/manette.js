@@ -28,6 +28,8 @@
   const send = (m) => {
     if (ws && ws.readyState === 1) ws.send(JSON.stringify(m));
   };
+  let wonBefore = false;
+  let mySrc = '';
   const vibrate = (pattern) => {
     // Le navigateur refuse de vibrer tant que l'écran n'a pas été touché une première fois.
     const active = !navigator.userActivation || navigator.userActivation.hasBeenActive;
@@ -64,6 +66,9 @@
         }
         state = m.state;
         render();
+      } else if (m.t === 'you') {
+        mySrc = m.src;
+        render();
       } else if (m.t === 'hud') {
         hud = m.hud;
         for (const ev of m.events || []) {
@@ -99,11 +104,16 @@
     const inGame = !!state && state.app === 'game' && state.mode === 'game';
     const inArcade = !!state && state.mode === 'arcade';
     const arcade = inArcade && window.MODES ? MODES.ARCADE[(state.arcade && state.arcade.game) || 'lampe'] : null;
-    $('banner').hidden = !connected || !state || inGame || inArcade;
+    // À l'accueil, la manette sert à choisir dans le menu : pas de bandeau par-dessus.
+    $('banner').hidden = !connected || !state || inGame || inArcade || (state.app || 'home') === 'home';
     if (gmOn && !inGame) setGm(false);
 
     const h = hud || { player: 0, lives: 0, coins: 0, score: 0, level: 1, status: '' };
     if (h.gmTaken && gmOn) setGm(false);
+    // Le gagnant d'un petit jeu sent la victoire dans sa main.
+    const wonNow = inArcade && h.status === 'over' && !!h.won;
+    if (wonNow && !wonBefore) vibrate([80, 60, 80, 60, 220]);
+    wonBefore = wonNow;
     // Disposition : maître du jeu, viseur des petits jeux, ou manette du jeu de plateforme.
     // Certains petits jeux donnent à un joueur une autre manette que celle du jeu (h.pad).
     const padKind = arcade ? h.pad || arcade.pad : '';
@@ -132,12 +142,16 @@
     }
     if (layout === 'gm') drawGm(h.gm);
     if (layout === 'aim') placeDot();
-    const me = h.player || 0;
-    $('player').hidden = !me;
-    // Même repère que sur le mur (J1 à J4).
-    $('player').textContent = 'J' + me;
-    $('player').setAttribute('aria-label', 'Joueur ' + me);
-    document.documentElement.style.setProperty('--me', me ? COLORS[me - 1] : '');
+    // Mon numéro : celui du jeu en cours, sinon ma place dans la liste des manettes branchées.
+    const order = state && Array.isArray(state.padList) ? state.padList.indexOf(mySrc) : -1;
+    const me = inGame || inArcade ? h.player || 0 : 0;
+    const badge = me || (order >= 0 && order < 4 ? order + 1 : 0);
+    $('player').hidden = !badge;
+    // Même repère et même couleur que sur le mur (Joueur 1 à 4).
+    $('player').textContent = 'Joueur ' + badge;
+    $('player').setAttribute('aria-label', 'Tu es le joueur ' + badge);
+    document.documentElement.style.setProperty('--me', badge ? COLORS[badge - 1] : '');
+    document.body.classList.toggle('hasMe', !!badge);
     const hearts = $('hearts');
     hearts.textContent = '';
     // Contre les amis et dans les petits jeux, pas de cœurs : des étoiles ou des points.
@@ -166,9 +180,17 @@
     $('pause').textContent = h.status === 'pause' ? '▶' : '⏸';
     $('pause').setAttribute('aria-label', h.status === 'pause' ? 'Reprendre' : 'Pause');
 
+    const atHome = !!state && (state.app || 'home') === 'home';
+    // Le bouton Menu quitte la partie ; à l'accueil, il n'a rien à quitter.
+    $('menu').hidden = !connected || atHome;
+    $('pause').hidden = atHome;
+    $('restart').hidden = atHome;
+
     let msg = '';
     if (!connected) msg = NET.problem('pad') || 'Connexion au projecteur…';
+    else if (atHome) msg = 'Menu : ◀ ▶ pour choisir, Tir pour lancer.';
     else if (layout === 'gm') msg = 'Maître du jeu : choisis un piège, puis touche la carte pour le poser.';
+    else if (inArcade && arcade && h.status === 'over' && h.won) msg = '🏆 Tu as gagné ! Bravo ! Appuie sur Tir pour rejouer.';
     else if (inArcade && arcade) msg = h.msg || arcade.label + ' : ' + arcade.hint;
     else if (inGame && h.full) msg = 'La partie est complète : 4 joueurs jouent déjà.';
     else if (inGame && !me && h.status !== 'empty') msg = 'Appuie sur Saut pour rejoindre la partie.';
@@ -295,6 +317,25 @@
     confirmTimer = setTimeout(() => {
       b.classList.remove('confirm');
       b.textContent = '↻';
+    }, 2500);
+  };
+
+  // Quitter la partie et revenir au menu de l'accueil (deuxième appui pour confirmer).
+  let menuTimer = null;
+  $('menu').onclick = () => {
+    const b = $('menu');
+    if (b.classList.contains('confirm')) {
+      clearTimeout(menuTimer);
+      b.classList.remove('confirm');
+      b.textContent = '☰ Menu';
+      send({ t: 'app', app: 'home' });
+      return;
+    }
+    b.classList.add('confirm');
+    b.textContent = 'Quitter ?';
+    menuTimer = setTimeout(() => {
+      b.classList.remove('confirm');
+      b.textContent = '☰ Menu';
     }, 2500);
   };
 

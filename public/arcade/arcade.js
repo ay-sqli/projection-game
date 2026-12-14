@@ -119,9 +119,14 @@
     A.timer = 2.2;
     A.endText = '';
     A.endSmall = '';
+    A.winner = null;
+    A.confetti = null;
     A.players.forEach(function (p) {
       p.pts = 0;
       p.latch = 0;
+      p.won = false;
+      // Les vies sont propres à chaque jeu (la mémoire, la survie) : on repart sans.
+      p.lives = undefined;
     });
     A.left = A.game && A.game.duration ? A.game.duration : 0;
     if (A.game && A.world) A.game.start(A);
@@ -132,15 +137,21 @@
   }
 
   // Fin de la manche : le texte en grand, puis on rejoue avec Tir.
-  function finish(text, small) {
+  // Fin de partie. who : le gagnant (un joueur, ou { label, color, team }) ; sans who, c'est le joueur
+  // qui a le plus de points quand on est plusieurs ; who à false : pas de gagnant à fêter.
+  function finish(text, small, who) {
     if (A.status === 'end') return;
     A.status = 'end';
     A.timer = 2;
     A.endText = text || '';
     var best = A.players.slice().sort(function (a, b) { return b.pts - a.pts; });
-    if (!small && best.length > 1 && best[0].pts > best[1].pts) small = 'Joueur ' + best[0].n + ' gagne avec ' + best[0].pts + ' points !';
+    var lead = best.length > 1 && best[0].pts > best[1].pts ? best[0] : null;
+    A.winner = who || (who === false ? null : lead);
+    if (!small && A.winner) small = A.winner === lead ? lead.pts + (lead.pts > 1 ? ' points' : ' point') : '';
     else if (!small && best.length) small = best.length > 1 ? 'Égalité !' : best[0].pts + ' points';
     A.endSmall = small || '';
+    A.players.forEach(function (p) { p.won = !!A.winner && (A.winner === p || !!A.winner.team); });
+    startParty();
     if (Sound) Sound.play('win');
     A.events.push('win');
   }
@@ -200,6 +211,7 @@
       }
     } else if (A.status === 'end') {
       A.timer -= dt;
+      partyTick(dt);
     }
     if (A.game && A.game.update && A.status !== 'ready') A.game.update(A, A.status === 'play' ? dt : 0, dt);
     for (i = 0; i < A.parts.length; i++) {
@@ -374,8 +386,8 @@
       big = info ? info.icon + ' ' + info.label : '';
       small = info ? info.hint : '';
     } else if (A.status === 'end') {
-      big = A.endText;
-      small = A.endSmall + (A.timer <= 0 ? ' · Tir pour rejouer' : '');
+      drawParty(c, u);
+      return;
     } else if (A.paused) {
       big = 'Pause';
       small = 'Appuie sur ⏸ pour reprendre';
@@ -386,6 +398,139 @@
     c.fillRect(0, A.H * 0.4 - 1.2 * u, A.W, 2.9 * u);
     text(c, big, A.W / 2, A.H * 0.4, Math.min(0.95 * u, A.W / (big.length * 0.85)), 'center', null, true);
     if (small) text(c, small, A.W / 2, A.H * 0.4 + 1.1 * u, Math.min(0.42 * u, A.W / (small.length * 0.55)), 'center', '#fff4c2');
+    c.restore();
+  }
+
+  // ---------- la fête de fin : le gagnant en grand, des confettis et des feux d'artifice ----------
+
+  function winnerName() {
+    var w = A.winner;
+    if (!w) return '';
+    return w.label || 'Joueur ' + w.n;
+  }
+
+  function startParty() {
+    var w = A.winner;
+    var cols = w ? [w.color || '#ffd426', '#ffd426', '#ffffff', w.color || '#5ff2ff'] : ['#5ff2ff', '#ffd426', '#ff7ad9', '#5ee07a'];
+    A.endT = 0;
+    A.fwT = 0.2;
+    A.confetti = [];
+    for (var i = 0; i < 120; i++) {
+      A.confetti.push({
+        x: Math.random(), y: -Math.random() * 1.2, vy: 0.12 + Math.random() * 0.18, f: 2 + Math.random() * 3, ph: Math.random() * 6.3,
+        amp: 0.01 + Math.random() * 0.02, s: 0.08 + Math.random() * 0.1, color: cols[i % cols.length]
+      });
+    }
+  }
+
+  function partyTick(dt) {
+    A.endT = (A.endT || 0) + dt;
+    // Des feux d'artifice pendant les premières secondes.
+    A.fwT -= dt;
+    if (A.fwT <= 0 && A.endT < 5 && A.world) {
+      A.fwT = 0.45 + Math.random() * 0.3;
+      var col = A.winner && Math.random() < 0.6 ? A.winner.color || '#ffd426' : ['#ffd426', '#ffffff', '#5ff2ff', '#ff7ad9'][Math.floor(Math.random() * 4)];
+      sparks(A.W * (0.12 + Math.random() * 0.76), A.H * (0.12 + Math.random() * 0.3), col, 28);
+      if (Sound && A.endT < 3) Sound.tone('triangle', 500 + Math.random() * 500, 1400, 0.18, 0.03);
+    }
+  }
+
+  // Une entrée qui rebondit : grossit un peu trop, puis se pose.
+  function pop(t) {
+    if (t <= 0) return 0;
+    if (t > 0.9) return 1;
+    return 1 - Math.exp(-7 * t) * Math.cos(11 * t);
+  }
+
+  function drawParty(c, u) {
+    var t = A.endT || 0;
+    var w = A.winner;
+    var col = w ? w.color || '#ffd426' : '#5ff2ff';
+    var cx = A.W / 2;
+    var cy = A.H * 0.42;
+    var i;
+    c.save();
+    c.fillStyle = 'rgba(8,6,24,' + Math.min(0.6, t * 1.5).toFixed(2) + ')';
+    c.fillRect(0, 0, A.W, A.H);
+    // Des rayons de la couleur du gagnant, qui tournent doucement.
+    if (w) {
+      c.save();
+      c.translate(cx, cy);
+      c.rotate(t * 0.35);
+      c.globalAlpha = Math.min(0.22, t * 0.4);
+      c.fillStyle = col;
+      var R = Math.max(A.W, A.H);
+      for (i = 0; i < 14; i++) {
+        var a = (i / 14) * Math.PI * 2;
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.lineTo(Math.cos(a - 0.1) * R, Math.sin(a - 0.1) * R);
+        c.lineTo(Math.cos(a + 0.1) * R, Math.sin(a + 0.1) * R);
+        c.fill();
+      }
+      c.restore();
+    }
+    // Les confettis qui tombent en se balançant.
+    if (A.confetti) {
+      for (i = 0; i < A.confetti.length; i++) {
+        var q = A.confetti[i];
+        var y = ((q.y + q.vy * t) % 1.25) * A.H;
+        if (y < -u) continue;
+        var x = (q.x + Math.sin(t * q.f + q.ph) * q.amp) * A.W;
+        c.save();
+        c.translate(x, y);
+        c.rotate(t * q.f + q.ph);
+        c.scale(1, Math.abs(Math.sin(t * q.f * 1.3 + q.ph)) + 0.2);
+        c.fillStyle = q.color;
+        c.fillRect(-q.s * u / 2, -q.s * u / 4, q.s * u, q.s * u / 2);
+        c.restore();
+      }
+    }
+    // Le titre : « Joueur 2 gagne ! » (ou le texte du jeu s'il nomme déjà le gagnant).
+    var big = A.endText;
+    var lines = [];
+    if (w && !/gagn|roi|champion|bravo/i.test(big)) {
+      if (big) lines.push(big);
+      big = winnerName() + ' gagne !';
+    }
+    if (A.endSmall) lines.push(A.endSmall);
+    if (w) {
+      var b = Math.sin(t * 5) * 0.08 * u;
+      c.save();
+      c.translate(cx, cy - 1.75 * u + b);
+      var sc = pop(t - 0.15);
+      c.scale(sc, sc);
+      text(c, w.team ? '🎉' : '🏆', 0, 0, 1.3 * u, 'center', '#ffffff');
+      c.restore();
+    }
+    c.save();
+    c.translate(cx, cy);
+    var s = pop(t);
+    c.scale(s, s);
+    text(c, big, 0, 0, Math.min(1.05 * u, A.W / (big.length * 0.78)), 'center', w ? col : '#ffffff', true);
+    c.restore();
+    for (i = 0; i < lines.length; i++) {
+      c.globalAlpha = Math.min(1, Math.max(0, (t - 0.4 - i * 0.2) * 3));
+      text(c, lines[i], cx, cy + (1.05 + i * 0.6) * u, Math.min(0.42 * u, A.W / (lines[i].length * 0.55)), 'center', '#fff4c2');
+    }
+    // Le classement quand on est plusieurs.
+    if (A.players.length > 1) {
+      var rank = A.players.slice().sort(function (p, q) { return q.pts - p.pts; });
+      var ry = cy + (1.25 + lines.length * 0.6) * u;
+      var cw = Math.min(3 * u, (A.W * 0.8) / rank.length);
+      var rx = cx - (rank.length * cw) / 2 + cw / 2;
+      c.globalAlpha = Math.min(1, Math.max(0, (t - 0.9) * 3));
+      for (i = 0; i < rank.length; i++) {
+        var p = rank[i];
+        var place = i === 0 || p.pts < rank[i - 1].pts ? i + 1 : rank[i - 1].place;
+        p.place = place;
+        text(c, (place === 1 ? '🥇' : place === 2 ? '🥈' : place === 3 ? '🥉' : place + 'e') + ' J' + p.n + ' · ' + p.pts, rx + i * cw, ry, 0.32 * u, 'center', p.color);
+      }
+    }
+    if (A.timer <= 0) {
+      c.globalAlpha = 0.6 + 0.4 * Math.sin(t * 5);
+      text(c, 'Tir pour rejouer', cx, A.H - 0.9 * u, 0.36 * u, 'center', '#ffffff');
+    }
     c.restore();
   }
 
@@ -405,12 +550,13 @@
   function hud() {
     return {
       coins: 0, score: A.players.reduce(function (s, p) { return s + p.pts; }, 0), level: A.round, status: A.status === 'end' ? 'over' : A.status,
-      mode: 'arcade', msg: A.game && A.game.padMsg ? A.game.padMsg(A) : '',
+      mode: 'arcade',
+      msg: A.status === 'end' ? (A.winner ? '🏆 ' + winnerName() + ' a gagné ! ' : '') + 'Appuie sur Tir pour rejouer.' : A.game && A.game.padMsg ? A.game.padMsg(A) : '',
       players: A.players.map(function (p) {
         // Un jeu peut donner une manette différente à un joueur (le piégeur vise, les autres courent).
         var own = A.game && A.game.padFor ? A.game.padFor(A, p) : null;
         return {
-          n: p.n, src: p.src, lives: p.lives > 0 ? p.lives : 0, out: p.lives === 0, pts: p.pts, tag: false,
+          n: p.n, src: p.src, lives: p.lives > 0 ? p.lives : 0, out: p.lives === 0, pts: p.pts, tag: false, won: !!p.won,
           pad: own ? own.pad : '', a: own ? own.a : '', b: own ? own.b : ''
         };
       })
@@ -473,6 +619,10 @@
     },
     setInput: setInput,
     release: release,
+    // Une manette vient de se brancher : elle a tout de suite son joueur.
+    connect: function (src) {
+      join(String(src));
+    },
     aim: aim,
     // Souris sur l'écran du projecteur (pour essayer sans téléphone) : coordonnées de l'écran.
     mouse: function (sx, sy, down) {

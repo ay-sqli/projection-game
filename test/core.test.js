@@ -228,3 +228,24 @@ test('pointeurs, maître du jeu et micro : relayés au projecteur, nettoyés', (
   host.disconnect(gm);
   assert.strictEqual(proj.last('gm').on, false, 'maître du jeu parti');
 });
+
+test('manettes branchées : la liste dans l\'ordre d\'arrivée, chaque manette sait qui elle est, Menu ramène à l\'accueil', () => {
+  const host = HOSTCORE.create({ storage: memoryStorage(), version: 'v1' });
+  const proj = client();
+  host.connect(proj);
+  host.message(proj, { t: 'hello', role: 'projector', w: 1024, h: 600 });
+  const pads = [client(), client(), client()];
+  pads.forEach((p) => {
+    host.connect(p);
+    host.message(p, { t: 'hello', role: 'pad' });
+  });
+  const srcs = pads.map((p) => p.last('you').src);
+  assert.deepStrictEqual(proj.last('state').state.padList, srcs, 'J1, J2, J3 dans l\'ordre où les manettes sont arrivées');
+  host.disconnect(pads[1]);
+  assert.deepStrictEqual(proj.last('state').state.padList, [srcs[0], srcs[2]]);
+
+  host.message(pads[0], { t: 'app', app: 'arcade' });
+  assert.strictEqual(proj.last('state').state.app, 'arcade');
+  host.message(pads[0], { t: 'app', app: 'home' });
+  assert.strictEqual(proj.last('state').state.app, 'home', 'le bouton Menu de la manette revient à l\'accueil');
+});

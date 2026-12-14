@@ -597,28 +597,34 @@
   // partie en cours. L'appui qui fait rejoindre ne compte pas comme un saut.
   function joinNew(pressed) {
     Object.keys(pressed).forEach(function (src) {
-      if (!pressed[src] || playerOf(src) || src === G.gmSrc) return;
-      var free = null;
-      for (var i = 0; i < G.players.length; i++) {
-        if (!G.players[i].src) {
-          free = G.players[i];
-          break;
-        }
-      }
-      if (free) {
-        free.src = src;
-      } else {
-        if (G.players.length >= MAX_PLAYERS) return;
-        var p = addPlayer(src);
-        if (G.world && G.start && (G.status === 'ready' || G.status === 'play' || G.status === 'win' || G.status === 'pause')) {
-          p.hero = spawnHero(p);
-          p.hero.inv = 1.6;
-          toast('Joueur ' + p.n + ' rejoint la partie !', PLAYER_COLORS[p.n - 1]);
-          Sound.play('oneup');
-        }
-      }
+      if (!pressed[src]) return;
+      joinOne(src);
       delete pressed[src];
     });
+  }
+
+  // Une manette devient un joueur : elle reprend le héros sans manette, sinon elle rejoint la partie.
+  function joinOne(src) {
+    if (playerOf(src) || src === G.gmSrc) return;
+    var free = null;
+    for (var i = 0; i < G.players.length; i++) {
+      if (!G.players[i].src) {
+        free = G.players[i];
+        break;
+      }
+    }
+    if (free) {
+      free.src = src;
+    } else {
+      if (G.players.length >= MAX_PLAYERS) return;
+      var p = addPlayer(src);
+      if (G.world && G.start && (G.status === 'ready' || G.status === 'play' || G.status === 'win' || G.status === 'pause')) {
+        p.hero = spawnHero(p);
+        p.hero.inv = 1.6;
+        toast('Joueur ' + p.n + ' rejoint la partie !', PLAYER_COLORS[p.n - 1]);
+        Sound.play('oneup');
+      }
+    }
   }
 
   // Un héros apparaît à côté d'un coéquipier posé sur un sol, sinon au dernier point de reprise
@@ -3086,6 +3092,10 @@
       }
     },
     setInput: setInput,
+    // Une manette vient de se brancher : elle a tout de suite son joueur.
+    connect: function (src) {
+      joinOne(String(src));
+    },
     enter: function () {
       Sound.unlock();
       Sound.music(true);

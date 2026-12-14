@@ -334,7 +334,7 @@
       return {
         coins: lastHud.coins, score: lastHud.score, level: lastHud.level, status: lastHud.status,
         player: me ? me.n : 0, lives: me ? me.lives : 0, out: me ? me.out : false,
-        pts: me ? me.pts : 0, tag: me ? me.tag : false,
+        pts: me ? me.pts : 0, tag: me ? me.tag : false, won: me ? !!me.won : false,
         // Manette propre à ce joueur dans certains petits jeux (le piégeur vise, les autres courent).
         pad: me ? me.pad : '', a: me ? me.a : '', b: me ? me.b : '',
         count: players.length, full: players.length >= 4 && !me,
@@ -598,7 +598,7 @@
             players: (Array.isArray(m.hud.players) ? m.hud.players : []).slice(0, 4).filter((p) => p && typeof p === 'object').map((p) => ({
               n: Math.round(clamp(num(p.n), 1, 4)), src: typeof p.src === 'string' ? p.src.slice(0, 24) : '',
               lives: Math.round(clamp(num(p.lives), 0, 9)), out: !!p.out,
-              pts: Math.round(clamp(num(p.pts), -99999, 99999)), tag: !!p.tag,
+              pts: Math.round(clamp(num(p.pts), -99999, 99999)), tag: !!p.tag, won: !!p.won,
               pad: p.pad === 'aim' || p.pad === 'move' ? p.pad : '',
               a: typeof p.a === 'string' ? p.a.slice(0, 14) : '', b: typeof p.b === 'string' ? p.b.slice(0, 14) : ''
             })),
@@ -641,18 +641,25 @@
     function broadcast() {
       let remotes = 0;
       let pads = 0;
+      // Les manettes branchées, dans l'ordre d'arrivée : le projecteur en fait les joueurs 1, 2, 3, 4
+      // sans attendre un appui (le maître du jeu n'est pas un joueur).
+      const padList = [];
       for (const c of clients) {
         if (c.readyState !== 1) continue;
         if (c.role === 'remote') remotes++;
-        else if (c.role === 'pad') pads++;
+        else if (c.role === 'pad') {
+          pads++;
+          if (c.src && !c.gm) padList.push({ src: c.src, since: c.since || 0 });
+        }
       }
+      padList.sort((a, b) => a.since - b.since);
       const screens = screensInfo();
       lastScreens = JSON.stringify(screens);
       // Le profil en cours figure toujours dans la liste, même avant sa première sauvegarde.
       const profiles = profilesCache.includes(state.profile) ? profilesCache : profilesCache.concat([state.profile]);
       const msg = JSON.stringify({
         t: 'state',
-        state: Object.assign({}, state, { proj, remotes, pads, profiles, version: appVersion, screens })
+        state: Object.assign({}, state, { proj, remotes, pads, padList: padList.map((p) => p.src), profiles, version: appVersion, screens })
       });
       for (const c of clients) if (c.readyState === 1) c.send(msg);
     }
@@ -676,8 +683,10 @@
         if (!m || typeof m !== 'object') return;
         const result = handle(client, m);
         // Une manette qui arrive reçoit tout de suite le score en cours.
-        if (m.t === 'hello' && client.role === 'pad' && lastHud && client.readyState === 1) {
-          client.send(JSON.stringify({ t: 'hud', hud: padHud(client), events: [] }));
+        if (m.t === 'hello' && client.role === 'pad' && client.readyState === 1) {
+          // La manette apprend qui elle est : elle trouve son numéro de joueur dans la liste des manettes.
+          client.send(JSON.stringify({ t: 'you', src: client.src }));
+          if (lastHud) client.send(JSON.stringify({ t: 'hud', hud: padHud(client), events: [] }));
         }
         if (!result) return;
         if (result === 'save') {
