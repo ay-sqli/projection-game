@@ -115,11 +115,11 @@
   .swatch { width: 14px; height: 14px; border-radius: 50%; flex: none; border: 1px solid rgba(255, 255, 255, .25); }
   .grow { flex: 1; }
   /* Accueil : le jeu ou la vue 3D. */
-  #home { display: flex; flex-direction: column; gap: 14px; padding-top: 5vh; }
+  #home { display: flex; flex-direction: column; gap: 12px; padding-top: 3vh; }
   #home[hidden] { display: none; }
   #home h1 { margin: 0; font-size: 26px; font-weight: 600; text-align: center; }
   #home .sub { margin: 0 0 6px; text-align: center; color: var(--dim); }
-  .appCard { display: flex; align-items: center; gap: 16px; text-align: left; min-height: 112px; padding: 16px; border-radius: 16px; }
+  .appCard { display: flex; align-items: center; gap: 16px; text-align: left; min-height: 92px; padding: 14px 16px; border-radius: 16px; }
   .appCard.on { border-color: var(--amber); background: #2a2010; }
   .appIcon { font-size: 44px; flex: none; width: 56px; text-align: center; }
   .appText { display: flex; flex-direction: column; gap: 4px; }
@@ -127,8 +127,22 @@
   .appText small { color: var(--dim); font-size: 14px; }
   #homeBtn { flex: none; width: 44px; padding: 0; font-size: 20px; }
   body.atHome #chips, body.atHome #padWrap, body.atHome #hint, body.atHome #controls, body.atHome #world,
-  body.atHome #viewPanel, body.atHome .seg, body.atHome #homeBtn { display: none !important; }
-  body.viewing #chips { display: none; }
+  body.atHome #viewPanel, body.atHome #arcadePanel, body.atHome #ambiancePanel, body.atHome .seg,
+  body.atHome #homeBtn { display: none !important; }
+  body.viewing #chips, body.arcading #chips { display: none; }
+  body.arcading #padWrap { display: none; }
+
+  /* Petits jeux et ambiances : une liste de cartes. */
+  #arcadePanel, #ambiancePanel { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+  #arcadePanel[hidden], #ambiancePanel[hidden] { display: none; }
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .list button { display: flex; align-items: center; gap: 12px; text-align: left; min-height: 58px; padding: 8px 12px; }
+  .list button .ico { font-size: 28px; flex: none; width: 36px; text-align: center; }
+  .list button small { display: block; color: var(--dim); font-size: 13px; font-weight: 400; }
+  .list button.on { border-color: var(--amber); background: #2a2010; }
+  .list button.on strong { color: var(--amber); }
+  .hint { margin: 0; color: var(--dim); font-size: 13px; }
+  .hint:empty { display: none; }
 
   /* Vue 3D : scène, place de l'œil du spectateur. */
   #viewPanel { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
@@ -163,9 +177,17 @@
     <span class="appIcon" aria-hidden="true">🎮</span>
     <span class="appText"><strong>Jeu</strong><small>Un jeu de plateformes sur tes murs, joué avec la manette</small></span>
   </button>
+  <button class="appCard" id="appArcade">
+    <span class="appIcon" aria-hidden="true">🕹️</span>
+    <span class="appText"><strong>Petits jeux</strong><small>Lampe torche, tir sur cibles, bille, défense, casse-briques</small></span>
+  </button>
   <button class="appCard" id="appView">
     <span class="appIcon" aria-hidden="true">🧊</span>
     <span class="appText"><strong>Vue 3D immersive</strong><small>Des objets en relief qui sortent du coin, vus depuis ta place</small></span>
+  </button>
+  <button class="appCard" id="appAmbiance">
+    <span class="appIcon" aria-hidden="true">✨</span>
+    <span class="appText"><strong>Ambiance</strong><small>Néons, feu de cheminée, aurore, meubles qui dansent sur la musique</small></span>
   </button>
 </section>
 
@@ -233,10 +255,42 @@
   </div>
   <p class="hint" id="timeHint">Auto : chaque niveau change de moment, du jour à la nuit.</p>
   <div id="gameToggles" class="grid"></div>
+  <div class="label">Passage secret</div>
+  <div class="row">
+    <button id="linkBtn" class="grow">Passage vers…</button>
+  </div>
+  <p class="hint" id="linkHint"></p>
+  <div class="label">Règles de la partie</div>
+  <div class="seg wrap" id="gameModeSeg" role="group" aria-label="Règles de la partie"></div>
+  <p class="hint" id="gameModeHint"></p>
+  <div class="label">Météo</div>
+  <div class="seg wrap" id="weatherSeg" role="group" aria-label="Météo"></div>
   <div class="row">
     <a id="openPad" class="btnlink" href="manette">Ouvrir la manette</a>
     <button id="restartGame">Recommencer</button>
   </div>
+</section>
+
+<section id="arcadePanel" hidden>
+  <div class="label">Petit jeu</div>
+  <div id="arcadeGames" class="list"></div>
+  <p class="hint" id="arcadeHint"></p>
+  <div class="row">
+    <a id="openPadArcade" class="btnlink" href="manette">Manette</a>
+    <button id="arcadeRestart">Recommencer</button>
+    <button id="arcadePause">Pause</button>
+  </div>
+</section>
+
+<section id="ambiancePanel" hidden>
+  <div class="label">Ambiance</div>
+  <div id="ambianceEffects" class="list"></div>
+  <div class="label">Couleurs</div>
+  <div class="seg wrap" id="paletteSeg" role="group" aria-label="Couleurs"></div>
+  <div class="row" id="micRow">
+    <button id="micBtn" class="toggle grow" aria-pressed="false">🎤 Écouter la musique</button>
+  </div>
+  <p class="hint" id="ambianceHint"></p>
 </section>
 
 <section id="viewPanel" hidden>
@@ -285,6 +339,8 @@
 <script src="game/frame.js"></script>
 <script src="view/space.js"></script>
 <script src="view/portal.js"></script>
+<script src="modes.js"></script>
+<script src="micro.js"></script>
 <script src="remote.js"></script>
 </body>
 </html>

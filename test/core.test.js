@@ -134,3 +134,97 @@ test('jusqu\'à 4 joueurs : chaque manette reçoit son numéro, ses vies et ses 
   assert.strictEqual(h2.hud.player, 0, 'pas encore de héros : il doit appuyer pour rejoindre');
   assert.strictEqual(h2.hud.count, 2);
 });
+
+test('passages entre formes, petits jeux et ambiances : gardés dans le profil', async () => {
+  const storage = memoryStorage();
+  const host = HOSTCORE.create({ storage, version: 'v1' });
+  const remote = client();
+  host.connect(remote);
+  host.message(remote, { t: 'hello', role: 'remote' });
+  host.message(remote, { t: 'add', type: 'surface' });
+  host.message(remote, { t: 'add', type: 'ligne' });
+  let st = remote.last('state').state;
+  const [a, b] = st.shapes.map((x) => x.id);
+  host.message(remote, { t: 'world', shape: b, link: a });
+  host.message(remote, { t: 'world', shape: b, mat: 'glace' });
+  st = remote.last('state').state;
+  assert.deepStrictEqual([st.shapes[1].game.link, st.shapes[1].game.mat], [a, 'glace'], 'le passage reste quand la matière change');
+  host.message(remote, { t: 'world', shape: b, link: b });
+  assert.strictEqual(remote.last('state').state.shapes[1].game.link, undefined, 'pas de passage vers soi-même');
+  host.message(remote, { t: 'world', shape: b, link: a });
+
+  host.message(remote, { t: 'arcadeSet', game: 'bille' });
+  st = remote.last('state').state;
+  assert.deepStrictEqual([st.app, st.mode, st.arcade.game], ['arcade', 'arcade', 'bille']);
+  host.message(remote, { t: 'arcadeSet', game: 'poker' });
+  assert.strictEqual(remote.last('state').state.arcade.game, 'lampe', 'petit jeu inconnu : le premier');
+  host.message(remote, { t: 'ambianceSet', effect: 'feu', palette: 'froid' });
+  st = remote.last('state').state;
+  assert.deepStrictEqual([st.app, st.mode, st.ambiance.effect, st.ambiance.palette], ['ambiance', 'ambiance', 'feu', 'froid']);
+  host.message(remote, { t: 'mode', mode: 'edit' });
+  host.message(remote, { t: 'app', app: 'ambiance' });
+  assert.strictEqual(remote.last('state').state.mode, 'ambiance');
+
+  await new Promise((r) => setTimeout(r, 500));
+  const saved = storage.files.Chambre;
+  assert.strictEqual(saved.ambiance.effect, 'feu');
+  assert.strictEqual(saved.shapes[1].game.linkIndex, 0, 'le passage est gardé par le rang de la forme');
+  assert.strictEqual(saved.shapes[1].game.link, undefined);
+
+  // Au rechargement du profil, le passage retrouve le nouvel identifiant de la forme.
+  const host2 = HOSTCORE.create({ storage, version: 'v1' });
+  const r2 = client();
+  host2.connect(r2);
+  host2.message(r2, { t: 'hello', role: 'remote' });
+  const st2 = r2.last('state').state;
+  assert.strictEqual(st2.shapes[1].game.link, st2.shapes[0].id);
+  assert.strictEqual(st2.ambiance.palette, 'froid');
+  host.flush();
+});
+
+test('pointeurs, maître du jeu et micro : relayés au projecteur, nettoyés', () => {
+  const host = HOSTCORE.create({ storage: memoryStorage(), version: 'v1' });
+  const proj = client();
+  const pad = client();
+  const gm = client();
+  const remote = client();
+  for (const c of [proj, pad, gm, remote]) host.connect(c);
+  host.message(proj, { t: 'hello', role: 'projector', w: 1024, h: 600 });
+  host.message(pad, { t: 'hello', role: 'pad' });
+  host.message(gm, { t: 'hello', role: 'pad' });
+  host.message(remote, { t: 'hello', role: 'remote' });
+
+  host.message(pad, { t: 'aim', x: 1.7, y: 'n' });
+  const aim = proj.last('aim');
+  assert.match(aim.src, /^pad\d+$/);
+  assert.deepStrictEqual([aim.x, aim.y], [1, 0], 'position ramenée entre 0 et 1');
+
+  host.message(gm, { t: 'gm', on: true });
+  const on = proj.last('gm');
+  assert.strictEqual(on.on, true);
+  host.message(gm, { t: 'gm', place: 'loup-très-très-long', x: 0.5, y: 0.4 });
+  assert.strictEqual(proj.last('gm').place.length, 12);
+  host.message(remote, { t: 'gm', on: true });
+  assert.strictEqual(proj.got.filter((m) => m.t === 'gm').length, 2, 'seule une manette peut être maître du jeu');
+
+  host.message(remote, { t: 'audio', v: [0.5, 2, -1, 0.25, 9], beat: 1 });
+  assert.deepStrictEqual(proj.last('audio'), { t: 'audio', v: [0.5, 1, 0, 0.25], beat: true });
+
+  host.message(proj, {
+    t: 'hud',
+    hud: {
+      coins: 0, score: 0, level: 1, status: 'play', mode: 'loup', msg: 'Le loup : J1',
+      players: [{ n: 1, src: aim.src, lives: 3, pts: 2, tag: true }],
+      gm: { src: on.src, energy: 6, max: 10, score: 1, msg: '', aspect: 2, heroes: [[0.5, 0.5, 1]], foes: [], terrain: [{ m: 'bois', p: [[0, 0], [1, 1]] }] }
+    },
+    events: []
+  });
+  const hp = pad.last('hud').hud;
+  assert.strictEqual(hp.tag, true);
+  assert.ok(!hp.gm, 'la carte du maître du jeu ne va qu\'à lui');
+  const hg = gm.last('hud').hud;
+  assert.strictEqual(hg.gm.energy, 6);
+  assert.deepStrictEqual(hg.gm.terrain[0], { m: 'bois', p: [[0, 0], [1, 1]] });
+  host.disconnect(gm);
+  assert.strictEqual(proj.last('gm').on, false, 'maître du jeu parti');
+});

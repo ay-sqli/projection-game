@@ -102,14 +102,22 @@
     const playing = state.mode === 'game';
     const viewing = isViewing();
     const canMove = editing && !!s && !s.locked;
+    const arcading = state.mode === 'arcade';
+    const ambient = state.mode === 'ambiance';
     document.body.classList.toggle('viewing', viewing);
+    document.body.classList.toggle('arcading', arcading);
     $('controls').hidden = !editing;
     $('world').hidden = !playing;
     $('viewPanel').hidden = !viewing;
-    $('modeMain').textContent = app === 'view' ? 'Vue 3D' : 'Jeu';
-    $('modeMain').classList.toggle('on', playing || viewing);
+    $('arcadePanel').hidden = !arcading;
+    $('ambiancePanel').hidden = !ambient;
+    $('modeMain').textContent = APP_LABEL[app] || 'Jeu';
+    $('modeMain').classList.toggle('on', playing || viewing || arcading || ambient);
     if (playing) renderWorld(s);
     if (viewing) renderView();
+    if (arcading) renderArcade();
+    if (ambient) renderAmbiance(s);
+    if (!ambient && micOn) stopMic();
 
     $('modeEdit').classList.toggle('on', editing);
     renderChips();
@@ -184,7 +192,15 @@
 
   // ---------- mode jeu : matière, décor, réglages ----------
 
-  const GAME_TOGGLES = [['floor', 'Sol en bas'], ['birds', 'Oiseaux'], ['music', 'Musique'], ['sfx', 'Sons']];
+  const GAME_TOGGLES = [['floor', 'Sol en bas'], ['birds', 'Oiseaux'], ['music', 'Musique'], ['sfx', 'Sons'], ['travel', 'Passage 3D']];
+  const APP_LABEL = { game: 'Jeu', view: 'Vue 3D', arcade: 'Petits jeux', ambiance: 'Ambiance' };
+  const MODE_HINTS = {
+    aventure: 'Aventure : on joue ensemble jusqu\'au drapeau. Tous les 4 niveaux, un boss garde le coin.',
+    course: 'Course : le premier au drapeau gagne la manche.',
+    loup: 'Loup : le loup touche un autre joueur pour lui passer le rôle. À la fin du temps, le loup a perdu.',
+    lave: 'Le sol est de la lave : les meubles rougissent puis brûlent. Le dernier debout gagne.',
+    roi: 'Roi de l\'étagère : reste seul sur la forme couronnée pour marquer. 20 secondes pour gagner.'
+  };
   let worldBuilt = false;
 
   function buildWorldPanel() {
@@ -233,6 +249,53 @@
     document.querySelectorAll('#timeSeg button').forEach((b) => {
       b.onclick = () => send({ t: 'gameSet', time: b.dataset.time });
     });
+    for (const mode of WORLD.GAME_MODES) {
+      const b = document.createElement('button');
+      b.dataset.mode = mode;
+      b.textContent = WORLD.GAME_MODE_LABELS[mode];
+      b.onclick = () => {
+        send({ t: 'gameSet', mode: mode });
+        buzz();
+      };
+      $('gameModeSeg').appendChild(b);
+    }
+    for (const w of WORLD.WEATHERS) {
+      const b = document.createElement('button');
+      b.dataset.weather = w;
+      b.textContent = WORLD.WEATHER_LABELS[w];
+      b.onclick = () => {
+        send({ t: 'gameSet', weather: w });
+        buzz();
+      };
+      $('weatherSeg').appendChild(b);
+    }
+    $('linkBtn').onclick = openLinkSheet;
+  }
+
+  // Passage : un téléporteur entre la forme choisie et une autre forme du terrain.
+  function openLinkSheet() {
+    const s = selShape();
+    if (!s || s.type === 'face') return;
+    const g = WORLD.cleanShapeGame(s.type, s.game);
+    const others = state.shapes.filter((x) => x.id !== s.id && x.type !== 'face');
+    const items = others.map((x) => ({
+      label: x.name,
+      hint: x.game && WORLD.MATERIAL_LABELS[WORLD.cleanShapeGame(x.type, x.game).mat],
+      current: g.link === x.id,
+      action: () => {
+        send({ t: 'world', shape: s.id, link: x.id });
+        buzz();
+      }
+    }));
+    items.push({
+      label: 'Aucun passage',
+      current: !g.link,
+      action: () => {
+        send({ t: 'world', shape: s.id, link: '' });
+        buzz();
+      }
+    });
+    openSheet('Passage depuis « ' + s.name + ' » vers…', items);
   }
 
   function renderWorld(s) {
@@ -254,12 +317,160 @@
     document.querySelectorAll('#gameToggles button').forEach((b) => b.classList.toggle('on', !!settings[b.dataset.key]));
     document.querySelectorAll('#sizeSeg button').forEach((b) => b.classList.toggle('on', settings.size === b.dataset.size));
     document.querySelectorAll('#timeSeg button').forEach((b) => b.classList.toggle('on', settings.time === b.dataset.time));
+    document.querySelectorAll('#gameModeSeg button').forEach((b) => b.classList.toggle('on', settings.mode === b.dataset.mode));
+    document.querySelectorAll('#weatherSeg button').forEach((b) => b.classList.toggle('on', settings.weather === b.dataset.weather));
+    $('gameModeHint').textContent = MODE_HINTS[settings.mode] || '';
+    const target = g && g.link ? state.shapes.find((x) => x.id === g.link) : null;
+    $('linkBtn').disabled = !s || isFace || state.shapes.filter((x) => x.type !== 'face').length < 2;
+    $('linkBtn').textContent = target ? 'Passage vers « ' + target.name + ' »' : 'Passage vers…';
+    $('linkHint').textContent = target
+      ? 'Une porte magique relie les deux formes : le héros y entre d\'un côté et ressort de l\'autre.'
+      : 'Relie cette forme à une autre par une porte magique (par exemple deux meubles éloignés).';
+  }
+
+  // ---------- petits jeux ----------
+
+  let arcadeBuilt = false;
+
+  function cardButton(icon, label, hint) {
+    const b = document.createElement('button');
+    const ico = document.createElement('span');
+    ico.className = 'ico';
+    ico.textContent = icon;
+    const text = document.createElement('span');
+    const strong = document.createElement('strong');
+    strong.textContent = label;
+    const small = document.createElement('small');
+    small.textContent = hint;
+    text.appendChild(strong);
+    text.appendChild(small);
+    b.appendChild(ico);
+    b.appendChild(text);
+    return b;
+  }
+
+  function buildArcadePanel() {
+    if (arcadeBuilt) return;
+    arcadeBuilt = true;
+    for (const id of MODES.ARCADE_ORDER) {
+      const info = MODES.ARCADE[id];
+      const b = cardButton(info.icon, info.label, info.pad === 'aim' ? 'On vise avec le téléphone' : 'On roule avec ◀ ▶');
+      b.dataset.game = id;
+      b.onclick = () => {
+        send({ t: 'arcadeSet', game: id });
+        buzz();
+      };
+      $('arcadeGames').appendChild(b);
+    }
+    $('arcadeRestart').onclick = () => {
+      send({ t: 'gameCmd', cmd: 'restart' });
+      buzz();
+    };
+    $('arcadePause').onclick = () => {
+      send({ t: 'gameCmd', cmd: 'pause' });
+      buzz();
+    };
+  }
+
+  function renderArcade() {
+    buildArcadePanel();
+    const a = MODES.cleanArcade(state.arcade);
+    document.querySelectorAll('#arcadeGames button').forEach((b) => b.classList.toggle('on', b.dataset.game === a.game));
+    const info = MODES.ARCADE[a.game];
+    const terrain = state.shapes.some((x) => x.type !== 'face');
+    $('arcadeHint').textContent = (terrain ? '' : 'Pose d\'abord des formes en Calage : les petits jeux se jouent sur elles. ') +
+      info.hint + ' Chaque joueur ouvre la manette sur son téléphone (le QR code est sur le mur).';
+  }
+
+  // ---------- ambiances ----------
+
+  let ambianceBuilt = false;
+  let micOn = false;
+  let micBeatAt = 0;
+
+  function buildAmbiancePanel() {
+    if (ambianceBuilt) return;
+    ambianceBuilt = true;
+    for (const id of MODES.AMBIANCE_ORDER) {
+      const info = MODES.AMBIANCE[id];
+      const b = cardButton(info.icon, info.label, info.hint);
+      b.dataset.effect = id;
+      b.onclick = () => {
+        send({ t: 'ambianceSet', effect: id });
+        buzz();
+      };
+      $('ambianceEffects').appendChild(b);
+    }
+    for (const id of MODES.PALETTE_ORDER) {
+      const b = document.createElement('button');
+      b.dataset.palette = id;
+      b.textContent = MODES.PALETTES[id];
+      b.onclick = () => {
+        send({ t: 'ambianceSet', palette: id });
+        buzz();
+      };
+      $('paletteSeg').appendChild(b);
+    }
+    $('micBtn').onclick = () => {
+      if (micOn) stopMic();
+      else startMic();
+      buzz();
+    };
+  }
+
+  // Le micro du téléphone écoute la musique de la pièce et envoie au projecteur quatre niveaux
+  // (graves, médiums, aigus, volume) et les battements. Il faut une page sûre (https).
+  function startMic() {
+    if (!window.MIC || !MIC.available()) {
+      $('ambianceHint').textContent = 'Le micro n\'est pas disponible sur cette page (il faut une adresse en https). ' +
+        'Sur l\'ordinateur du projecteur, appuie sur M pour utiliser son micro.';
+      return;
+    }
+    micOn = true;
+    setToggle('micBtn', true);
+    MIC.start((levels, beat) => {
+      if (beat) micBeatAt = Date.now();
+      send({ t: 'audio', v: levels.map((x) => Math.round(x * 100) / 100), beat: !!beat });
+    }, (err) => {
+      micOn = false;
+      setToggle('micBtn', false);
+      $('ambianceHint').textContent = 'Micro refusé ou indisponible' + (err && err.name ? ' (' + err.name + ')' : '') + '.';
+    });
+  }
+
+  function stopMic() {
+    micOn = false;
+    if (window.MIC) MIC.stop();
+    setToggle('micBtn', false);
+  }
+
+  function renderAmbiance(s) {
+    buildAmbiancePanel();
+    const a = MODES.cleanAmbiance(state.ambiance);
+    document.querySelectorAll('#ambianceEffects button').forEach((b) => b.classList.toggle('on', b.dataset.effect === a.effect));
+    document.querySelectorAll('#paletteSeg button').forEach((b) => b.classList.toggle('on', b.dataset.palette === a.palette));
+    $('micRow').hidden = a.effect !== 'musique';
+    setToggle('micBtn', micOn);
+    let hint = MODES.AMBIANCE[a.effect].hint;
+    if (a.effect === 'feu') hint = 'Le feu brûle sur ' + (s && s.type !== 'face' ? '« ' + s.name + ' »' : 'la première forme') + '. Touche une autre forme sur la mini-vue pour le déplacer.';
+    if (a.effect === 'musique') hint += micOn ? ' Le micro écoute.' : '';
+    if (!state.shapes.some((x) => x.type !== 'face') && a.effect !== 'aurore') hint = 'Pose d\'abord des formes en Calage : l\'ambiance suit leurs contours. ' + hint;
+    $('ambianceHint').textContent = hint;
   }
 
   // ---------- vue 3D : scène, place de l'œil ----------
 
-  const SCENES = [['cube', 'Cube flottant'], ['portal', 'Coin ouvert'], ['lights', 'Lumières 2D'], ['furniture', 'Meuble 3D']];
-  const SCENE_MODE = { cube: 'view', portal: 'view', lights: 'demo', furniture: '3d' };
+  const SCENES = [
+    ['cube', 'Cube flottant'], ['portal', 'Coin ouvert'], ['aquarium', 'Aquarium'], ['espace', 'Fenêtre sur l\'espace'],
+    ['mur', 'Mur qui tombe'], ['inonde', 'Pièce inondée'], ['lights', 'Lumières 2D'], ['furniture', 'Meuble 3D']
+  ];
+  const SCENE_MODE = { cube: 'view', portal: 'view', aquarium: 'view', espace: 'view', mur: 'view', inonde: 'view', lights: 'demo', furniture: '3d' };
+  const SCENE_HINTS = {
+    aquarium: 'Aquarium : les murs deviennent la vitre d\'un grand aquarium, avec des poissons qui nagent derrière.',
+    espace: 'Fenêtre sur l\'espace : un hublot de vaisseau, une planète à anneaux et des astéroïdes qui passent.',
+    mur: 'Mur qui tombe : le mur se fissure et tombe brique par brique vers toi, la salle cachée apparaît, puis le mur se reconstruit.',
+    inonde: 'Pièce inondée : l\'eau monte dans la pièce (un canard flotte), puis redescend.'
+  };
   const EYE_STEP = { side: 0.01, up: 0.01, dist: 0.02 }; // en hauteurs de cadre, par appui
   let viewBuilt = false;
 
@@ -510,6 +721,7 @@
         return 'Coin ouvert : le mur se fend et s\'ouvre sur une salle derrière le coin. « Rouvrir le coin » rejoue l\'ouverture. ' +
           'Pour régler l\'illusion, touche « Régler mon point de vue ».' + where;
       }
+      if (SCENE_HINTS[v.scene]) return SCENE_HINTS[v.scene] + ' Pour régler l\'illusion, touche « Régler mon point de vue ».' + where;
       return 'Cube flottant : il paraît en relief depuis ta place. Pour régler l\'illusion, touche « Régler mon point de vue ».' + where;
     }
     if (state.mode === 'game') {
@@ -523,6 +735,8 @@
       return 'Touche une forme sur la mini-vue pour choisir sa matière et son décor. ' + framedText + 'On joue avec la page Manette.';
     }
     if (state.mode === 'demo') return 'Lumières 2D : l\'animation suit tes formes sur le mur.';
+    if (state.mode === 'arcade') return '';
+    if (state.mode === 'ambiance') return 'Mini-vue : touche une forme pour la choisir (pour le feu de cheminée).';
     if (state.mode === '3d') {
       const c = state.calib;
       const usable = state.shapes.some((x) => x.type === 'coin' || ((x.type === 'boite' || x.type === 'surface') && x.dims));
@@ -676,7 +890,7 @@
     const at = (p) => [p[0] * padW, p[1] * padH];
 
     // Mode jeu : chaque forme prend la couleur de sa matière ; les faces de jeu, en pointillés, cadrent le jeu.
-    if (state.mode === 'game') {
+    if (state.mode === 'game' || state.mode === 'ambiance' || state.mode === 'arcade') {
       pctx.setLineDash([5, 4]);
       pctx.strokeStyle = '#5fd3ff';
       pctx.lineWidth = 1.5;
@@ -714,6 +928,7 @@
           pctx.stroke();
         }
       }
+      if (state.mode === 'game') drawLinks();
       return;
     }
 
@@ -765,6 +980,44 @@
         }
       });
     }
+  }
+
+  // Passages entre formes : une ligne pointillée violette d'une forme à l'autre.
+  function drawLinks() {
+    const center = (s) => {
+      const o = WORLD.shapeOutline(s, padW, padH);
+      if (!o || !o.pts.length) return null;
+      let x = 0;
+      let y = 0;
+      o.pts.forEach((p) => {
+        x += p[0];
+        y += p[1];
+      });
+      return [x / o.pts.length, y / o.pts.length];
+    };
+    pctx.save();
+    pctx.setLineDash([6, 5]);
+    pctx.strokeStyle = '#c77dff';
+    pctx.fillStyle = '#c77dff';
+    pctx.lineWidth = 2;
+    for (const s of state.shapes) {
+      const g = WORLD.cleanShapeGame(s.type, s.game);
+      const to = g.link && state.shapes.find((x) => x.id === g.link);
+      if (!to) continue;
+      const a = center(s);
+      const b = center(to);
+      if (!a || !b) continue;
+      pctx.beginPath();
+      pctx.moveTo(a[0], a[1]);
+      pctx.lineTo(b[0], b[1]);
+      pctx.stroke();
+      [a, b].forEach((p) => {
+        pctx.beginPath();
+        pctx.arc(p[0], p[1], 4, 0, Math.PI * 2);
+        pctx.fill();
+      });
+    }
+    pctx.restore();
   }
 
   // ---------- déplacement au doigt ----------
@@ -824,7 +1077,7 @@
       drag = { id: e.pointerId, x: pos.x, y: pos.y, travelled: 0, active: true, eye: true };
       return;
     }
-    if (state && state.mode === 'game') {
+    if (state && (state.mode === 'game' || state.mode === 'ambiance')) {
       e.preventDefault();
       const s = shapeAt(localPos(e));
       if (s && s.id !== state.sel.shape) {
@@ -957,6 +1210,7 @@
   $('modeMain').onclick = () => {
     if (!state) return;
     if (state.app === 'view') send({ t: 'view', scene: SPACE.cleanView(state.view).scene });
+    else if (state.app === 'arcade' || state.app === 'ambiance') send({ t: 'mode', mode: state.app });
     else send({ t: 'mode', mode: 'game' });
   };
   $('homeBtn').onclick = () => {
@@ -969,6 +1223,14 @@
   };
   $('appView').onclick = () => {
     send({ t: 'app', app: 'view' });
+    buzz();
+  };
+  $('appArcade').onclick = () => {
+    send({ t: 'app', app: 'arcade' });
+    buzz();
+  };
+  $('appAmbiance').onclick = () => {
+    send({ t: 'app', app: 'ambiance' });
     buzz();
   };
   $('dims').onclick = openDimsSheet;
@@ -1214,6 +1476,7 @@
 
   // Lien vers la manette : sans PC, il garde l'identifiant du projecteur.
   $('openPad').href = NET.pageUrl('manette');
+  $('openPadArcade').href = NET.pageUrl('manette');
   NET.onStatus(render);
 
   connect();

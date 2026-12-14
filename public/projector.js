@@ -62,16 +62,24 @@
         state = m.state;
         var mode = effMode();
         if (mode !== prevMode) {
-          if (mode === 'game') GAME.enter();
-          else if (prevMode === 'game') GAME.leave();
+          leaveMode(prevMode);
+          enterMode(mode);
         }
         updateOverlay();
       } else if (m.t === 'input') {
         // Chaque téléphone est une manette à part : il a son héros, jusqu'à 4 joueurs.
-        if (m.gone) GAME.release(m.src || 'tel');
-        else GAME.setInput(m.src || 'tel', m.k);
+        if (m.gone) releaseInput(m.src || 'tel');
+        else setInput(m.src || 'tel', m.k);
       } else if (m.t === 'gameCmd') {
-        GAME.command(m.cmd);
+        if (effMode() === 'arcade') ARCADE.command(m.cmd);
+        else GAME.command(m.cmd);
+      } else if (m.t === 'aim') {
+        // Pointeur d'un téléphone (lampe, viseur, raquette).
+        if (window.ARCADE) ARCADE.aim(m.src || 'tel', m.x, m.y);
+      } else if (m.t === 'gm') {
+        GAME.gm(m.src || 'tel', m);
+      } else if (m.t === 'audio') {
+        if (window.AMBI) AMBI.audio(m.v, m.beat);
       }
     };
     ws.onclose = function () {
@@ -79,6 +87,30 @@
       updateOverlay();
       setTimeout(connect, 1000);
     };
+  }
+
+  // Chaque partie démarre et s'arrête avec son mode : le jeu, les petits jeux, les ambiances.
+  function enterMode(mode) {
+    if (mode === 'game') GAME.enter();
+    else if (mode === 'arcade' && window.ARCADE) ARCADE.enter();
+    else if (mode === 'ambiance' && window.AMBI) AMBI.enter();
+  }
+
+  function leaveMode(mode) {
+    if (mode === 'game') GAME.leave();
+    else if (mode === 'arcade' && window.ARCADE) ARCADE.leave();
+    else if (mode === 'ambiance' && window.AMBI) AMBI.leave();
+  }
+
+  // Les boutons d'une manette vont au jeu et aux petits jeux (chacun garde ses joueurs).
+  function setInput(src, mask) {
+    GAME.setInput(src, mask);
+    if (window.ARCADE && effMode() === 'arcade') ARCADE.setInput(src, mask);
+  }
+
+  function releaseInput(src) {
+    GAME.release(src);
+    if (window.ARCADE) ARCADE.release(src);
   }
 
   // ---------- QR code et messages ----------
@@ -95,6 +127,7 @@
       qrUrl.textContent = l.label;
       padQrImg.src = NET.qrDataUrl(l.pad);
       if (GAME.setPadQr) GAME.setPadQr(padQrImg);
+      if (window.ARCADE) ARCADE.setPadQr(padQrImg);
     });
   }
 
@@ -106,7 +139,7 @@
 
   function updateOverlay() {
     var mode = effMode();
-    var game = mode === 'game';
+    var game = mode === 'game' || mode === 'arcade';
     // En jeu, la manette remplace la télécommande ; l'accueil dessine lui-même son QR code ;
     // la vue 3D reste visible même sans téléphone.
     var waiting = connected && state && state.remotes === 0 && (mode === 'edit' || mode === 'demo' || mode === '3d');
@@ -1011,6 +1044,11 @@
     } else if (mode === 'game') {
       pollGamepad();
       GAME.frame(ctx, W, H, dt, state, dpr);
+    } else if (mode === 'arcade' && window.ARCADE) {
+      pollGamepad();
+      ARCADE.frame(ctx, W, H, dt, state, dpr);
+    } else if (mode === 'ambiance' && window.AMBI) {
+      AMBI.frame(ctx, W, H, dt, state, dpr);
     } else if (mode === 'view') {
       VIEW3D.frame(ctx, W, H, dt, state, dpr);
     } else if (state) {
@@ -1025,19 +1063,66 @@
   // ---------- accueil : le jeu ou la vue 3D ----------
 
   var HOME_APPS = [
-    { app: 'game', title: 'Jeu', sub: 'Un jeu de plateformes sur tes murs' },
-    { app: 'view', title: 'Vue 3D immersive', sub: 'Des objets en relief dans le coin' }
+    { app: 'game', title: 'Jeu', sub: 'Plateformes sur tes murs' },
+    { app: 'arcade', title: 'Petits jeux', sub: 'Lampe, cibles, bille…' },
+    { app: 'view', title: 'Vue 3D', sub: 'Des objets en relief' },
+    { app: 'ambiance', title: 'Ambiance', sub: 'Néon, feu, aurore, musique' }
   ];
   var homeSel = 0;
 
+  // Quatre cartes côte à côte (deux rangées sur un écran étroit).
   function homeCards() {
-    var cw = Math.min(W * 0.36, H * 0.52);
-    var ch = cw * 0.7;
-    var gap = cw * 0.14;
-    var y = H * 0.47 - ch / 2;
+    var n = HOME_APPS.length;
+    var wide = W / H > 1.2;
+    var cols = wide ? n : 2;
+    var rows = Math.ceil(n / cols);
+    var cw = Math.min((W * 0.9) / cols - W * 0.02, (H * (wide ? 0.5 : 0.23)) / 0.72);
+    var ch = cw * 0.72;
+    var gap = cw * 0.1;
+    var total = cols * cw + (cols - 1) * gap;
+    var top = H * 0.47 - (rows * ch + (rows - 1) * gap) / 2;
     return HOME_APPS.map(function (a, i) {
-      return { x: W / 2 + (i ? gap / 2 : -gap / 2 - cw), y: y, w: cw, h: ch, app: a };
+      var col = i % cols;
+      var row = Math.floor(i / cols);
+      return { x: W / 2 - total / 2 + col * (cw + gap), y: top + row * (ch + gap), w: cw, h: ch, app: a };
     });
+  }
+
+  // Cible et viseur : les petits jeux.
+  function drawArcadeIcon(x, y, s, t) {
+    var cols = ['#ffffff', '#e8323c', '#ffffff', '#e8323c'];
+    for (var i = 0; i < cols.length; i++) {
+      ctx.fillStyle = cols[i];
+      ctx.beginPath();
+      ctx.arc(x, y, s * 0.45 * (1 - i / cols.length), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    var ax = x + Math.cos(t * 1.7) * s * 0.25;
+    var ay = y + Math.sin(t * 2.3) * s * 0.18;
+    ctx.strokeStyle = '#ffd23f';
+    ctx.lineWidth = Math.max(2, s * 0.04);
+    ctx.beginPath();
+    ctx.arc(ax, ay, s * 0.14, 0, Math.PI * 2);
+    ctx.moveTo(ax - s * 0.24, ay);
+    ctx.lineTo(ax + s * 0.24, ay);
+    ctx.moveTo(ax, ay - s * 0.24);
+    ctx.lineTo(ax, ay + s * 0.24);
+    ctx.stroke();
+  }
+
+  // Contours lumineux qui changent de couleur : les ambiances.
+  function drawAmbianceIcon(x, y, s, t) {
+    ctx.save();
+    ctx.lineWidth = Math.max(2, s * 0.05);
+    ctx.shadowBlur = s * 0.15;
+    var shapes = [[-0.55, -0.1, 0.5, 0.55], [0.1, -0.4, 0.45, 0.85]];
+    shapes.forEach(function (r, i) {
+      var hue = (t * 60 + i * 140) % 360;
+      ctx.strokeStyle = 'hsl(' + hue + ',100%,62%)';
+      ctx.shadowColor = ctx.strokeStyle;
+      ctx.strokeRect(x + r[0] * s, y + r[1] * s, r[2] * s, r[3] * s);
+    });
+    ctx.restore();
   }
 
   function roundRect(x, y, w, h, r) {
@@ -1124,6 +1209,8 @@
       ctx.stroke();
       var ix = cd.x + cd.w / 2;
       if (cd.app.app === 'game') drawGameIcon(ix, cd.y + cd.h * 0.36, cd.h * 0.4, t);
+      else if (cd.app.app === 'arcade') drawArcadeIcon(ix, cd.y + cd.h * 0.36, cd.h * 0.5, t);
+      else if (cd.app.app === 'ambiance') drawAmbianceIcon(ix, cd.y + cd.h * 0.36, cd.h * 0.5, t);
       else drawCubeIcon(ix, cd.y + cd.h * 0.36, cd.h * 0.42, t);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1167,6 +1254,7 @@
   GAME.onHud = function (hud, events) {
     send({ t: 'hud', hud: hud, events: events });
   };
+  if (window.ARCADE) ARCADE.onHud = GAME.onHud;
 
   // Manette (PS4 ou autre) reliée au projecteur ou au PC : croix directionnelle ou stick gauche,
   // croix ou rond pour sauter, carré, triangle ou gâchettes pour tirer, Options pour la pause.
@@ -1193,13 +1281,16 @@
       if (on(9)) start = true;
       var id = 'gp' + gp.index;
       seen[id] = true;
-      GAME.setInput(id, mask);
+      setInput(id, mask);
     }
     Object.keys(gamepadsSeen).forEach(function (id) {
-      if (!seen[id]) GAME.release(id); // manette débranchée
+      if (!seen[id]) releaseInput(id); // manette débranchée
     });
     gamepadsSeen = seen;
-    if (start && !padStartWas) GAME.command('pause');
+    if (start && !padStartWas) {
+      if (effMode() === 'arcade') ARCADE.command('pause');
+      else GAME.command('pause');
+    }
     padStartWas = start;
   }
 
@@ -1219,6 +1310,7 @@
 
   document.addEventListener('keyup', function (e) {
     if (effMode() === 'game' && gameKey(e, false)) e.preventDefault();
+    if (effMode() === 'arcade' && window.ARCADE && ARCADE.key(e.key, false)) e.preventDefault();
   });
 
   // ---------- clavier, souris, télécommande du projecteur ----------
@@ -1240,7 +1332,8 @@
     if (effMode() === 'home') {
       // Accueil : ← → pour choisir, OK (Entrée) pour lancer.
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        homeSel = e.key === 'ArrowLeft' ? 0 : 1;
+        var n = HOME_APPS.length;
+        homeSel = (homeSel + (e.key === 'ArrowLeft' ? n - 1 : 1)) % n;
         e.preventDefault();
         return;
       }
@@ -1254,6 +1347,24 @@
     if (e.key === 'h' || e.key === 'H') {
       send({ t: 'app', app: 'home' });
       return;
+    }
+    if (effMode() === 'ambiance' && window.AMBI && (e.key === 'm' || e.key === 'M')) {
+      AMBI.toggleLocalMic();
+      return;
+    }
+    if (effMode() === 'arcade' && window.ARCADE) {
+      if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
+        ARCADE.command('pause');
+        return;
+      }
+      if (e.key === 'r' || e.key === 'R') {
+        ARCADE.command('restart');
+        return;
+      }
+      if (ARCADE.key(e.key, true)) {
+        e.preventDefault();
+        return;
+      }
     }
     if (effMode() === 'game') {
       if (gameKey(e, true)) {
@@ -1282,7 +1393,8 @@
       case 'd': case 'D':
         // D fait défiler les modes de la partie en cours.
         if (state && state.app !== 'home') {
-          var order = state.app === 'game' ? ['edit', 'game'] : ['edit', 'view', 'demo', '3d'];
+          var order = state.app === 'game' ? ['edit', 'game'] : state.app === 'arcade' ? ['edit', 'arcade']
+            : state.app === 'ambiance' ? ['edit', 'ambiance'] : ['edit', 'view', 'demo', '3d'];
           send({ t: 'mode', mode: order[(order.indexOf(state.mode) + 1) % order.length] });
         }
         break;
@@ -1290,6 +1402,17 @@
       default: handled = false;
     }
     if (handled) e.preventDefault();
+  });
+
+  // Souris sur l'écran : pointeur et tir dans les petits jeux (pour essayer sans téléphone).
+  document.addEventListener('mousedown', function (e) {
+    if (effMode() === 'arcade' && window.ARCADE && e.button === 0) ARCADE.mouse(e.clientX, e.clientY, true);
+  });
+  document.addEventListener('mouseup', function (e) {
+    if (effMode() === 'arcade' && window.ARCADE && e.button === 0) ARCADE.mouse(e.clientX, e.clientY, false);
+  });
+  document.addEventListener('mousemove', function (e) {
+    if (effMode() === 'arcade' && window.ARCADE) ARCADE.mouse(e.clientX, e.clientY, null);
   });
 
   document.addEventListener('click', function (e) {

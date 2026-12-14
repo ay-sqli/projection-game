@@ -194,7 +194,7 @@ test('des cœurs à ramasser, loin du départ et sans pièce collée dessus', ()
 });
 
 test('nettoyage des réglages et des matières reçus du réseau', () => {
-  assert.deepStrictEqual(WORLD.cleanShapeGame('surface', { mat: 'lave', deco: { arbres: true, bombe: true } }), {
+  assert.deepStrictEqual(WORLD.cleanShapeGame('surface', { mat: 'chocolat', deco: { arbres: true, bombe: true } }), {
     mat: 'herbe', deco: { arbres: true }
   });
   assert.deepStrictEqual(WORLD.cleanShapeGame('ligne'), { mat: 'bois', deco: {} });
@@ -206,4 +206,74 @@ test('nettoyage des réglages et des matières reçus du réseau', () => {
   assert.strictEqual(s.time, 'auto', 'moment de la journée : auto par défaut');
   assert.strictEqual(WORLD.cleanSettings({ time: 'night' }).time, 'night');
   assert.strictEqual(WORLD.cleanSettings({ time: 'minuit' }).time, 'auto', 'moment inconnu refusé');
+});
+
+test('nouvelles matières : la lave brûle, le tapis entraîne, une forme fragile tombée ne porte plus', () => {
+  const world = WORLD.buildWorld([
+    rect('lave', 0.05, 0.85, 0.3, 0.95, 'lave'),
+    rect('tapis', 0.35, 0.6, 0.65, 0.7, 'tapis_d'),
+    rect('frag', 0.7, 0.6, 0.95, 0.7, 'fragile')
+  ], W, H);
+  assert.strictEqual(WORLD.hazardAt(world, 0.15 * W, 0.9 * H), 'lave');
+  assert.strictEqual(WORLD.hazardAt(world, 0.5 * W, 0.65 * H), null);
+  assert.ok(WORLD.solidAt(world, 0.5 * W, 0.65 * H), 'le tapis est plein');
+
+  // Debout sans bouger sur le tapis vers la droite : il avance tout seul.
+  const b = run(world, hero(0.4 * W, 0.6 * H), 0.2, 0);
+  assert.ok(b.onGround);
+  const x0 = b.x;
+  run(world, b, 1, 0);
+  assert.ok(b.x > x0 + 1.5 * u, 'entraîné vers la droite : ' + (b.x - x0).toFixed(1));
+
+  // La forme fragile porte, puis plus du tout une fois tombée.
+  const piece = world.pieces.find((p) => p.id === 'frag');
+  assert.ok(WORLD.floorAt(world, 0.8 * W, 0.6 * H - 1, 0.6 * H + 1));
+  piece.gone = true;
+  assert.ok(!WORLD.floorAt(world, 0.8 * W, 0.6 * H - 1, 0.6 * H + 1), 'tombée : plus de sol');
+  const c = run(world, hero(0.8 * W, 0.5 * H), 1, 0);
+  assert.ok(c.y > 0.7 * H, 'il passe au travers');
+});
+
+test('un passage relie deux formes : une porte sur chacune, chacune mène à l\'autre', () => {
+  // Identifiants comme ceux du serveur (s1, s2…) : un passage vers autre chose est refusé.
+  const shapes = [
+    rect('s1', 0.02, 0.75, 0.35, 0.95),
+    rect('s2', 0.42, 0.6, 0.62, 0.7),
+    Object.assign(line('s3', 0.68, 0.5, 0.98, 0.5), { game: { mat: 'bois', link: 's1' } }),
+    rect('s4', 0.7, 0.8, 0.98, 0.95)
+  ];
+  assert.strictEqual(WORLD.cleanShapeGame('ligne', { mat: 'bois', link: 's12' }).link, 's12');
+  assert.strictEqual(WORLD.cleanShapeGame('ligne', { mat: 'bois', link: '../x' }).link, undefined, 'identifiant refusé');
+  const world = WORLD.buildWorld(shapes, W, H);
+  const lv = WORLD.layout(world, 1);
+  const linked = lv.doors.filter((d) => !d.secret);
+  assert.strictEqual(linked.length, 2, 'deux portes');
+  assert.strictEqual(lv.doors[lv.doors.indexOf(linked[0])].to, lv.doors.indexOf(linked[1]));
+  assert.strictEqual(lv.doors[lv.doors.indexOf(linked[1])].to, lv.doors.indexOf(linked[0]));
+  for (const d of linked) assert.ok(WORLD.floorAt(world, d.x, d.y - 1, d.y + 1), 'porte posée sur un sol');
+});
+
+test('objets d\'un niveau : drapeaux de reprise, clé et coffre posés sur des sols, loin du départ', () => {
+  const shapes = [
+    rect('a', 0.02, 0.75, 0.35, 0.95),
+    rect('b', 0.42, 0.6, 0.62, 0.7),
+    line('c', 0.68, 0.5, 0.98, 0.5),
+    rect('d', 0.7, 0.8, 0.98, 0.95)
+  ];
+  const world = WORLD.buildWorld(shapes, W, H);
+  for (const level of [1, 2, 3]) {
+    const lv = WORLD.layout(world, level);
+    assert.ok(Array.isArray(lv.checkpoints) && Array.isArray(lv.doors));
+    for (const p of lv.checkpoints.concat(lv.chest ? [lv.chest] : [])) {
+      assert.ok(WORLD.floorAt(world, p.x, p.y - 1, p.y + 1), 'posé sur un sol (niveau ' + level + ')');
+      assert.ok(Math.hypot(p.x - lv.start.x, p.y - lv.start.y) > 1.5 * u, 'pas sur le départ');
+    }
+    // La clé flotte un peu au-dessus d'un sol, à portée de saut.
+    if (lv.key) assert.ok(WORLD.floorAt(world, lv.key.x, lv.key.y, lv.key.y + u), 'un sol sous la clé');
+    assert.strictEqual(!!lv.key, !!lv.chest, 'une clé va avec un coffre');
+  }
+  const s = WORLD.cleanSettings({ mode: 'loup', weather: 'neige', travel: false });
+  assert.deepStrictEqual([s.mode, s.weather, s.travel], ['loup', 'neige', false]);
+  const d = WORLD.cleanSettings({ mode: 'bagarre', weather: 'grêle' });
+  assert.deepStrictEqual([d.mode, d.weather, d.travel], ['aventure', 'clair', true], 'valeurs inconnues refusées');
 });

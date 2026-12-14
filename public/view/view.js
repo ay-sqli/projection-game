@@ -203,6 +203,24 @@
       drawPortal(c, room, view, t);
       return;
     }
+    // Aquarium, espace, mur qui tombe, pièce inondée : view/scenes.js. En réglage, l'horizon par-dessus.
+    var other = root.SCENES3D && root.SCENES3D[view.scene];
+    if (other) {
+      var lw0 = Math.max(1, room.GH / 320);
+      other(c, room, view, view.tune ? 0 : t, lw0);
+      if (view.tune) {
+        var e0 = SPACE.eyePos(view);
+        room.walls.forEach(function (wall, i) {
+          c.save();
+          c.beginPath();
+          c.rect(wall.gx, 0, wall.gw, room.GH);
+          c.clip();
+          drawHorizon(c, room, wall, e0, lw0, i === room.walls.length - 1);
+          c.restore();
+        });
+      }
+      return;
+    }
     var e = SPACE.eyePos(view);
     var sc = cubeScene(view, t);
     var lw = Math.max(1, room.GH / 320);

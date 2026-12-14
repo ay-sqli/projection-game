@@ -1,5 +1,7 @@
 // Manette du jeu : un pouce glisse à gauche ou à droite pour courir, l'autre appuie sur Saut et Tir.
 // Les appuis partent au serveur dès qu'ils changent ; le projecteur renvoie vies, pièces et score.
+// Deux autres dispositions : le maître du jeu (la carte du niveau, on y pose des pièges du doigt) et
+// le viseur des petits jeux (un pavé tactile, ou le gyroscope du téléphone, déplace un pointeur).
 (function () {
   'use strict';
 
@@ -17,6 +19,11 @@
   let sentMask = -1;
   const touches = new Map(); // pointeur → bouton (bit)
   let keyMask = 0; // clavier, pour essayer la manette sur un ordinateur
+  let gmOn = false; // ce téléphone est le maître du jeu
+  let gmTool = 'loup';
+  let gmTerrain = null; // formes du niveau, gardées entre deux envois
+  let layout = 'play';
+  const aim = { x: 0.5, y: 0.5, sentX: -1, sentY: -1, at: 0 };
 
   const send = (m) => {
     if (ws && ws.readyState === 1) ws.send(JSON.stringify(m));
@@ -90,16 +97,46 @@
     $('conn').classList.toggle('on', connected);
     $('conn').setAttribute('aria-label', connected ? 'Connecté' : 'Déconnecté');
     const inGame = !!state && state.app === 'game' && state.mode === 'game';
-    $('banner').hidden = !connected || !state || inGame;
+    const inArcade = !!state && state.mode === 'arcade';
+    const arcade = inArcade && window.MODES ? MODES.ARCADE[(state.arcade && state.arcade.game) || 'lampe'] : null;
+    $('banner').hidden = !connected || !state || inGame || inArcade;
+    if (gmOn && !inGame) setGm(false);
 
     const h = hud || { player: 0, lives: 0, coins: 0, score: 0, level: 1, status: '' };
+    if (h.gmTaken && gmOn) setGm(false);
+    // Disposition : maître du jeu, viseur des petits jeux, ou manette du jeu de plateforme.
+    const next = gmOn ? 'gm' : arcade && arcade.pad === 'aim' ? 'aim' : 'play';
+    if (next !== layout) {
+      layout = next;
+      touches.clear();
+      update();
+    }
+    document.querySelector('main').hidden = layout !== 'play';
+    $('gmPanel').hidden = layout !== 'gm';
+    $('aimPanel').hidden = layout !== 'aim';
+    $('gmBtn').hidden = !connected || !inGame || (!!h.gmTaken && !gmOn);
+    $('gmBtn').classList.toggle('on', gmOn);
+    $('gmBtn').textContent = gmOn ? '🎮 Jouer' : '🎭 Maître';
+    if (arcade) {
+      $('fire').textContent = arcade.a;
+      $('jump').textContent = arcade.b;
+      $('aimA').textContent = arcade.a;
+      $('aimB').textContent = arcade.b;
+    } else {
+      $('fire').textContent = 'Tir';
+      $('jump').textContent = 'Saut';
+    }
+    if (layout === 'gm') drawGm(h.gm);
+    if (layout === 'aim') placeDot();
     const me = h.player || 0;
     $('player').hidden = !me;
     $('player').textContent = 'Joueur ' + me;
     document.documentElement.style.setProperty('--me', me ? COLORS[me - 1] : '');
     const hearts = $('hearts');
     hearts.textContent = '';
-    const slots = !me ? 0 : h.out ? 0 : Math.max(3, h.lives);
+    // Contre les amis et dans les petits jeux, pas de cœurs : des étoiles ou des points.
+    const versus = inArcade || (h.mode && h.mode !== 'aventure');
+    const slots = !me || versus ? 0 : h.out ? 0 : Math.max(3, h.lives);
     for (let i = 0; i < slots; i++) {
       const s = document.createElement('span');
       s.textContent = '♥';
@@ -107,14 +144,24 @@
       hearts.appendChild(s);
     }
     hearts.setAttribute('aria-label', h.lives + (h.lives > 1 ? ' vies' : ' vie'));
+    if (versus && me) {
+      const s = document.createElement('span');
+      s.textContent = (inArcade ? '' : '★ ') + (h.pts || 0) + (inArcade ? ' pts' : '') + (h.tag ? ' · LOUP' : '');
+      s.style.color = 'var(--me)';
+      hearts.appendChild(s);
+    }
+    $('coins').hidden = versus;
     $('coins').textContent = h.coins;
-    $('score').textContent = 'Score ' + h.score;
-    $('level').textContent = 'Niveau ' + h.level;
+    // Petits jeux : le nom du jeu (sa consigne est plus bas) ; contre les amis : qui mène.
+    $('score').textContent = inArcade ? (arcade ? arcade.icon + ' ' + arcade.label : '') : versus ? h.msg || '' : 'Score ' + h.score;
+    $('level').textContent = inArcade ? '' : (versus ? 'Manche ' : 'Niveau ') + h.level;
     $('pause').textContent = h.status === 'pause' ? '▶' : '⏸';
     $('pause').setAttribute('aria-label', h.status === 'pause' ? 'Reprendre' : 'Pause');
 
     let msg = '';
     if (!connected) msg = NET.problem('pad') || 'Connexion au projecteur…';
+    else if (layout === 'gm') msg = 'Maître du jeu : choisis un piège, puis touche la carte pour le poser.';
+    else if (inArcade && arcade) msg = h.msg || arcade.label + ' : ' + arcade.hint;
     else if (inGame && h.full) msg = 'La partie est complète : 4 joueurs jouent déjà.';
     else if (inGame && !me && h.status !== 'empty') msg = 'Appuie sur Saut pour rejoindre la partie.';
     else if (inGame && h.out && h.status !== 'over') msg = 'KO : tu reviens au niveau suivant.';
@@ -127,7 +174,7 @@
   // ---------- appuis ----------
 
   function update() {
-    let m = keyMask;
+    let m = layout === 'gm' ? 0 : keyMask;
     for (const bit of touches.values()) m |= bit;
     mask = m;
     document.querySelectorAll('#move .half').forEach((el) => el.classList.toggle('on', !!(mask & Number(el.dataset.k))));
@@ -190,7 +237,14 @@
   document.addEventListener('contextmenu', (e) => e.preventDefault());
 
   const KEYS = { ArrowLeft: KEY.LEFT, ArrowRight: KEY.RIGHT, ArrowUp: KEY.JUMP, ' ': KEY.JUMP, x: KEY.FIRE, X: KEY.FIRE };
+  const AIM_KEYS = { ArrowLeft: [-0.04, 0], ArrowRight: [0.04, 0], ArrowUp: [0, -0.05], ArrowDown: [0, 0.05] };
   document.addEventListener('keydown', (e) => {
+    if (layout === 'aim' && AIM_KEYS[e.key]) {
+      // Viseur au clavier, pour essayer sur un ordinateur.
+      e.preventDefault();
+      moveAim(AIM_KEYS[e.key][0], AIM_KEYS[e.key][1]);
+      return;
+    }
     if (!KEYS[e.key]) return;
     e.preventDefault();
     keyMask |= KEYS[e.key];
@@ -261,6 +315,191 @@
   $('inviteClose').onclick = () => {
     $('inviteBox').hidden = true;
   };
+
+  // ---------- maître du jeu ----------
+
+  const GM_COLORS = {
+    herbe: '#4caf50', terre: '#8d6e63', pierre: '#9e9e9e', bois: '#a1887f', nuage: '#e0e0e0', eau: '#2196f3',
+    glace: '#a8e6ff', trampo: '#ff4f8b', tapis_d: '#56606e', tapis_g: '#6e5660', fragile: '#d8b27a', lave: '#ff5a1f'
+  };
+
+  function setGm(on) {
+    if (gmOn === on) return;
+    gmOn = on;
+    send({ t: 'gm', on });
+    touches.clear();
+    keyMask = 0;
+    update();
+    render();
+  }
+  $('gmBtn').onclick = () => setGm(!gmOn);
+  document.querySelectorAll('#gmPalette button').forEach((b) => {
+    b.classList.toggle('sel', b.dataset.gm === gmTool);
+    b.onclick = () => {
+      gmTool = b.dataset.gm;
+      document.querySelectorAll('#gmPalette button').forEach((o) => o.classList.toggle('sel', o === b));
+      vibrate(10);
+    };
+  });
+
+  function drawGm(g) {
+    const cv = $('gmMap');
+    const box = $('gmMapBox').getBoundingClientRect();
+    if (!g) {
+      $('gmInfo').textContent = 'En attente du jeu…';
+      return;
+    }
+    if (g.terrain) gmTerrain = g.terrain;
+    const aspect = g.aspect || 2;
+    let w = box.width;
+    let hh = w / aspect;
+    if (hh > box.height) {
+      hh = box.height;
+      w = hh * aspect;
+    }
+    const dpr = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hh * dpr)) {
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(hh * dpr);
+      cv.style.width = w + 'px';
+      cv.style.height = hh + 'px';
+    }
+    const c = cv.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, w, hh);
+    for (const t of gmTerrain || []) {
+      if (!t.p.length) continue;
+      c.beginPath();
+      t.p.forEach((q, i) => (i ? c.lineTo(q[0] * w, q[1] * hh) : c.moveTo(q[0] * w, q[1] * hh)));
+      c.closePath();
+      c.fillStyle = GM_COLORS[t.m] || '#777';
+      c.globalAlpha = 0.75;
+      c.fill();
+      c.globalAlpha = 1;
+    }
+    for (const f of g.foes || []) {
+      c.fillStyle = f[2] === 2 ? '#ffb02e' : '#b38cff';
+      c.beginPath();
+      c.arc(f[0] * w, f[1] * hh, 4, 0, Math.PI * 2);
+      c.fill();
+    }
+    for (const p of g.heroes || []) {
+      c.fillStyle = COLORS[(p[2] || 1) - 1];
+      c.beginPath();
+      c.arc(p[0] * w, p[1] * hh - 5, 6, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#111';
+      c.font = 'bold 9px system-ui';
+      c.textAlign = 'center';
+      c.fillText(String(p[2]), p[0] * w, p[1] * hh - 2);
+    }
+    $('gmEnergy').firstElementChild.style.width = Math.round((100 * g.energy) / (g.max || 10)) + '%';
+    $('gmInfo').innerHTML = '';
+    const pts = document.createElement('b');
+    pts.textContent = g.score + ' pts';
+    $('gmInfo').append(pts, document.createTextNode(' · ⚡ ' + Math.floor(g.energy) + (g.msg ? ' · ' + g.msg : '')));
+  }
+
+  $('gmMap').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const r = $('gmMap').getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    const y = (e.clientY - r.top) / r.height;
+    send({ t: 'gm', place: gmTool, x, y });
+    vibrate(15);
+  });
+
+  // ---------- viseur des petits jeux ----------
+
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
+  function moveAim(dx, dy) {
+    aim.x = clamp01(aim.x + dx);
+    aim.y = clamp01(aim.y + dy);
+    placeDot();
+  }
+  function placeDot() {
+    const dot = $('aimDot');
+    dot.style.left = aim.x * 100 + '%';
+    dot.style.top = aim.y * 100 + '%';
+  }
+
+  // Pavé tactile : on glisse comme sur celui d'un ordinateur portable (déplacement relatif).
+  const pad = $('aimPad');
+  const drags = new Map();
+  pad.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try {
+      pad.setPointerCapture(e.pointerId);
+    } catch (err) { /* sans capture */ }
+    drags.set(e.pointerId, [e.clientX, e.clientY]);
+  });
+  pad.addEventListener('pointermove', (e) => {
+    const last = drags.get(e.pointerId);
+    if (!last) return;
+    const r = pad.getBoundingClientRect();
+    moveAim(((e.clientX - last[0]) / r.width) * 1.4, ((e.clientY - last[1]) / r.height) * 1.4);
+    drags.set(e.pointerId, [e.clientX, e.clientY]);
+  });
+  ['pointerup', 'pointercancel'].forEach((n) => pad.addEventListener(n, (e) => drags.delete(e.pointerId)));
+
+  // Gyroscope : on vise en tournant le téléphone (pages en https seulement, comme sur GitHub Pages).
+  let gyroOn = false;
+  let gyroRef = null;
+  let gyroLast = null;
+  function onOrient(e) {
+    if (e.alpha == null) return;
+    gyroLast = [e.alpha, e.beta];
+    if (!gyroRef) gyroRef = gyroLast.slice();
+    let da = e.alpha - gyroRef[0];
+    if (da > 180) da -= 360;
+    if (da < -180) da += 360;
+    aim.x = clamp01(0.5 - da / 50);
+    aim.y = clamp01(0.5 - (e.beta - gyroRef[1]) / 35);
+    placeDot();
+  }
+  $('gyro').hidden = !window.isSecureContext || !('DeviceOrientationEvent' in window);
+  $('gyro').onclick = async () => {
+    if (gyroOn) {
+      gyroOn = false;
+      window.removeEventListener('deviceorientation', onOrient);
+    } else {
+      try {
+        if (DeviceOrientationEvent.requestPermission) {
+          const r = await DeviceOrientationEvent.requestPermission();
+          if (r !== 'granted') return;
+        }
+      } catch (err) {
+        return;
+      }
+      gyroOn = true;
+      gyroRef = null;
+      window.addEventListener('deviceorientation', onOrient);
+    }
+    $('gyro').classList.toggle('on', gyroOn);
+    pad.dataset.hint = gyroOn ? 'Tourne le téléphone pour viser' : 'Glisse le doigt pour viser';
+  };
+  $('recenter').onclick = () => {
+    gyroRef = gyroLast ? gyroLast.slice() : null;
+    aim.x = 0.5;
+    aim.y = 0.5;
+    placeDot();
+  };
+
+  // Le pointeur part au projecteur jusqu'à 30 fois par seconde, seulement quand il bouge.
+  function aimLoop() {
+    requestAnimationFrame(aimLoop);
+    if (layout !== 'aim' || !connected) return;
+    const now = performance.now();
+    const moved = Math.abs(aim.x - aim.sentX) > 0.001 || Math.abs(aim.y - aim.sentY) > 0.001;
+    if ((moved && now - aim.at > 33) || now - aim.at > 1000) {
+      aim.at = now;
+      aim.sentX = aim.x;
+      aim.sentY = aim.y;
+      send({ t: 'aim', x: Math.round(aim.x * 1000) / 1000, y: Math.round(aim.y * 1000) / 1000 });
+    }
+  }
+  requestAnimationFrame(aimLoop);
+  window.addEventListener('resize', render);
 
   NET.onStatus(render);
   connect();

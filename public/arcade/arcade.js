@@ -1,0 +1,524 @@
+// Petits jeux sur les formes calées : lampe torche, tir aux cibles, bille, défense de base et
+// casse-briques. Ce fichier est le moteur commun : le monde (les formes devenues sol et murs, comme
+// dans le jeu de plateforme), les joueurs et leurs pointeurs, les manches, les scores, les effets,
+// et le dessin à plat posé ensuite sur les murs (comme le jeu). Chaque petit jeu est dans arcade/*.js
+// et s'ajoute avec ARCADE.add(id, jeu). Écrit en ES5 (projecteurs et vieux navigateurs).
+(function (root) {
+  'use strict';
+
+  var WORLD = root.WORLD;
+  var GAME = root.GAME;
+  var K = GAME && GAME.kit;
+  var Sound = K ? K.Sound : null;
+  var MODES = root.MODES;
+  var KEY = { LEFT: 1, RIGHT: 2, JUMP: 4, FIRE: 8 };
+  var COLORS = ['#ffd23f', '#ff5a5f', '#4da3ff', '#5ee07a'];
+  var MAX = 4;
+
+  var games = {};
+
+  var A = {
+    KEY: KEY,
+    COLORS: COLORS,
+    W: 0,
+    H: 0,
+    u: 40,
+    t: 0,
+    world: null,
+    frame: null,
+    players: [],
+    status: 'ready', // ready, play, end
+    paused: false,
+    timer: 0,
+    left: 0, // temps restant de la manche
+    round: 1,
+    id: null,
+    game: null,
+    parts: [],
+    toasts: [],
+    events: [],
+    endText: '',
+    endSmall: '',
+    view: null,
+    viewCtx: null,
+    geoKey: '',
+    stateRef: null,
+    settings: null,
+    hudKey: '',
+    hudAt: 0,
+    noPad: true
+  };
+
+  // ---------- joueurs ----------
+
+  function playerOf(src) {
+    for (var i = 0; i < A.players.length; i++) if (A.players[i].src === src) return A.players[i];
+    return null;
+  }
+
+  function join(src) {
+    var p = playerOf(src);
+    if (p) return p;
+    if (A.players.length >= MAX) return null;
+    var used = A.players.map(function (o) { return o.n; });
+    var n = 1;
+    while (used.indexOf(n) >= 0) n++;
+    p = { n: n, src: src, color: COLORS[n - 1], x: A.W / 2 + (n - 2.5) * A.u, y: A.H / 2, mask: 0, latch: 0, prev: 0, pts: 0, seen: A.t };
+    A.players.push(p);
+    A.players.sort(function (a, b) { return a.n - b.n; });
+    if (A.game && A.game.join) A.game.join(A, p);
+    return p;
+  }
+
+  function release(src) {
+    var p = playerOf(String(src));
+    if (!p) return;
+    A.players.splice(A.players.indexOf(p), 1);
+    if (A.game && A.game.leave) A.game.leave(A, p);
+  }
+
+  // ---------- monde ----------
+
+  function ensure(state, W, H, dpr) {
+    if (state === A.stateRef && W === A.sw && H === A.sh && dpr === A.dpr) return;
+    A.stateRef = state;
+    A.sw = W;
+    A.sh = H;
+    A.dpr = dpr;
+    A.settings = WORLD.cleanSettings(state.game);
+    if (Sound) Sound.setPrefs(A.settings);
+    var all = state.shapes || [];
+    var fr = root.FRAME ? root.FRAME.buildFrame(all, W, H, state.calib) : null;
+    A.frame = fr;
+    var shapes = fr ? root.FRAME.gameShapes(fr, all) : all.filter(function (s) { return s.type !== 'face'; });
+    A.W = fr ? fr.GW : W;
+    A.H = fr ? fr.GH : H;
+    var id = MODES.cleanArcade(state.arcade).game;
+    var geo = JSON.stringify([A.W, A.H, A.settings.size, A.settings.floor, shapes.map(function (s) {
+      return [s.id, s.type, s.points, WORLD.cleanShapeGame(s.type, s.game).mat];
+    })]);
+    var changed = geo !== A.geoKey;
+    if (changed) {
+      A.geoKey = geo;
+      A.world = WORLD.buildWorld(shapes, A.W, A.H, A.settings);
+      A.u = A.world.u;
+      A.terrain = null;
+    }
+    if (id !== A.id || changed) start(id);
+  }
+
+  // ---------- manches ----------
+
+  function start(id) {
+    A.paused = false;
+    A.id = id;
+    A.game = games[id] || null;
+    A.parts = [];
+    A.toasts = [];
+    A.status = 'ready';
+    A.timer = 2.2;
+    A.endText = '';
+    A.endSmall = '';
+    A.players.forEach(function (p) {
+      p.pts = 0;
+      p.latch = 0;
+    });
+    A.left = A.game && A.game.duration ? A.game.duration : 0;
+    if (A.game && A.world) A.game.start(A);
+  }
+
+  function restart() {
+    if (A.id) start(A.id);
+  }
+
+  // Fin de la manche : le texte en grand, puis on rejoue avec Tir.
+  function finish(text, small) {
+    if (A.status === 'end') return;
+    A.status = 'end';
+    A.timer = 2;
+    A.endText = text || '';
+    var best = A.players.slice().sort(function (a, b) { return b.pts - a.pts; });
+    if (!small && best.length > 1 && best[0].pts > best[1].pts) small = 'Joueur ' + best[0].n + ' gagne avec ' + best[0].pts + ' points !';
+    else if (!small && best.length) small = best.length > 1 ? 'Égalité !' : best[0].pts + ' points';
+    A.endSmall = small || '';
+    if (Sound) Sound.play('win');
+    A.events.push('win');
+  }
+
+  // ---------- entrées ----------
+
+  function setInput(src, mask) {
+    src = String(src);
+    var p = playerOf(src);
+    if (!p) {
+      if (!mask) return;
+      p = join(src);
+      if (!p) return;
+    }
+    mask &= 15;
+    p.latch |= mask & ~p.mask;
+    p.mask = mask;
+    p.seen = A.t;
+  }
+
+  function aim(src, x, y) {
+    var p = join(String(src));
+    if (!p) return;
+    p.x = Math.max(0, Math.min(1, x)) * A.W;
+    p.y = Math.max(0, Math.min(1, y)) * A.H;
+    p.seen = A.t;
+  }
+
+  function update(dt) {
+    A.t += dt;
+    var i;
+    for (i = 0; i < A.players.length; i++) {
+      var p = A.players[i];
+      var pressed = p.latch;
+      p.latch = 0;
+      if (!pressed) continue;
+      if (A.status === 'end') {
+        if (A.timer <= 0 && (pressed & (KEY.FIRE | KEY.JUMP))) restart();
+        continue;
+      }
+      if (A.status === 'play' && !A.paused && A.game && A.game.press) {
+        if (pressed & KEY.FIRE) A.game.press(A, p, KEY.FIRE);
+        if (pressed & KEY.JUMP) A.game.press(A, p, KEY.JUMP);
+      }
+    }
+    if (A.status === 'ready') {
+      A.timer -= dt;
+      if (A.timer <= 0) A.status = 'play';
+    } else if (A.status === 'play') {
+      if (A.game && A.game.duration) {
+        A.left -= dt;
+        if (A.left <= 0) {
+          A.left = 0;
+          if (A.game.timeUp) A.game.timeUp(A);
+          else finish('Temps écoulé !');
+        }
+      }
+    } else if (A.status === 'end') {
+      A.timer -= dt;
+    }
+    if (A.game && A.game.update && A.status !== 'ready') A.game.update(A, A.status === 'play' ? dt : 0, dt);
+    for (i = 0; i < A.parts.length; i++) {
+      var q = A.parts[i];
+      q.vy += q.g * dt;
+      q.x += q.vx * dt;
+      q.y += q.vy * dt;
+      q.life -= dt;
+    }
+    A.parts = A.parts.filter(function (q) { return q.life > 0; });
+    for (i = 0; i < A.toasts.length; i++) A.toasts[i].t -= dt;
+    A.toasts = A.toasts.filter(function (q) { return q.t > 0; });
+  }
+
+  // ---------- effets ----------
+
+  function particle(x, y, vx, vy, life, color, r, g) {
+    if (A.parts.length > 500) return;
+    A.parts.push({ x: x, y: y, vx: vx, vy: vy, life: life, max: life, color: color, r: r, g: g || 0 });
+  }
+
+  function sparks(x, y, color, n) {
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * Math.PI * 2;
+      var s = (1 + Math.random() * 3) * A.u;
+      particle(x, y, Math.cos(a) * s, Math.sin(a) * s, 0.5 + Math.random() * 0.3, color, 0.06 * A.u, 6 * A.u);
+    }
+  }
+
+  function toast(str, color) {
+    A.toasts.push({ text: str, color: color || '#ffffff', t: 2.2 });
+    if (A.toasts.length > 3) A.toasts.shift();
+  }
+
+  function text(c, str, x, y, size, align, color) {
+    if (K) K.text(c, str, x, y, size, align, color);
+  }
+
+  // Les formes du monde, dessinées avec le style demandé ; le dessin le plus courant est mis en cache.
+  function drawShapes(c, style) {
+    var w = A.world;
+    if (!w) return;
+    c.save();
+    for (var i = 0; i < w.pieces.length; i++) {
+      var pc = w.pieces[i];
+      if (style.skipFloor && pc.id === '__sol') continue;
+      var pts = pc.poly;
+      c.beginPath();
+      for (var k = 0; k < pts.length; k++) {
+        if (k) c.lineTo(pts[k][0], pts[k][1]);
+        else c.moveTo(pts[k][0], pts[k][1]);
+      }
+      c.closePath();
+      if (style.fill) {
+        c.fillStyle = typeof style.fill === 'function' ? style.fill(pc) : style.fill;
+        c.fill();
+      }
+      if (style.stroke) {
+        c.strokeStyle = typeof style.stroke === 'function' ? style.stroke(pc) : style.stroke;
+        c.lineWidth = style.width || Math.max(1.5, 0.06 * A.u);
+        c.lineJoin = 'round';
+        if (style.glow) {
+          c.shadowColor = c.strokeStyle;
+          c.shadowBlur = style.glow;
+        }
+        c.stroke();
+        c.shadowBlur = 0;
+      }
+    }
+    c.restore();
+  }
+
+  // Endroits où l'on peut poser quelque chose sur les sols (pas trop près du bord, de la place au-dessus).
+  function spots(step) {
+    var w = A.world;
+    var u = A.u;
+    var out = [];
+    for (var i = 0; i < w.floors.length; i++) {
+      var f = w.floors[i];
+      var len = f.bx - f.ax;
+      if (len < 0.6 * u || Math.abs(f.by - f.ay) > len * 0.8) continue;
+      for (var x = f.ax + 0.3 * u; x <= f.bx - 0.3 * u; x += step || u) {
+        var y = f.ay + ((f.by - f.ay) * (x - f.ax)) / len;
+        if (y < 0.8 * u || y > A.H) continue;
+        if (WORLD.insideSolid(w, x, y - 0.5 * u) || WORLD.inHazard(w, x, y - 0.2 * u)) continue;
+        out.push({ x: x, y: y, floor: f });
+      }
+    }
+    return out;
+  }
+
+  function crosshair(c, p, r) {
+    var u = A.u;
+    r = r || 0.45 * u;
+    c.save();
+    c.strokeStyle = p.color;
+    c.lineWidth = Math.max(2, 0.06 * u);
+    c.shadowColor = p.color;
+    c.shadowBlur = 8;
+    c.beginPath();
+    c.arc(p.x, p.y, r, 0, Math.PI * 2);
+    c.moveTo(p.x - r * 1.5, p.y);
+    c.lineTo(p.x - r * 0.5, p.y);
+    c.moveTo(p.x + r * 0.5, p.y);
+    c.lineTo(p.x + r * 1.5, p.y);
+    c.moveTo(p.x, p.y - r * 1.5);
+    c.lineTo(p.x, p.y - r * 0.5);
+    c.moveTo(p.x, p.y + r * 0.5);
+    c.lineTo(p.x, p.y + r * 1.5);
+    c.stroke();
+    c.restore();
+    text(c, String(p.n), p.x + r * 1.1, p.y - r * 1.1, 0.3 * u, 'center', p.color);
+  }
+
+  // ---------- dessin ----------
+
+  function draw(c) {
+    var u = A.u;
+    var i;
+    if (!A.world) return;
+    if (A.game) A.game.draw(c, A, u);
+    for (i = 0; i < A.parts.length; i++) {
+      var q = A.parts[i];
+      c.globalAlpha = Math.max(0, q.life / q.max);
+      c.fillStyle = q.color;
+      c.beginPath();
+      c.arc(q.x, q.y, q.r, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.globalAlpha = 1;
+    if (A.game && A.game.drawTop) A.game.drawTop(c, A, u);
+    drawHud(c, u);
+    for (i = 0; i < A.toasts.length; i++) {
+      var tt = A.toasts[i];
+      c.globalAlpha = Math.min(1, tt.t / 0.4);
+      text(c, tt.text, A.W / 2, 1.4 * u + i * 0.55 * u, Math.min(0.4 * u, A.W / (tt.text.length * 0.6)), 'center', tt.color);
+    }
+    c.globalAlpha = 1;
+    drawMessage(c, u);
+    if (A.frame && A.noPad) drawPadQr(c, u);
+    if (Sound && Sound.blocked() && A.settings && A.settings.sfx) {
+      text(c, 'Clique sur cet écran (ou appuie sur une touche) pour activer le son', A.W / 2, A.H - 0.4 * u, 0.28 * u, 'center', '#ffffff');
+    }
+  }
+
+  function drawHud(c, u) {
+    var pad = 0.35 * u;
+    var x = pad;
+    for (var i = 0; i < A.players.length; i++) {
+      var p = A.players[i];
+      text(c, 'J' + p.n + ' ' + p.pts, x, pad + 0.25 * u, 0.4 * u, 'left', p.color);
+      x += 2.2 * u;
+    }
+    var info = MODES.ARCADE[A.id];
+    text(c, info ? info.icon + ' ' + info.label : '', A.W - pad, pad + 0.25 * u, 0.36 * u, 'right');
+    if (A.game && A.game.duration && A.status !== 'end') {
+      text(c, Math.ceil(A.left) + ' s', A.W - pad, pad + 0.8 * u, 0.4 * u, 'right', A.left < 10 ? '#ff8a8a' : '#fff4c2');
+    }
+    if (A.game && A.game.hudLine) {
+      var line = A.game.hudLine(A);
+      if (line) text(c, line, A.W / 2, pad + 0.25 * u, 0.38 * u, 'center', '#fff4c2');
+    }
+  }
+
+  function drawMessage(c, u) {
+    var big = null;
+    var small = null;
+    var info = MODES.ARCADE[A.id];
+    if (!A.world || !A.game) {
+      big = 'Petit jeu indisponible';
+    } else if (A.status === 'ready') {
+      big = info ? info.icon + ' ' + info.label : '';
+      small = info ? info.hint : '';
+    } else if (A.status === 'end') {
+      big = A.endText;
+      small = A.endSmall + (A.timer <= 0 ? ' · Tir pour rejouer' : '');
+    } else if (A.paused) {
+      big = 'Pause';
+      small = 'Appuie sur ⏸ pour reprendre';
+    }
+    if (!big) return;
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,0.45)';
+    c.fillRect(0, A.H * 0.4 - 1.2 * u, A.W, 2.9 * u);
+    text(c, big, A.W / 2, A.H * 0.4, Math.min(1.0 * u, A.W / (big.length * 0.6)), 'center');
+    if (small) text(c, small, A.W / 2, A.H * 0.4 + 1.1 * u, Math.min(0.42 * u, A.W / (small.length * 0.55)), 'center', '#fff4c2');
+    c.restore();
+  }
+
+  function drawPadQr(c, u) {
+    var im = A.padQr;
+    if (!im || !im.complete || !im.naturalWidth) return;
+    var wide = A.frame.faces.reduce(function (a, f) { return f.gw > a.gw ? f : a; });
+    var s = Math.min(2.6 * u, A.H * 0.3);
+    var x = wide.gx + wide.gw / 2 - s / 2;
+    var y = A.H - s - 0.9 * u;
+    c.fillStyle = '#ffffff';
+    c.fillRect(x - 0.12 * u, y - 0.12 * u, s + 0.24 * u, s + 0.24 * u);
+    c.drawImage(im, x, y, s, s);
+    text(c, 'Manette : scanne-moi', x + s / 2, y - 0.4 * u, 0.3 * u, 'center');
+  }
+
+  function hud() {
+    return {
+      coins: 0, score: A.players.reduce(function (s, p) { return s + p.pts; }, 0), level: A.round, status: A.status === 'end' ? 'over' : A.status,
+      mode: 'arcade', msg: A.game && A.game.padMsg ? A.game.padMsg(A) : '',
+      players: A.players.map(function (p) { return { n: p.n, src: p.src, lives: 0, out: false, pts: p.pts, tag: false }; })
+    };
+  }
+
+  // ---------- interface ----------
+
+  var ARCADE = {
+    KEY: KEY,
+    add: function (id, game) {
+      games[id] = game;
+    },
+    onHud: null,
+    frame: function (c, W, H, dt, state, dpr) {
+      ensure(state, W, H, dpr || 1);
+      A.noPad = !state.pads;
+      update(A.paused ? 0 : Math.min(dt, 0.05));
+      if (A.frame && root.WARP) {
+        var vw = Math.round(A.W * A.dpr);
+        var vh = Math.round(A.H * A.dpr);
+        if (!A.view) {
+          A.view = document.createElement('canvas');
+          A.viewCtx = A.view.getContext('2d');
+        }
+        if (A.view.width !== vw || A.view.height !== vh) {
+          A.view.width = vw;
+          A.view.height = vh;
+        }
+        A.viewCtx.setTransform(A.dpr, 0, 0, A.dpr, 0, 0);
+        A.viewCtx.clearRect(0, 0, A.W, A.H);
+        draw(A.viewCtx);
+        root.WARP.draw(c, A.view, A.frame, A.dpr);
+      } else {
+        draw(c);
+      }
+      var key = JSON.stringify(hud());
+      var now = Date.now();
+      if (ARCADE.onHud && (A.events.length || (key !== A.hudKey && now - A.hudAt > 150))) {
+        A.hudKey = key;
+        A.hudAt = now;
+        ARCADE.onHud(hud(), A.events.splice(0, A.events.length));
+      }
+    },
+    enter: function () {
+      if (Sound) {
+        Sound.unlock();
+        Sound.loopsOn(true);
+      }
+      A.geoKey = '';
+      A.stateRef = null;
+    },
+    leave: function () {
+      if (Sound) Sound.loopsOn(false);
+      A.players.forEach(function (p) {
+        p.mask = 0;
+        p.latch = 0;
+      });
+      if (A.game && A.game.stop) A.game.stop(A);
+    },
+    setInput: setInput,
+    release: release,
+    aim: aim,
+    // Souris sur l'écran du projecteur (pour essayer sans téléphone) : coordonnées de l'écran.
+    mouse: function (sx, sy, down) {
+      if (!A.world) return;
+      var g = A.frame && root.FRAME ? root.FRAME.toGame(A.frame, sx, sy) : [sx, sy];
+      var p = join('mouse');
+      if (!p) return;
+      p.x = g[0];
+      p.y = g[1];
+      if (down != null) setInput('mouse', down ? (p.mask | KEY.FIRE) : (p.mask & ~KEY.FIRE));
+    },
+    // Clavier de l'ordinateur : flèches pour viser (ou rouler), espace pour Tir, Entrée pour Saut.
+    key: function (key, down) {
+      var bits = { ' ': KEY.FIRE, x: KEY.FIRE, X: KEY.FIRE, Enter: KEY.JUMP, b: KEY.JUMP, B: KEY.JUMP, ArrowUp: KEY.JUMP, ArrowLeft: KEY.LEFT, ArrowRight: KEY.RIGHT };
+      var info = MODES.ARCADE[A.id];
+      var p;
+      if (info && info.pad === 'aim' && /^Arrow/.test(key)) {
+        if (!down) return true;
+        p = join('keys');
+        if (!p) return true;
+        var d = 0.6 * A.u;
+        if (key === 'ArrowLeft') p.x = Math.max(0, p.x - d);
+        if (key === 'ArrowRight') p.x = Math.min(A.W, p.x + d);
+        if (key === 'ArrowUp') p.y = Math.max(0, p.y - d);
+        if (key === 'ArrowDown') p.y = Math.min(A.H, p.y + d);
+        return true;
+      }
+      var bit = bits[key];
+      if (!bit) return false;
+      p = playerOf('keys') || (down ? join('keys') : null);
+      if (!p) return true;
+      setInput('keys', down ? p.mask | bit : p.mask & ~bit);
+      return true;
+    },
+    command: function (cmd) {
+      if (cmd === 'restart') restart();
+      else if (cmd === 'pause' && A.status === 'play') {
+        A.paused = !A.paused;
+      }
+    },
+    setPadQr: function (img) {
+      A.padQr = img;
+    },
+    debug: function () { return A; }
+  };
+
+  // Ce dont les petits jeux ont besoin.
+  ARCADE.kit = {
+    A: A, WORLD: WORLD, Sound: Sound, KEY: KEY, K: K,
+    particle: particle, sparks: sparks, toast: toast, text: text, finish: finish, restart: restart,
+    drawShapes: drawShapes, spots: spots, crosshair: crosshair, playerOf: playerOf,
+    emit: function (ev) { A.events.push(ev); }
+  };
+
+  root.ARCADE = ARCADE;
+})(this);

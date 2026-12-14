@@ -39,6 +39,7 @@
   #coins::before { content: ""; display: inline-block; width: 13px; height: 13px; border-radius: 50%;
     background: radial-gradient(circle at 35% 35%, #fff3a0, var(--gold) 55%, #b97c0a); margin-right: 6px; vertical-align: -1px; }
   #level { color: var(--dim); font-weight: 500; }
+  #score { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #player { flex: none; padding: 3px 9px; border-radius: 9px; background: var(--me); color: #111; font-weight: 800; }
   #player[hidden] { display: none; }
   #invite { font-size: 14px; }
@@ -81,6 +82,33 @@
   }
   #turn { display: none; margin: 0; text-align: center; color: var(--dim); font-size: 13px; }
 
+  /* Maître du jeu : la carte du niveau et la palette des pièges. */
+  #gmPanel, #aimPanel { flex: 1; display: flex; gap: 12px; min-height: 0; }
+  #gmPanel[hidden], #aimPanel[hidden], main[hidden] { display: none; }
+  #gmMapBox { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; }
+  #gmMap { max-width: 100%; max-height: 100%; border: 1px solid var(--line); border-radius: 10px; background: #050507; touch-action: none; }
+  #gmSide { flex: none; width: min(34vw, 190px); display: flex; flex-direction: column; gap: 8px; }
+  #gmPalette { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #gmPalette button { min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px; }
+  #gmPalette button small { color: var(--dim); font-size: 12px; }
+  #gmPalette button.sel { border-color: #b38cff; background: #221a33; color: #e4d6ff; }
+  #gmEnergy { height: 12px; border-radius: 6px; background: var(--panel2); overflow: hidden; }
+  #gmEnergy > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6b4fa0, #b38cff); }
+  #gmInfo { font-size: 14px; color: var(--dim); min-height: 2.5em; }
+  #gmInfo b { color: #e4d6ff; }
+  #gmBtn.on { border-color: #b38cff; color: #e4d6ff; background: #221a33; }
+
+  /* Petits jeux : un pavé tactile qui déplace le pointeur sur le mur. */
+  #aimPad {
+    flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 22px; background: var(--panel);
+    position: relative; touch-action: none; overflow: hidden;
+  }
+  #aimPad::after { content: attr(data-hint); position: absolute; inset: auto 0 10px 0; text-align: center; color: var(--dim); font-size: 13px; pointer-events: none; }
+  #aimDot { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px solid var(--me); pointer-events: none; }
+  #aimSide { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 10px; }
+  #aimSide .row { display: flex; gap: 8px; }
+  #gyro.on { border-color: var(--teal); color: var(--teal); }
+
   #banner {
     position: fixed; inset: 0; background: rgba(0, 0, 0, .78); display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 14px; padding: 20px; text-align: center;
@@ -100,6 +128,7 @@
     <span id="score">0</span>
     <span id="level"></span>
   </div>
+  <button id="gmBtn" aria-label="Devenir maître du jeu" hidden>🎭 Maître</button>
   <button id="invite" aria-label="Inviter un autre joueur">+ Joueur</button>
   <button id="pause" aria-label="Pause">⏸</button>
   <button id="restart" aria-label="Recommencer la partie">↻</button>
@@ -117,6 +146,30 @@
     <button id="jump" class="act big" data-k="4">Saut</button>
   </div>
 </main>
+<section id="gmPanel" hidden aria-label="Maître du jeu">
+  <div id="gmMapBox"><canvas id="gmMap" aria-label="Le niveau en petit : touche pour poser"></canvas></div>
+  <div id="gmSide">
+    <div id="gmPalette">
+      <button data-gm="loup">🐺 Loup<small>3 ⚡</small></button>
+      <button data-gm="aigle">🦅 Aigle<small>4 ⚡</small></button>
+      <button data-gm="pics">🔺 Pics<small>2 ⚡</small></button>
+      <button data-gm="rocher">🪨 Rocher<small>2 ⚡</small></button>
+    </div>
+    <div id="gmEnergy" aria-label="Énergie"><i></i></div>
+    <div id="gmInfo"></div>
+  </div>
+</section>
+<section id="aimPanel" hidden aria-label="Viseur">
+  <div id="aimPad" data-hint="Glisse le doigt pour viser"><div id="aimDot"></div></div>
+  <div id="aimSide">
+    <div class="row">
+      <button id="gyro" aria-label="Viser en bougeant le téléphone">📱 Gyro</button>
+      <button id="recenter" aria-label="Recentrer le viseur">◎</button>
+    </div>
+    <button id="aimB" class="act" data-k="4">Saut</button>
+    <button id="aimA" class="act big" data-k="8">Tir</button>
+  </div>
+</section>
 <div id="inviteBox" hidden>
   <p>Un ami scanne ce code avec son téléphone pour jouer avec toi. Jusqu'à 4 joueurs.</p>
   <img id="inviteQr" alt="QR code de la manette">
@@ -130,6 +183,7 @@
 <script src="vendor/peerjs.min.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="net.js"></script>
+<script src="modes.js"></script>
 <script src="manette.js"></script>
 </body>
 </html>

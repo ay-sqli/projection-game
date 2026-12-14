@@ -14,12 +14,16 @@
   const WORLD = isNode ? require('../game/world.js') : root.WORLD;
   const SPACE = isNode ? require('../view/space.js') : root.SPACE;
   const SOLVER = isNode ? require('./solver.js') : root.SOLVER;
+  const MODESLIST = isNode ? require('../modes.js') : root.MODES;
 
   const DEFAULT_PROFILE = 'Chambre';
   const MAX_SHAPES = 60;
-  const MODES = ['edit', 'demo', '3d', 'game', 'view'];
-  // Les deux parties de l'application, choisies sur l'accueil.
-  const APPS = ['home', 'game', 'view'];
+  const MODES = ['edit', 'demo', '3d', 'game', 'view', 'arcade', 'ambiance'];
+  // Les parties de l'application, choisies sur l'accueil : le jeu de plateforme, les petits jeux,
+  // la vue 3D immersive et les ambiances.
+  const APPS = ['home', 'game', 'arcade', 'view', 'ambiance'];
+  // Mode de l'écran des parties qui n'ont qu'un mode en dehors du calage.
+  const APP_MODE = { game: 'game', arcade: 'arcade', ambiance: 'ambiance' };
   // Scène de la vue 3D → mode de l'écran du projecteur (les anciens modes Démo et 3D sont des scènes).
   const sceneMode = (scene) => (scene === 'lights' ? 'demo' : scene === 'furniture' ? '3d' : 'view');
   const VIEW_MODES = ['view', 'demo', '3d'];
@@ -83,12 +87,20 @@
       }
     }
 
+    // Les identifiants des formes changent à chaque chargement : dans le fichier, un passage vers une
+    // autre forme est gardé par le rang de cette forme dans la liste (linkIndex), retrouvé ici.
     function sanitizeShapes(list) {
       const out = [];
       if (!Array.isArray(list)) return out;
-      for (const s of list.slice(0, MAX_SHAPES)) {
+      const src = list.slice(0, MAX_SHAPES);
+      const kept = []; // rang dans le fichier → rang dans la liste gardée, ou -1
+      for (const s of src) {
         const tpl = tplOf(s && s.type);
-        if (!tpl || !Array.isArray(s.points) || !validCount(tpl, s.points.length)) continue;
+        if (!tpl || !Array.isArray(s.points) || !validCount(tpl, s.points.length)) {
+          kept.push(-1);
+          continue;
+        }
+        kept.push(out.length);
         out.push({
           id: 's' + ++nextId,
           type: s.type,
@@ -96,13 +108,19 @@
           points: s.points.map((p) => [clamp01(num(p && p[0])), clamp01(num(p && p[1]))]),
           locked: !!s.locked,
           dims: MEASURABLE.has(s.type) ? cleanDims(s.type, s.dims) : undefined,
-          game: WORLD.cleanShapeGame(s.type, s.game)
+          game: WORLD.cleanShapeGame(s.type, s.game && typeof s.game === 'object' ? Object.assign({}, s.game, { link: null }) : s.game)
         });
       }
+      src.forEach((s, i) => {
+        const to = s && s.game && Number.isInteger(s.game.linkIndex) ? kept[s.game.linkIndex] : -1;
+        if (kept[i] < 0 || to === undefined || to < 0 || to === kept[i]) return;
+        out[kept[i]].game.link = out[to].id;
+      });
       return out;
     }
 
-    // Un profil : les formes d'un emplacement du projecteur et les réglages du jeu et de la vue 3D.
+    // Un profil : les formes d'un emplacement du projecteur et les réglages du jeu, des petits jeux,
+    // de la vue 3D et des ambiances.
     function loadProfile(name) {
       let data = null;
       try {
@@ -110,10 +128,27 @@
       } catch (e) {
         data = null;
       }
-      if (!data) return { shapes: [], game: WORLD.cleanSettings(null), view: SPACE.cleanView(null) };
+      if (!data) {
+        return {
+          shapes: [], game: WORLD.cleanSettings(null), view: SPACE.cleanView(null),
+          arcade: MODESLIST.cleanArcade(null), ambiance: MODESLIST.cleanAmbiance(null)
+        };
+      }
       const view = SPACE.cleanView(data.view);
       view.tune = false;
-      return { shapes: sanitizeShapes(data.shapes), game: WORLD.cleanSettings(data.game), view };
+      return {
+        shapes: sanitizeShapes(data.shapes), game: WORLD.cleanSettings(data.game), view,
+        arcade: MODESLIST.cleanArcade(data.arcade), ambiance: MODESLIST.cleanAmbiance(data.ambiance)
+      };
+    }
+
+    // Une forme telle qu'on l'écrit dans le fichier : son passage vers une autre forme par son rang.
+    function savedShape(s) {
+      const game = Object.assign({}, s.game);
+      delete game.link;
+      const to = s.game && s.game.link ? state.shapes.findIndex((x) => x.id === s.game.link) : -1;
+      if (to >= 0) game.linkIndex = to;
+      return { type: s.type, name: s.name, points: s.points, locked: s.locked, dims: s.dims, game };
     }
 
     let saveTimer = null;
@@ -122,10 +157,10 @@
       clearTimeout(saveTimer);
       saveTimer = null;
       try {
-        const shapes = state.shapes.map((s) => ({ type: s.type, name: s.name, points: s.points, locked: s.locked, dims: s.dims, game: s.game }));
+        const shapes = state.shapes.map(savedShape);
         const view = Object.assign({}, state.view);
         delete view.tune;
-        storage.write(state.profile, { version: 1, shapes, game: state.game, view });
+        storage.write(state.profile, { version: 1, shapes, game: state.game, view, arcade: state.arcade, ambiance: state.ambiance });
         storage.writeLast(state.profile);
         if (!profilesCache.includes(state.profile)) refreshProfiles();
       } catch (e) {
@@ -157,14 +192,18 @@
       grid: false,
       calib: { ok: false, reason: 'no-object' }, // résultat du calcul 3D, refait à chaque changement
       game: WORLD.cleanSettings(null), // réglages du jeu : taille du héros, sol de secours, oiseaux, sons
-      view: SPACE.cleanView(null) // vue 3D : scène, place de l'œil du spectateur, angle du coin
+      view: SPACE.cleanView(null), // vue 3D : scène, place de l'œil du spectateur, angle du coin
+      arcade: MODESLIST.cleanArcade(null), // petit jeu choisi
+      ambiance: MODESLIST.cleanAmbiance(null) // ambiance choisie et ses couleurs
     };
-    {
-      const p = loadProfile(state.profile);
+    function applyProfile(p) {
       state.shapes = p.shapes;
       state.game = p.game;
       state.view = p.view;
+      state.arcade = p.arcade;
+      state.ambiance = p.ambiance;
     }
+    applyProfile(loadProfile(state.profile));
     if (state.shapes.length) state.sel.shape = state.shapes[0].id;
     refreshProfiles();
 
@@ -261,10 +300,7 @@
       if (name === state.profile) return;
       saveNow();
       state.profile = name;
-      const p = loadProfile(name);
-      state.shapes = p.shapes;
-      state.game = p.game;
-      state.view = p.view;
+      applyProfile(loadProfile(name));
       state.sel = { shape: state.shapes.length ? state.shapes[0].id : null, point: 0 };
       state.mode = 'edit';
       saveNow();
@@ -294,11 +330,36 @@
     function padHud(c) {
       const players = lastHud.players;
       const me = players.find((p) => p.src && p.src === c.src);
+      const gm = lastHud.gm;
       return {
         coins: lastHud.coins, score: lastHud.score, level: lastHud.level, status: lastHud.status,
         player: me ? me.n : 0, lives: me ? me.lives : 0, out: me ? me.out : false,
-        count: players.length, full: players.length >= 4 && !me
+        pts: me ? me.pts : 0, tag: me ? me.tag : false,
+        count: players.length, full: players.length >= 4 && !me,
+        mode: lastHud.mode, msg: lastHud.msg,
+        // Maître du jeu : seul son téléphone reçoit les positions des héros et son énergie.
+        gm: gm && gm.src === c.src ? gm : null, gmTaken: !!gm && !!gm.src && gm.src !== c.src
       };
+    }
+
+    // Nettoyage des informations du maître du jeu envoyées par le projecteur.
+    function cleanGm(g) {
+      if (!g || typeof g !== 'object' || typeof g.src !== 'string') return null;
+      const pts = (list, n) => (Array.isArray(list) ? list : []).slice(0, n).filter(Array.isArray)
+        .map((p) => [clamp01(num(p[0])), clamp01(num(p[1])), Math.round(clamp(num(p[2]), 0, 9))]);
+      const out = {
+        src: g.src.slice(0, 24), energy: clamp(num(g.energy), 0, 99), max: clamp(num(g.max), 1, 99),
+        score: Math.round(clamp(num(g.score), 0, 9999)), msg: typeof g.msg === 'string' ? g.msg.slice(0, 40) : '',
+        aspect: clamp(num(g.aspect) || 1, 0.2, 10), heroes: pts(g.heroes, 4), foes: pts(g.foes, 40)
+      };
+      // Les formes du niveau, en petit : au plus 30 formes de 40 points.
+      if (Array.isArray(g.terrain)) {
+        out.terrain = g.terrain.slice(0, 30).filter((t) => t && Array.isArray(t.p)).map((t) => ({
+          m: typeof t.m === 'string' ? t.m.slice(0, 10) : '',
+          p: t.p.slice(0, 40).filter(Array.isArray).map((q) => [Math.round(clamp(num(q[0]), -0.5, 1.5) * 1000) / 1000, Math.round(clamp(num(q[1]), -0.5, 1.5) * 1000) / 1000])
+        }));
+      }
+      return out;
     }
 
     function sendHud(events) {
@@ -401,8 +462,9 @@
         }
         case 'mode':
           state.mode = MODES.includes(m.mode) ? m.mode : 'edit';
-          // Chaque mode appartient à une partie : le jeu, ou la vue 3D. Le calage sert aux deux.
-          if (state.mode === 'game') state.app = 'game';
+          // Chaque mode appartient à une partie : le jeu, les petits jeux, la vue 3D ou les ambiances.
+          // Le calage sert à toutes.
+          if (APP_MODE[state.mode]) state.app = state.mode;
           else if (VIEW_MODES.includes(state.mode)) {
             state.app = 'view';
             // La scène suit le mode : lumières, meuble, ou une scène 3D (cube par défaut).
@@ -417,6 +479,8 @@
           if (state.app === 'game') {
             const terrain = state.shapes.some((x) => x.type !== 'face');
             state.mode = m.mode === 'game' || terrain ? 'game' : 'edit';
+          } else if (state.app === 'arcade' || state.app === 'ambiance') {
+            state.mode = m.mode === 'edit' ? 'edit' : APP_MODE[state.app];
           } else if (state.app === 'view') {
             state.mode = m.mode === 'edit' ? 'edit' : sceneMode(state.view.scene);
           }
@@ -452,22 +516,67 @@
           // Matière et décor d'une forme pour le jeu (la forme indiquée, sinon la forme choisie).
           const target = (typeof m.shape === 'string' && state.shapes.find((x) => x.id === m.shape)) || s;
           if (!target) return null;
-          const next = { mat: target.game.mat, deco: Object.assign({}, target.game.deco) };
+          const next = { mat: target.game.mat, deco: Object.assign({}, target.game.deco), link: target.game.link };
           if (typeof m.mat === 'string') next.mat = m.mat;
           if (m.deco && typeof m.deco === 'object') {
             for (const k of WORLD.DECOS) if (typeof m.deco[k] === 'boolean') next.deco[k] = m.deco[k];
+          }
+          // Passage vers une autre forme du terrain ('' : plus de passage).
+          if (typeof m.link === 'string') {
+            const to = state.shapes.find((x) => x.id === m.link && x.id !== target.id && x.type !== 'face');
+            next.link = to ? to.id : null;
           }
           target.game = WORLD.cleanShapeGame(target.type, next);
           return 'save';
         }
         case 'gameSet': {
           const next = Object.assign({}, state.game);
-          if (typeof m.size === 'string') next.size = m.size;
-          if (typeof m.time === 'string') next.time = m.time;
-          for (const k of ['floor', 'birds', 'music', 'sfx']) if (typeof m[k] === 'boolean') next[k] = m[k];
+          for (const k of ['size', 'time', 'mode', 'weather']) if (typeof m[k] === 'string') next[k] = m[k];
+          for (const k of ['floor', 'birds', 'music', 'sfx', 'travel']) if (typeof m[k] === 'boolean') next[k] = m[k];
           state.game = WORLD.cleanSettings(next);
           return 'save';
         }
+        case 'arcadeSet':
+          // Petit jeu choisi : on y va tout de suite.
+          state.arcade = MODESLIST.cleanArcade(Object.assign({}, state.arcade, { game: m.game }));
+          state.app = 'arcade';
+          state.mode = 'arcade';
+          return 'store';
+        case 'ambianceSet': {
+          const next = Object.assign({}, state.ambiance);
+          if (typeof m.effect === 'string') next.effect = m.effect;
+          if (typeof m.palette === 'string') next.palette = m.palette;
+          state.ambiance = MODESLIST.cleanAmbiance(next);
+          state.app = 'ambiance';
+          state.mode = 'ambiance';
+          return 'store';
+        }
+        case 'aim':
+          // Pointeur d'un téléphone (lampe, viseur, raquette) : position de 0 à 1 dans le jeu.
+          if (ws.role === 'projector' || !ws.src) return null;
+          sendTo('projector', { t: 'aim', src: ws.src, x: clamp01(num(m.x)), y: clamp01(num(m.y)) });
+          return null;
+        case 'gm': {
+          // Maître du jeu : il ne joue pas, il pose des ennemis et des pièges pendant la partie.
+          if (ws.role !== 'pad' || !ws.src) return null;
+          const out = { t: 'gm', src: ws.src };
+          if (typeof m.on === 'boolean') {
+            ws.gm = m.on;
+            out.on = m.on;
+          }
+          if (typeof m.place === 'string') {
+            out.place = m.place.slice(0, 12);
+            out.x = clamp01(num(m.x));
+            out.y = clamp01(num(m.y));
+          }
+          sendTo('projector', out);
+          return null;
+        }
+        case 'audio':
+          // Niveaux du son capté par le micro d'un téléphone : graves, médiums, aigus, volume.
+          if (ws.role === 'projector' || !Array.isArray(m.v)) return null;
+          sendTo('projector', { t: 'audio', v: m.v.slice(0, 4).map((v) => clamp01(num(v))), beat: !!m.beat });
+          return null;
         case 'input':
           // Boutons de la manette : relayés tout de suite au projecteur, sans renvoyer l'état.
           if (ws.role === 'projector') return null;
@@ -475,6 +584,7 @@
           forwardInput(ws, false);
           return null;
         case 'gameCmd':
+          // Recommencer ou mettre en pause : le jeu ou le petit jeu en cours.
           if (m.cmd === 'restart' || m.cmd === 'pause') sendTo('projector', { t: 'gameCmd', cmd: m.cmd });
           return null;
         case 'hud':
@@ -485,8 +595,12 @@
             status: typeof m.hud.status === 'string' ? m.hud.status.slice(0, 12) : '',
             players: (Array.isArray(m.hud.players) ? m.hud.players : []).slice(0, 4).filter((p) => p && typeof p === 'object').map((p) => ({
               n: Math.round(clamp(num(p.n), 1, 4)), src: typeof p.src === 'string' ? p.src.slice(0, 24) : '',
-              lives: Math.round(clamp(num(p.lives), 0, 9)), out: !!p.out
-            }))
+              lives: Math.round(clamp(num(p.lives), 0, 9)), out: !!p.out,
+              pts: Math.round(clamp(num(p.pts), -99999, 99999)), tag: !!p.tag
+            })),
+            mode: typeof m.hud.mode === 'string' ? m.hud.mode.slice(0, 20) : '',
+            msg: typeof m.hud.msg === 'string' ? m.hud.msg.slice(0, 90) : '',
+            gm: cleanGm(m.hud.gm)
           };
           sendHud(Array.isArray(m.events) ? m.events.filter((e) => typeof e === 'string').map((e) => e.slice(0, 40)).slice(0, 12) : []);
           return null;
@@ -574,6 +688,7 @@
         if (!clients.delete(client)) return;
         // Manette partie : ses boutons ne restent pas appuyés, et son joueur quitte la partie.
         if (client.role === 'pad') forwardInput(client, true);
+        if (client.gm) sendTo('projector', { t: 'gm', src: client.src, on: false });
         broadcast();
       },
       broadcast,
@@ -593,7 +708,7 @@
     };
   }
 
-  const HOSTCORE = { create, profileName, sceneMode, DEFAULT_PROFILE };
+  const HOSTCORE = { create, profileName, sceneMode, DEFAULT_PROFILE, APPS, MODES };
   if (isNode) module.exports = HOSTCORE;
   else root.HOSTCORE = HOSTCORE;
 })(this);

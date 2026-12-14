@@ -1,9 +1,11 @@
 # Projection
 
-Projection mapping dans une pièce avec un mini-projecteur. Les repères sont posés à la main depuis un téléphone, directement sur le mur, puis l'app s'en sert pour deux choses :
+Projection mapping dans une pièce avec un mini-projecteur. Les repères sont posés à la main depuis un téléphone, directement sur le mur, puis l'app s'en sert pour quatre choses :
 
 - **Jeu** : un jeu de plateforme 2D dont le terrain est fait des formes posées sur le mur. On y joue de 1 à 4 joueurs, chacun avec son téléphone (page « manette »), une manette branchée ou le clavier. Le jeu passe par le jour, l'après-midi, la fin de journée et la nuit, chacun avec son ciel, ses couleurs et ses sons.
-- **Vue 3D immersive** : des scènes en anamorphose sur un coin de pièce, calculées pour la place du spectateur. Par exemple un cube qui flotte devant le coin, ou le coin qui s'ouvre sur une salle derrière le mur.
+- **Petits jeux** : lampe torche, tir aux cibles, bille à guider, défense de base et casse-briques, joués sur les mêmes formes.
+- **Vue 3D immersive** : des scènes en anamorphose sur un coin de pièce, calculées pour la place du spectateur : un cube qui flotte devant le coin, le coin qui s'ouvre sur une salle, un aquarium, une fenêtre sur l'espace, un mur qui tombe brique par brique, la pièce qui se remplit d'eau.
+- **Ambiance** : des animations qui suivent les contours des meubles (néon, construction, feu de cheminée, aurore boréale, musique).
 
 ## Utiliser l'app
 
@@ -27,7 +29,7 @@ Pour essayer la version sans PC en local, comme sur GitHub Pages : `npm run page
 
 ## Caler la projection
 
-1. Sur la télécommande, choisis « Jeu » ou « Vue 3D immersive ».
+1. Sur la télécommande, choisis « Jeu », « Petits jeux », « Vue 3D immersive » ou « Ambiance ».
 2. En mode **Calage**, touche « ▢ + Cadre » et glisse ses 4 coins sur un pan de mur. Pour un coin de pièce, pose un cadre sur chaque mur.
 3. Pour le jeu, ajoute les formes du terrain avec « + Forme », puis choisis leur matière en mode Jeu.
 4. Pour la vue 3D, choisis une scène et touche « Régler mon point de vue » : déplace ton œil sur le plan vu de dessus jusqu'à ce que l'illusion soit juste depuis ta place.
@@ -38,6 +40,25 @@ Pour essayer la version sans PC en local, comme sur GitHub Pages : `npm run page
 - Une manette rejoint la partie en appuyant sur un bouton, jusqu'à 4 joueurs. Chaque joueur a sa couleur et son repère (J1 à J4) au-dessus de la tête, et ses propres cœurs ; le score est commun.
 - Un joueur sans cœur est KO jusqu'au niveau suivant. La partie s'arrête quand tous les joueurs sont KO.
 - Pour inviter un ami, touche « + Joueur » sur la manette : il scanne le QR code affiché sur ton téléphone.
+
+## Le terrain du jeu
+
+- **Matières** (mode Jeu, touche une forme sur la mini-vue) : herbe, terre, pierre, bois, nuage, eau, et aussi glace (on glisse), trampoline (on rebondit), tapis roulant vers la droite ou la gauche, forme fragile (elle s'effondre peu après qu'on a marché dessus, puis revient) et lave (elle brûle).
+- **Passage secret** : « Passage vers… » relie la forme choisie à une autre par une porte magique. La mini-vue montre les passages en pointillés violets.
+- Chaque niveau a des **drapeaux de reprise**, et à partir du niveau 2 une **clé** qui ouvre un **coffre**. À partir du niveau 3, un passage secret caché raccourcit parfois le chemin.
+- **Boss** : tous les 4 niveaux, en Aventure, un golem garde le coin et frappe les deux murs. On l'abîme en sautant sur ses mains posées, ou en tirant dans son œil.
+- **Passage 3D** (activé par défaut) : à la fin d'un niveau, le coin s'ouvre comme dans la vue 3D et les héros sautent dans la salle.
+
+## Règles et météo
+
+- **Règles de la partie** : Aventure (ensemble jusqu'au drapeau), Course au drapeau, Loup touche-touche, Le sol est de la lave, Roi de l'étagère. Dans les modes contre les amis, on ne perd pas de vie : on est assommé quelques instants.
+- **Météo** : pluie qui coule le long des formes, neige qui s'entasse sur le dessus des meubles, vent qui pousse les joueurs, ou Auto (une météo par niveau).
+- **Maître du jeu** : sur la manette, « 🎭 Maître » fait d'un téléphone le maître du jeu. Il ne joue pas : il voit la carte du niveau et y pose des loups, des aigles, des pics ou des rochers, avec une énergie qui se recharge. Un seul maître du jeu à la fois.
+
+## Petits jeux et ambiances
+
+- Les **petits jeux** se jouent avec la manette. Pour viser (lampe, cibles, défense, casse-briques), on glisse le doigt sur la zone de visée, ou on tourne le téléphone avec « Gyro » (il faut une page en https, donc la version GitHub Pages). La bille se joue avec ◀ ▶ et Saut.
+- Les **ambiances** se choisissent dans la télécommande, avec leurs couleurs. Pour le feu de cheminée, touche la forme où il doit brûler. Pour « Musique », « 🎤 Écouter la musique » utilise le micro du téléphone (page en https). Sur l'ordinateur du projecteur, la touche M utilise son micro. Sans micro, un rythme de démonstration fait bouger les contours.
 
 ## Moments de la journée
 
@@ -50,7 +71,9 @@ Dans la télécommande, en mode Jeu, « Moment de la journée » choisit l'ambia
   - `remote.html`, `remote.js` : la télécommande. `manette.html`, `manette.js` : la manette du jeu.
   - `net.js` : la connexion entre les pages (WebSocket avec le PC, WebRTC sans PC).
   - `host/core.js` : la logique du serveur, partagée par le PC et la page du projecteur. `host/solver.js` : le calcul 3D du projecteur.
-  - `game/` : le jeu de plateforme. `view/` : la vue 3D immersive.
+  - `game/` : le jeu de plateforme (`weather.js` la météo, `boss.js` le boss, `versus.js` les modes contre les amis, `gm.js` le maître du jeu, `travel.js` le passage vers la salle 3D).
+  - `arcade/` : les petits jeux. `ambiance/` : les ambiances. `view/` : la vue 3D immersive (`scenes.js` : aquarium, espace, mur, inondation).
+  - `modes.js` : la liste des petits jeux et des ambiances. `micro.js` : l'écoute du micro.
 - `server.js` : le serveur du PC.
 - `projector-app/` : l'app Android du projecteur (React Native), qui affiche la page en plein écran.
 - `test/` : les tests, à lancer avec `npm test`.

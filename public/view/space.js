@@ -11,9 +11,10 @@
 
   var isNode = typeof module !== 'undefined' && module.exports;
 
-  // Scènes de la vue 3D. portal : le coin s'ouvre sur une salle. lights et furniture sont les anciens
-  // modes Démo et 3D.
-  var SCENES = ['cube', 'portal', 'lights', 'furniture'];
+  // Scènes de la vue 3D. portal : le coin s'ouvre sur une salle. aquarium, espace, mur (le mur tombe
+  // brique par brique) et inonde (la pièce se remplit d'eau) : view/scenes.js. lights et furniture sont
+  // les anciens modes Démo et 3D.
+  var SCENES = ['cube', 'portal', 'aquarium', 'espace', 'mur', 'inonde', 'lights', 'furniture'];
   var LIMITS = { side: [-5, 5], up: [-3, 4], dist: [0.5, 10], angle: [60, 180] };
   var DEFAULT_EYE = { side: 0, up: 0.5, dist: 2.5 };
   var DEFAULT_ANGLE = 90;

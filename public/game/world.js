@@ -14,20 +14,38 @@
 
   // ---------- matières et décor ----------
 
-  var MATERIALS = ['herbe', 'terre', 'pierre', 'bois', 'nuage', 'eau', 'aucun'];
+  // Matières spéciales : la glace fait glisser, le trampoline fait rebondir, les tapis roulants
+  // emportent ce qui est posé dessus, une plateforme fragile s'effondre peu après qu'on y a marché
+  // (puis revient), la lave brûle comme l'eau noie.
+  var MATERIALS = ['herbe', 'terre', 'pierre', 'bois', 'nuage', 'eau', 'glace', 'trampo', 'tapis_d', 'tapis_g', 'fragile', 'lave', 'aucun'];
   var MATERIAL_LABELS = {
-    herbe: 'Herbe', terre: 'Terre', pierre: 'Pierre', bois: 'Bois', nuage: 'Nuage', eau: 'Eau', aucun: 'Aucune'
+    herbe: 'Herbe', terre: 'Terre', pierre: 'Pierre', bois: 'Bois', nuage: 'Nuage', eau: 'Eau',
+    glace: 'Glace', trampo: 'Trampoline', tapis_d: 'Tapis →', tapis_g: 'Tapis ←', fragile: 'Fragile', lave: 'Lave',
+    aucun: 'Aucune'
   };
   var MATERIAL_COLORS = {
-    herbe: '#79b829', terre: '#8a5a2e', pierre: '#6f7680', bois: '#a8743f', nuage: '#e9f2fb', eau: '#3d9eff', aucun: '#3a3a44'
+    herbe: '#79b829', terre: '#8a5a2e', pierre: '#6f7680', bois: '#a8743f', nuage: '#e9f2fb', eau: '#3d9eff',
+    glace: '#a8e6ff', trampo: '#ff4f8b', tapis_d: '#56606e', tapis_g: '#6e5660', fragile: '#d8b27a', lave: '#ff5a1f',
+    aucun: '#3a3a44'
   };
   var DECOS = ['arbres', 'buissons', 'fleurs', 'rochers', 'champignons'];
   var DECO_LABELS = {
     arbres: 'Arbres', buissons: 'Buissons', fleurs: 'Fleurs', rochers: 'Rochers', champignons: 'Champignons'
   };
-  var SOLID = { herbe: true, terre: true, pierre: true, bois: true };
+  var SOLID = { herbe: true, terre: true, pierre: true, bois: true, glace: true, trampo: true, tapis_d: true, tapis_g: true, fragile: true };
+  // Le décor ne pousse que sur les matières qui restent en place.
+  var DECORABLE = { herbe: true, terre: true, pierre: true, bois: true, glace: true };
+  // Matières où l'on tombe : l'eau noie, la lave brûle.
+  var HAZARD = { eau: true, lave: true };
+  // Vitesse des tapis roulants, en unités par seconde.
+  var BELT = { tapis_d: 2.4, tapis_g: -2.4 };
+  // Ni départ, ni arrivée, ni loup sur ce qui bouge ou fait rebondir.
+  var UNSTABLE = { fragile: true, trampo: true, tapis_d: true, tapis_g: true };
   // Épaisseur dessinée d'une plateforme tracée par une ligne ou une courbe, en unités.
-  var THICK = { herbe: 0.5, terre: 0.5, pierre: 0.45, bois: 0.3, nuage: 0.42, eau: 0.32 };
+  var THICK = {
+    herbe: 0.5, terre: 0.5, pierre: 0.45, bois: 0.3, nuage: 0.42, eau: 0.32,
+    glace: 0.42, trampo: 0.32, tapis_d: 0.36, tapis_g: 0.36, fragile: 0.3, lave: 0.32
+  };
   var SIZES = { s: 0.75, m: 1, l: 1.35 };
 
   // Matière et décor par défaut d'une forme qui vient d'être posée.
@@ -43,14 +61,27 @@
     var out = { mat: MATERIALS.indexOf(g.mat) >= 0 ? g.mat : d.mat, deco: {} };
     var src = g.deco && typeof g.deco === 'object' ? g.deco : d.deco;
     for (var i = 0; i < DECOS.length; i++) if (src[DECOS[i]] === true) out.deco[DECOS[i]] = true;
+    // Passage : un téléporteur vers une autre forme (son identifiant).
+    if (typeof g.link === 'string' && /^s\d{1,7}$/.test(g.link)) out.link = g.link;
     return out;
   }
 
   // Réglages communs du jeu, sauvegardés avec le profil.
-  var DEFAULT_SETTINGS = { size: 'm', floor: false, birds: true, music: true, sfx: true, time: 'auto' };
+  var DEFAULT_SETTINGS = {
+    size: 'm', floor: false, birds: true, music: true, sfx: true, time: 'auto',
+    mode: 'aventure', weather: 'clair', travel: true
+  };
   // Moment de la journée : « auto » change à chaque niveau (jour, après-midi, fin de journée, nuit).
   var TIMES = ['auto', 'day', 'afternoon', 'sunset', 'night'];
-  var BOOL_SETTINGS = ['floor', 'birds', 'music', 'sfx'];
+  // Règles de la partie : l'aventure à plusieurs, ou un mode où les joueurs s'affrontent.
+  var GAME_MODES = ['aventure', 'course', 'loup', 'lave', 'roi'];
+  var GAME_MODE_LABELS = {
+    aventure: 'Aventure', course: 'Course au drapeau', loup: 'Loup touche-touche', lave: 'Le sol est de la lave', roi: 'Roi de l\'étagère'
+  };
+  // Météo : « auto » change à chaque niveau.
+  var WEATHERS = ['clair', 'pluie', 'neige', 'vent', 'auto'];
+  var WEATHER_LABELS = { clair: 'Beau temps', pluie: 'Pluie', neige: 'Neige', vent: 'Vent', auto: 'Auto' };
+  var BOOL_SETTINGS = ['floor', 'birds', 'music', 'sfx', 'travel'];
 
   function cleanSettings(s) {
     var out = {};
@@ -58,6 +89,8 @@
     if (s && typeof s === 'object') {
       if (SIZES.hasOwnProperty(s.size)) out.size = s.size;
       if (TIMES.indexOf(s.time) >= 0) out.time = s.time;
+      if (GAME_MODES.indexOf(s.mode) >= 0) out.mode = s.mode;
+      if (WEATHERS.indexOf(s.weather) >= 0) out.weather = s.weather;
       for (var i = 0; i < BOOL_SETTINGS.length; i++) {
         if (typeof s[BOOL_SETTINGS[i]] === 'boolean') out[BOOL_SETTINGS[i]] = s[BOOL_SETTINGS[i]];
       }
@@ -203,7 +236,7 @@
   function addPiece(world, piece) {
     piece.bbox = bbox(piece.poly);
     world.pieces.push(piece);
-    if (piece.mat === 'eau') {
+    if (HAZARD[piece.mat]) {
       world.hazards.push(piece);
       return;
     }
@@ -235,7 +268,7 @@
       if (g.mat === 'aucun') continue;
       var o = shapeOutline(s, W, H);
       if (!o || o.pts.length < 2) continue;
-      var piece = { id: s.id, mat: g.mat, deco: g.deco, closed: o.closed, poly: null, tops: [], line: null };
+      var piece = { id: s.id, mat: g.mat, deco: g.deco, link: g.link || null, closed: o.closed, poly: null, tops: [], line: null, gone: false };
       if (o.closed) {
         if (o.pts.length < 3) continue;
         var poly = o.pts.slice();
@@ -270,7 +303,7 @@
     var best = null;
     for (var i = 0; i < world.floors.length; i++) {
       var f = world.floors[i];
-      if (x < f.ax || x > f.bx) continue;
+      if (x < f.ax || x > f.bx || f.piece.gone) continue;
       var y = f.bx > f.ax ? f.ay + ((f.by - f.ay) * (x - f.ax)) / (f.bx - f.ax) : Math.min(f.ay, f.by);
       if (y < yTop || y > yBottom) continue;
       if (!best || y < best.y) best = { y: y, floor: f };
@@ -280,6 +313,7 @@
 
   function insideAny(list, x, y) {
     for (var i = 0; i < list.length; i++) {
+      if (list[i].gone) continue;
       var b = list[i].bbox;
       if (x < b.x0 || x > b.x1 || y < b.y0 || y > b.y1) continue;
       if (pointInPoly(list[i].poly, x, y)) return list[i];
@@ -293,6 +327,17 @@
 
   function inHazard(world, x, y) {
     return !!insideAny(world.hazards, x, y);
+  }
+
+  // La matière dangereuse sous ce point (eau ou lave), ou null.
+  function hazardAt(world, x, y) {
+    var p = insideAny(world.hazards, x, y);
+    return p ? p.mat : null;
+  }
+
+  // Forme pleine qui contient ce point, ou null.
+  function solidAt(world, x, y) {
+    return insideAny(world.solids, x, y);
   }
 
   // ---------- physique d'un personnage ----------
@@ -331,8 +376,9 @@
     var u = world.u;
     var ev = { landed: false, head: false, wall: false, edge: false };
 
-    // Horizontal, borné aux bords de l'image.
-    var want = b.x + b.vx * dt;
+    // Horizontal, borné aux bords de l'image. Un tapis roulant emporte ce qui est posé dessus.
+    var belt = b.onGround && b.floor && b.floor.piece ? (BELT[b.floor.piece.mat] || 0) * u : 0;
+    var want = b.x + (b.vx + belt) * dt;
     var nx = Math.max(b.w / 2, Math.min(world.W - b.w / 2, want));
     if (nx !== want) ev.edge = true;
     if (blocked(world, b, nx)) {
@@ -403,7 +449,7 @@
       var best = null;
       for (var i = 0; i < world.floors.length; i++) {
         var fl = world.floors[i];
-        if (b.x < fl.ax || b.x > fl.bx) continue;
+        if (b.x < fl.ax || b.x > fl.bx || fl.piece.gone) continue;
         var y = fl.ay + ((fl.by - fl.ay) * (b.x - fl.ax)) / (fl.bx - fl.ax || 1);
         if (y < b.y - b.h * 0.5 && y > b.y - 6 * u && !insideSolid(world, b.x, y - b.h * 0.5)) {
           if (!best || y > best.y) best = { y: y, floor: fl };
@@ -479,8 +525,11 @@
     var r = rng(level * 7919 + 13);
     all.sort(function (a, b) { return a.x - b.x; });
     var flip = level % 2 === 0;
-    var start = flip ? all[all.length - 1] : all[0];
-    var goal = flip ? all[0] : all[all.length - 1];
+    // Départ et arrivée sur un sol stable (pas sur un trampoline, un tapis ou une planche fragile).
+    var steady = all.filter(function (p) { return !UNSTABLE[p.floor.piece.mat]; });
+    if (!steady.length) steady = all;
+    var start = flip ? steady[steady.length - 1] : steady[0];
+    var goal = flip ? steady[0] : steady[steady.length - 1];
     var near = function (a, b, dx, dy) { return Math.abs(a.x - b.x) < dx && Math.abs(a.y - b.y) < dy; };
 
     var coins = [];
@@ -499,7 +548,7 @@
 
     var wolves = [];
     var nWolves = Math.min(6, level + 1);
-    var cands = shuffle(all.filter(function (p) {
+    var cands = shuffle(steady.filter(function (p) {
       if (Math.abs(p.x - start.x) < 3.2 * u) return false;
       if (near(p, goal, 1.3 * u, 2 * u)) return false;
       return !!floorAt(world, p.x - 0.9 * u, p.y - 0.4 * u, p.y + 0.4 * u) &&
@@ -540,7 +589,108 @@
       return true;
     });
 
-    return { start: start, goal: goal, coins: coins, wolves: wolves, eagles: eagles, hearts: hearts };
+    var extra = extras(world, level, all, steady, start, goal, r);
+    // Pas de pièce sur une clé, un coffre, une porte ou un point de reprise.
+    var taken = extra.checkpoints.concat(extra.chest ? [extra.chest] : [], extra.key ? [extra.key] : [], extra.doors);
+    coins = coins.filter(function (c) {
+      for (var j = 0; j < taken.length; j++) if (near(c, taken[j], 0.7 * u, 1.2 * u)) return false;
+      return true;
+    });
+
+    return {
+      start: start, goal: goal, coins: coins, wolves: wolves, eagles: eagles, hearts: hearts,
+      checkpoints: extra.checkpoints, key: extra.key, chest: extra.chest, doors: extra.doors
+    };
+  }
+
+  // L'endroit de la liste le plus proche de x (et assez loin des endroits à éviter), ou null.
+  function spotNear(list, x, avoid, minDist) {
+    var best = null;
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      var ok = true;
+      for (var k = 0; k < avoid.length; k++) {
+        if (Math.abs(p.x - avoid[k].x) < minDist && Math.abs(p.y - avoid[k].y) < 2 * minDist) ok = false;
+      }
+      if (ok && (!best || Math.abs(p.x - x) < Math.abs(best.x - x))) best = p;
+    }
+    return best;
+  }
+
+  // Points de reprise entre le départ et l'arrivée, clé et coffre (à partir du niveau 2), portes des
+  // passages posés sur les formes, et un passage secret qui raccourcit le niveau (à partir du niveau 3).
+  function extras(world, level, all, steady, start, goal, r) {
+    var u = world.u;
+    var span = Math.abs(goal.x - start.x);
+    var dir = goal.x >= start.x ? 1 : -1;
+    var checkpoints = [];
+    var n = span > 14 * u ? 2 : span > 8 * u ? 1 : 0;
+    for (var i = 1; i <= n; i++) {
+      var cp = spotNear(steady, start.x + (dir * span * i) / (n + 1), [start, goal].concat(checkpoints), 2.5 * u);
+      if (cp) checkpoints.push({ x: cp.x, y: cp.y });
+    }
+
+    var key = null;
+    var chest = null;
+    if (level >= 2) {
+      var far = shuffle(all.filter(function (p) {
+        return Math.abs(p.x - start.x) > 4 * u && Math.abs(p.x - goal.x) > 1.5 * u;
+      }), r);
+      if (far.length) key = { x: far[0].x, y: far[0].y - 0.8 * u };
+      for (i = 1; i < far.length && key; i++) {
+        var c = far[i];
+        if (UNSTABLE[c.floor.piece.mat] || Math.abs(c.x - key.x) < 4 * u) continue;
+        chest = { x: c.x, y: c.y };
+        break;
+      }
+      if (!chest) key = null;
+    }
+
+    // Portes : une par forme reliée à une autre forme ; chaque paire sert dans les deux sens.
+    var doors = [];
+    var byPiece = {};
+    var avoid = [start, goal].concat(checkpoints);
+    function doorOn(piece) {
+      if (byPiece[piece.id] !== undefined) return byPiece[piece.id];
+      var mine = all.filter(function (p) { return p.floor.piece === piece && !UNSTABLE[piece.mat]; });
+      if (!mine.length) mine = all.filter(function (p) { return p.floor.piece === piece; });
+      if (!mine.length) return (byPiece[piece.id] = -1);
+      var mid = (piece.bbox.x0 + piece.bbox.x1) / 2;
+      var sp = spotNear(mine, mid, avoid, 1.2 * u) || spotNear(mine, mid, [], 0);
+      doors.push({ x: sp.x, y: sp.y, to: -1, pair: 0, secret: false });
+      avoid.push(sp);
+      return (byPiece[piece.id] = doors.length - 1);
+    }
+    var pairs = 0;
+    for (i = 0; i < world.pieces.length; i++) {
+      var a = world.pieces[i];
+      if (!a.link || a.link === a.id) continue;
+      var b = null;
+      for (var k = 0; k < world.pieces.length; k++) if (world.pieces[k].id === a.link) b = world.pieces[k];
+      if (!b) continue;
+      var da = doorOn(a);
+      var db = doorOn(b);
+      if (da < 0 || db < 0 || da === db || doors[da].to >= 0 || doors[db].to >= 0) continue;
+      doors[da].to = db;
+      doors[db].to = da;
+      doors[da].pair = doors[db].pair = pairs++;
+    }
+    doors = doors.filter(function (d) { return d.to >= 0; });
+    // Les numéros ont pu changer en retirant les portes seules : on relie de nouveau par paire.
+    for (i = 0; i < doors.length; i++) {
+      for (k = 0; k < doors.length; k++) if (k !== i && doors[k].pair === doors[i].pair) doors[i].to = k;
+    }
+
+    if (level >= 3 && span > 10 * u) {
+      var sa = spotNear(steady, start.x + dir * 2.5 * u, avoid, 1.2 * u);
+      var sb = spotNear(steady, goal.x - dir * 3 * u, avoid.concat(sa ? [sa] : []), 1.2 * u);
+      if (sa && sb && Math.abs(sb.x - sa.x) > 5 * u) {
+        var ia = doors.length;
+        doors.push({ x: sa.x, y: sa.y, to: ia + 1, pair: pairs, secret: true });
+        doors.push({ x: sb.x, y: sb.y, to: ia, pair: pairs, secret: true });
+      }
+    }
+    return { checkpoints: checkpoints, key: key, chest: chest, doors: doors };
   }
 
   var WORLD = {
@@ -550,9 +700,18 @@
     DECOS: DECOS,
     DECO_LABELS: DECO_LABELS,
     SOLID: SOLID,
+    DECORABLE: DECORABLE,
+    HAZARD: HAZARD,
+    BELT: BELT,
+    UNSTABLE: UNSTABLE,
+    THICK: THICK,
     SIZES: SIZES,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     TIMES: TIMES,
+    GAME_MODES: GAME_MODES,
+    GAME_MODE_LABELS: GAME_MODE_LABELS,
+    WEATHERS: WEATHERS,
+    WEATHER_LABELS: WEATHER_LABELS,
     G: G,
     defaultShapeGame: defaultShapeGame,
     cleanShapeGame: cleanShapeGame,
@@ -567,6 +726,8 @@
     floorAt: floorAt,
     insideSolid: insideSolid,
     inHazard: inHazard,
+    hazardAt: hazardAt,
+    solidAt: solidAt,
     moveBody: moveBody,
     spots: spots,
     layout: layout,

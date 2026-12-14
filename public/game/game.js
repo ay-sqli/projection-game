@@ -204,8 +204,69 @@
         [523, 659, 784, 1047].forEach(function (f, i) { tone('triangle', f, f, 0.16, 0.16, i * 0.12); });
         tone('triangle', 1047, 1047, 0.6, 0.12, 0.5);
       },
-      lose: function () { [392, 330, 262, 196].forEach(function (f, i) { tone('sawtooth', f, f * 0.98, 0.22, 0.08, i * 0.2); }); }
+      lose: function () { [392, 330, 262, 196].forEach(function (f, i) { tone('sawtooth', f, f * 0.98, 0.22, 0.08, i * 0.2); }); },
+      boing: function () { tone('sine', 160, 620, 0.22, 0.22); tone('triangle', 320, 900, 0.14, 0.06, 0.03); },
+      warp: function () { tone('sine', 300, 1500, 0.28, 0.13); tone('triangle', 1500, 400, 0.3, 0.08, 0.2); },
+      burn: function () { noise(0.5, 0.32, 3200); tone('sawtooth', 220, 70, 0.4, 0.1); },
+      chime: function () { [988, 1319, 1760].forEach(function (f, i) { tone('sine', f, f, 0.35, 0.12, i * 0.07); }); },
+      key: function () { [1568, 2093].forEach(function (f, i) { tone('triangle', f, f, 0.16, 0.13, i * 0.08); }); },
+      chest: function () { [523, 659, 784, 1047, 1319].forEach(function (f, i) { tone('triangle', f, f, 0.18, 0.13, i * 0.07); }); },
+      crumble: function () { noise(0.35, 0.25, 700); },
+      secret: function () { [784, 988, 1175, 1568].forEach(function (f, i) { tone('sine', f, f * 1.01, 0.2, 0.12, i * 0.1); }); },
+      roar: function () { tone('sawtooth', 110, 55, 0.9, 0.18); noise(0.8, 0.22, 500); },
+      slam: function () { noise(0.4, 0.45, 400); tone('sine', 90, 35, 0.45, 0.4); },
+      fire: function () { noise(0.25, 0.18, 2200); tone('sawtooth', 500, 160, 0.25, 0.05); },
+      tick: function () { tone('square', 1200, 1200, 0.04, 0.05); },
+      tag: function () { tone('square', 660, 330, 0.18, 0.1); tone('square', 990, 990, 0.08, 0.06, 0.1); },
+      zap: function () { tone('sawtooth', 900, 200, 0.2, 0.08); },
+      pop: function () { tone('sine', 700, 1400, 0.08, 0.14); },
+      bad: function () { tone('square', 200, 120, 0.3, 0.12); },
+      ghost: function () { tone('sine', 520, 380, 0.6, 0.07); tone('sine', 530, 390, 0.6, 0.05, 0.05); }
     };
+
+    // Bruits qui durent (pluie, vent, feu) : du bruit filtré qui tourne en boucle.
+    var loops = {};
+    function setLoop(name, vol, freq, filterType) {
+      if (!ctx) return;
+      var want = vol > 0.001 && prefs.sfx && wantLoops && running();
+      var L = loops[name];
+      if (!want) {
+        if (L) {
+          fadeOut(L);
+          delete loops[name];
+        }
+        return;
+      }
+      if (!L) {
+        var len = Math.floor(ctx.sampleRate * 2);
+        var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        var d = buf.getChannelData(0);
+        var last = 0;
+        for (var i = 0; i < len; i++) {
+          // Bruit un peu adouci : moins strident que du bruit blanc pur.
+          last = last * 0.6 + (Math.random() * 2 - 1) * 0.4;
+          d[i] = last * 2;
+        }
+        var src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        var f = ctx.createBiquadFilter();
+        f.type = filterType || 'lowpass';
+        f.frequency.value = freq;
+        var g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, ctx.currentTime);
+        g.gain.linearRampToValueAtTime(vol, ctx.currentTime + 1);
+        src.connect(f);
+        f.connect(g);
+        g.connect(master);
+        src.start();
+        loops[name] = { src: src, gain: g, filter: f, name: name };
+        return;
+      }
+      L.gain.gain.setTargetAtTime(vol, ctx.currentTime, 0.25);
+      L.filter.frequency.setTargetAtTime(freq, ctx.currentTime, 0.25);
+    }
+    var wantLoops = false;
 
     function play(name) {
       if (!prefs.sfx || !running()) return;
@@ -294,7 +355,24 @@
       blocked: function () { return !running(); },
       music: function (on) {
         wantMusic = on;
+        wantLoops = on;
+        if (!on) Object.keys(loops).forEach(function (k) { setLoop(k, 0); });
         updateMusic();
+      },
+      // Bruit continu (pluie, vent, feu…) : volume 0 pour l'arrêter.
+      loop: function (name, vol, freq, filterType) {
+        setLoop(name, vol, freq, filterType);
+      },
+      // Pour les petits jeux et les ambiances : sons sans la musique du jeu de plateforme.
+      loopsOn: function (on) {
+        wantLoops = on;
+        if (!on) Object.keys(loops).forEach(function (k) { setLoop(k, 0); });
+      },
+      tone: function (type, f0, f1, dur, vol, delay) {
+        if (prefs.sfx && running()) tone(type, f0, f1, dur, vol, delay);
+      },
+      noise: function (dur, vol, freq, delay) {
+        if (prefs.sfx && running()) noise(dur, vol, freq, delay);
       },
       setPrefs: function (s) {
         prefs.sfx = s.sfx;
@@ -426,10 +504,35 @@
     orbs: [],
     booms: [],
     parts: [],
+    doors: [], // passages : { x, y, to, pair, secret, found }
+    checkpoints: [], // points de reprise : { x, y, on }
+    respawn: null, // dernier point de reprise touché
+    key: null, // clé du coffre : { x, y, got }
+    chest: null, // coffre : { x, y, open }
+    hasKey: false,
+    fragiles: [], // planches fragiles du monde (pièces du terrain)
+    wind: 0, // vent en unités par seconde (game/weather.js)
+    versus: false, // vrai dans les modes où les joueurs s'affrontent (game/versus.js)
     t: 0,
     hudKey: '',
     hudAt: 0
   };
+
+  // ---------- modules du jeu ----------
+  // Météo, boss, modes contre les amis, maître du jeu et voyage en 3D vivent dans leurs propres
+  // fichiers (game/*.js). Chacun s'ajoute avec GAME.addPart et reçoit les moments clés du jeu.
+
+  var mods = [];
+
+  function call(name, a, b, c) {
+    for (var i = 0; i < mods.length; i++) if (mods[i][name]) mods[i][name](a, b, c);
+  }
+
+  // Vrai dès qu'un module répond vrai (il prend la main sur ce moment du jeu).
+  function ask(name, a, b) {
+    for (var i = 0; i < mods.length; i++) if (mods[i][name] && mods[i][name](a, b)) return true;
+    return false;
+  }
 
   // ---------- manettes et joueurs ----------
   // Chaque source (un téléphone, une manette branchée, le clavier) envoie ses boutons. Une source
@@ -494,7 +597,7 @@
   // partie en cours. L'appui qui fait rejoindre ne compte pas comme un saut.
   function joinNew(pressed) {
     Object.keys(pressed).forEach(function (src) {
-      if (!pressed[src] || playerOf(src)) return;
+      if (!pressed[src] || playerOf(src) || src === G.gmSrc) return;
       var free = null;
       for (var i = 0; i < G.players.length; i++) {
         if (!G.players[i].src) {
@@ -518,12 +621,23 @@
     });
   }
 
-  // Un héros apparaît à côté d'un coéquipier posé sur un sol, sinon au départ du niveau.
+  // Un héros apparaît à côté d'un coéquipier posé sur un sol, sinon au dernier point de reprise
+  // touché, sinon au départ du niveau. Dans les modes contre les amis, jamais à côté d'un autre.
   function spawnHero(p) {
     var h = makeHero();
+    if (G.respawn) {
+      h.x = G.respawn.x;
+      h.y = G.respawn.y - 0.05 * G.world.u;
+    }
+    var spot = { x: h.x, y: h.y };
+    if (ask('spawnAt', p, spot)) {
+      h.x = spot.x;
+      h.y = spot.y;
+      return h;
+    }
     for (var i = 0; i < G.players.length; i++) {
       var o = G.players[i].hero;
-      if (G.players[i] !== p && o && o.onGround && o.inv <= 0) {
+      if (G.players[i] !== p && o && o.onGround && o.inv <= 0 && !(o.floor && o.floor.piece && (o.floor.piece.gone || o.floor.piece.hot))) {
         h.x = o.x;
         h.y = o.y - 0.05 * G.world.u;
         h.face = o.face;
@@ -583,7 +697,9 @@
     G.players.forEach(function (p) {
       p.lives = START_LIVES;
       p.out = false;
+      p.wins = 0;
     });
+    call('reset');
     startLevel(1);
   }
 
@@ -593,6 +709,26 @@
     G.orbs = [];
     G.booms = [];
     G.parts = [];
+    G.doors = [];
+    G.checkpoints = [];
+    G.respawn = null;
+    G.key = null;
+    G.chest = null;
+    G.hasKey = false;
+    G.winText = '';
+    G.versus = G.settings.mode !== 'aventure';
+    // Les planches fragiles et la lave du mode « sol de lave » reviennent à chaque niveau.
+    G.fragiles = [];
+    if (G.world) {
+      G.world.pieces.forEach(function (pc) {
+        pc.gone = false;
+        pc.hot = false;
+        pc.warn = false;
+        pc.crumble = 0;
+        pc.back = 0;
+        if (pc.mat === 'fragile') G.fragiles.push(pc);
+      });
+    }
     var lay = G.world ? WORLD.layout(G.world, n) : null;
     if (!G.players.length) addPlayer(null);
     if (!lay) {
@@ -603,6 +739,7 @@
       G.coinList = [];
       G.hearts = [];
       G.goal = null;
+      call('level', n, null);
       return;
     }
     var u = G.world.u;
@@ -623,27 +760,45 @@
       return { x: p.x, y: p.y, phase: i * 1.3, got: false, drop: false, life: 0, vy: 0, landed: true };
     });
     G.wolves = lay.wolves.map(function (w) {
-      return {
-        x: w.x, y: w.y, vx: 0, vy: 0, w: 0.95 * u, h: 0.58 * u, dir: w.dir, onGround: true, floor: null,
-        anim: Math.random() * 6, speed: (1.5 + 0.15 * Math.min(n, 6)) * u, dead: false
-      };
+      return makeWolf(w.x, w.y, w.dir);
     });
     G.eagles = lay.eagles.map(function (e) {
-      return {
-        x: e.dir > 0 ? -2 * u : G.W + 2 * u, y0: e.y, y: e.y, dir: e.dir, speed: e.speed,
-        delay: e.delay, t: 0, dead: false, eagle: true,
-        mode: 'fly', timer: 0, cool: 1.5 + Math.random() * 1.5, vx: 0, vy: 0, ty: 0
-      };
+      return makeEagle(e.y, e.dir, e.speed, e.delay);
+    });
+    G.checkpoints = (lay.checkpoints || []).map(function (c) { return { x: c.x, y: c.y, on: false }; });
+    G.key = lay.key ? { x: lay.key.x, y: lay.key.y, got: false } : null;
+    G.chest = lay.chest ? { x: lay.chest.x, y: lay.chest.y, open: false, warnT: 0 } : null;
+    G.doors = (lay.doors || []).map(function (d) {
+      return { x: d.x, y: d.y, to: d.to, pair: d.pair, secret: d.secret, found: !d.secret, glow: 0 };
     });
     G.status = G.paused ? 'pause' : 'ready';
     G.timer = 1.8;
+    call('level', n, lay);
+  }
+
+  function makeWolf(x, y, dir) {
+    var u = G.world.u;
+    return {
+      x: x, y: y, vx: 0, vy: 0, w: 0.95 * u, h: 0.58 * u, dir: dir, onGround: true, floor: null,
+      anim: Math.random() * 6, speed: (1.5 + 0.15 * Math.min(G.level, 6)) * u, dead: false
+    };
+  }
+
+  function makeEagle(y, dir, speed, delay) {
+    var u = G.world.u;
+    return {
+      x: dir > 0 ? -2 * u : G.W + 2 * u, y0: y, y: y, dir: dir, speed: speed,
+      delay: delay, t: 0, dead: false, eagle: true,
+      mode: 'fly', timer: 0, cool: 1.5 + Math.random() * 1.5, vx: 0, vy: 0, ty: 0
+    };
   }
 
   function makeHero() {
     var u = G.world.u;
     return {
       x: G.start.x, y: G.start.y, vx: 0, vy: 0, w: 0.46 * u, h: 0.9 * u, onGround: false, floor: null,
-      face: G.goal.x >= G.start.x ? 1 : -1, coyote: 0, buf: 0, inv: 0, shootT: 0, cool: 0, anim: 0
+      face: G.goal.x >= G.start.x ? 1 : -1, coyote: 0, buf: 0, inv: 0, shootT: 0, cool: 0, anim: 0,
+      stun: 0, doorLock: null
     };
   }
 
@@ -663,6 +818,8 @@
     var any = 0;
     Object.keys(pressed).forEach(function (k) { any |= pressed[k]; });
     if (G.status === 'pause' || G.status === 'empty' || !G.world) return;
+    G.shake = Math.max(0, (G.shake || 0) - dt);
+    call('always', dt);
     if (G.status === 'over') {
       G.timer -= dt;
       if (G.timer <= 0 && (any & (KEY.JUMP | KEY.FIRE))) newGame();
@@ -689,42 +846,105 @@
       }
       heroes.forEach(function (p) {
         var k = p.src ? pressed[p.src] || 0 : 0;
+        if (p.hero.stun > 0) return;
         if (k & KEY.JUMP) p.hero.buf = BUFFER;
-        if (k & KEY.FIRE) shoot(p.hero);
+        if (k & KEY.FIRE) shoot(p.hero, p);
       });
     }
     var n = Math.max(1, Math.ceil(dt / STEP));
     var sdt = dt / n;
     for (var i = 0; i < n; i++) {
-      for (var j = 0; j < heroes.length; j++) stepHero(heroes[j], sdt, frozen);
+      for (var j = 0; j < heroes.length; j++) if (heroes[j].hero) stepHero(heroes[j], sdt, frozen);
       if (!frozen) {
         stepWolves(sdt);
         stepOrbs(sdt);
+        call('step', sdt);
       }
     }
     heroes.forEach(function (p) {
       var h = p.hero;
+      if (!h) return;
       h.inv = Math.max(0, h.inv - dt);
       h.shootT = Math.max(0, h.shootT - dt);
       h.cool = Math.max(0, h.cool - dt);
+      h.stun = Math.max(0, h.stun - dt);
     });
+    if (G.chest && G.chest.warnT > 0) G.chest.warnT -= dt;
+    for (var dk = 0; dk < G.doors.length; dk++) G.doors[dk].glow = Math.max(0, G.doors[dk].glow - dt * 1.5);
     if (!frozen) {
+      stepFragiles(dt);
       stepEagles(dt);
       stepHearts(dt);
       collide();
+      if (G.status === 'play' || G.status === 'ready') call('update', dt);
     }
+  }
+
+  // Planches fragiles : elles tremblent dès qu'on y marche, tombent, puis reviennent un peu plus tard
+  // (quand plus personne ne se tient à leur place).
+  function stepFragiles(dt) {
+    var u = G.world.u;
+    for (var i = 0; i < G.fragiles.length; i++) {
+      var pc = G.fragiles[i];
+      if (pc.gone) {
+        pc.back -= dt;
+        if (pc.back <= 0 && !bodyIn(pc)) {
+          pc.gone = false;
+          pc.crumble = 0;
+          sparks((pc.bbox.x0 + pc.bbox.x1) / 2, pc.bbox.y0, '#ffe7b0', 6);
+        }
+        continue;
+      }
+      if (pc.crumble > 0) {
+        pc.crumble -= dt;
+        if (pc.crumble <= 0) {
+          pc.gone = true;
+          pc.back = 3.8;
+          Sound.play('crumble');
+          for (var k = 0; k < 14; k++) {
+            var x = pc.bbox.x0 + Math.random() * (pc.bbox.x1 - pc.bbox.x0);
+            var y = pc.bbox.y0 + Math.random() * (pc.bbox.y1 - pc.bbox.y0);
+            particle(x, y, (Math.random() - 0.5) * 2 * u, Math.random() * u, 0.9, '#c9a26b', 0.1 * u, 16 * u);
+          }
+          // Ce qui était posé dessus tombe.
+          live().forEach(function (p) {
+            if (p.hero.floor && p.hero.floor.piece === pc) {
+              p.hero.onGround = false;
+              p.hero.floor = null;
+            }
+          });
+        }
+      }
+    }
+  }
+
+  // Un héros ou un loup se trouve-t-il à l'emplacement de cette pièce ?
+  function bodyIn(pc) {
+    var b = pc.bbox;
+    var u = G.world.u;
+    var list = live().map(function (p) { return p.hero; }).concat(G.wolves.filter(function (w) { return !w.dead; }));
+    for (var i = 0; i < list.length; i++) {
+      var h = list[i];
+      if (h.x > b.x0 - 0.3 * u && h.x < b.x1 + 0.3 * u && h.y > b.y0 && h.y - 0.9 * u < b.y1) return true;
+    }
+    return false;
   }
 
   function stepHero(p, dt, frozen) {
     var h = p.hero;
     var u = G.world.u;
-    var m = frozen ? 0 : maskOf(p);
+    var m = frozen || h.stun > 0 ? 0 : maskOf(p);
     var move = ((m & KEY.RIGHT) ? 1 : 0) - ((m & KEY.LEFT) ? 1 : 0);
-    var target = move * RUN * u;
-    var acc = (h.onGround ? (move ? 40 : 52) : 24) * u * dt;
+    var mat = h.onGround && h.floor && h.floor.piece ? h.floor.piece.mat : null;
+    // Le vent pousse, un peu moins quand on a les pieds au sol.
+    var target = move * RUN * u + (frozen ? 0 : G.wind * u * (h.onGround ? 0.55 : 1));
+    // Sur la glace, on accélère et on freine à peine : on glisse.
+    var acc = (h.onGround ? (mat === 'glace' ? (move ? 6 : 1.6) : (move ? 40 : 52)) : 24) * u * dt;
     if (h.vx < target) h.vx = Math.min(target, h.vx + acc);
     else if (h.vx > target) h.vx = Math.max(target, h.vx - acc);
     if (move) h.face = move;
+    // Une planche fragile commence à trembler dès qu'on pose le pied dessus.
+    if (mat === 'fragile' && !h.floor.piece.crumble) h.floor.piece.crumble = 0.55;
     h.coyote = h.onGround ? COYOTE : h.coyote - dt;
     h.buf -= dt;
     if (h.buf > 0 && h.coyote > 0) {
@@ -740,6 +960,17 @@
     var wasAir = !h.onGround;
     var ev = WORLD.moveBody(G.world, h, dt, grav);
     if (ev.wall) h.vx = 0;
+    if (ev.landed && wasAir && h.floor && h.floor.piece && h.floor.piece.mat === 'trampo') {
+      // Trampoline : on rebondit, encore plus haut en tenant Saut.
+      h.vy = -((m & KEY.JUMP) ? 1.5 : 1.18) * JUMP_V * u;
+      h.onGround = false;
+      h.floor = null;
+      h.coyote = 0;
+      h.buf = 0;
+      Sound.play('boing');
+      sparks(h.x, h.y, '#ff9ec0', 6);
+      return;
+    }
     if (ev.landed && wasAir) dust(h.x, h.y, 5);
     if (h.onGround && Math.abs(h.vx) > 0.2 * u) h.anim += (Math.abs(h.vx) / u) * dt * 2.1;
   }
@@ -899,9 +1130,53 @@
       if (o.life <= 0 || o.x < -u || o.x > G.W + u || o.y < -u || o.y > G.H + u || WORLD.insideSolid(G.world, o.x, o.y)) {
         o.dead = true;
         sparks(o.x, o.y, '#9ff6ff', 6);
+        continue;
+      }
+      // Un tir sur un passage secret le révèle.
+      for (var k = 0; k < G.doors.length; k++) {
+        var d = G.doors[k];
+        if (d.secret && !d.found && Math.abs(o.x - d.x) < 0.5 * u && o.y > d.y - 1.3 * u && o.y < d.y) {
+          revealSecret(d);
+          o.dead = true;
+        }
+      }
+      if (!o.dead && ask('orb', o)) {
+        o.dead = true;
+        continue;
+      }
+      // Contre les amis : un tir repousse et étourdit un peu l'adversaire touché.
+      if (!o.dead && G.versus) {
+        var list = live();
+        for (var j = 0; j < list.length; j++) {
+          var h = list[j].hero;
+          if (list[j] === o.owner || h.inv > 0) continue;
+          if (Math.abs(o.x - h.x) < 0.35 * u && o.y > h.y - h.h && o.y < h.y) {
+            o.dead = true;
+            h.vx = (o.vx > 0 ? 1 : -1) * 7 * u;
+            h.vy = -4 * u;
+            h.onGround = false;
+            h.floor = null;
+            h.stun = 0.45;
+            sparks(o.x, o.y, '#9ff6ff', 8);
+            Sound.play('zap');
+            break;
+          }
+        }
       }
     }
     G.orbs = G.orbs.filter(function (o) { return !o.dead; });
+  }
+
+  function revealSecret(d) {
+    var u = G.world.u;
+    var other = G.doors[d.to];
+    d.found = true;
+    if (other) other.found = true;
+    G.score += 150;
+    Sound.play('secret');
+    toast('Passage secret découvert !', '#ffe58a');
+    sparks(d.x, d.y - 0.6 * u, '#ffe58a', 16);
+    if (other) sparks(other.x, other.y - 0.6 * u, '#ffe58a', 16);
   }
 
   // Cible du tir : le loup ou l'aigle le plus proche devant le héros.
@@ -932,10 +1207,12 @@
       var e = G.eagles[i];
       if (!e.dead && e.delay <= 0) consider(e, e.x, e.y, true);
     }
+    // D'autres cibles : le point faible du boss.
+    call('aimAt', consider);
     return best;
   }
 
-  function shoot(h) {
+  function shoot(h, owner) {
     if (!h || h.cool > 0) return;
     var u = G.world.u;
     var ox = h.x + h.face * 0.4 * u;
@@ -943,7 +1220,7 @@
     var sp = 11 * u;
     var vx = h.face * sp;
     var vy = 0;
-    var target = aimTarget(ox, oy, h.face);
+    var target = G.versus ? null : aimTarget(ox, oy, h.face);
     if (target && target.eagle) {
       // On vise là où l'aigle sera quand la boule arrivera.
       var lead = Math.sqrt((target.x - ox) * (target.x - ox) + (target.y - oy) * (target.y - oy)) / sp;
@@ -953,7 +1230,7 @@
       vx = (ax / d) * sp;
       vy = (ay / d) * sp;
     }
-    G.orbs.push({ x: ox, y: oy, vx: vx, vy: vy, life: target && target.eagle ? 1.3 : 0.85, target: target, dead: false });
+    G.orbs.push({ x: ox, y: oy, vx: vx, vy: vy, life: target && target.eagle ? 1.3 : 0.85, target: target, dead: false, owner: owner || null });
     h.cool = 0.3;
     h.shootT = 0.32;
     Sound.play('shoot');
@@ -1054,7 +1331,13 @@
       }
     }
 
-    if (WORLD.inHazard(G.world, h.x, h.y - 0.15 * u)) {
+    var hz = WORLD.hazardAt(G.world, h.x, h.y - 0.15 * u);
+    if (hz === 'lave') {
+      burn(h.x, h.y);
+      lose(p, 'burn');
+      return;
+    }
+    if (hz) {
       splash(h.x, h.y);
       lose(p, 'splash');
       return;
@@ -1063,8 +1346,120 @@
       lose(p, 'hurt');
       return;
     }
+
+    // Points de reprise : le dernier touché sert de départ à qui tombe.
+    for (i = 0; i < G.checkpoints.length; i++) {
+      var cp = G.checkpoints[i];
+      if (!cp.on && Math.abs(h.x - cp.x) < 0.45 * u && Math.abs(h.y - cp.y) < 1.2 * u) {
+        G.checkpoints.forEach(function (o) { o.current = false; });
+        cp.on = true;
+        cp.current = true;
+        G.respawn = { x: cp.x, y: cp.y };
+        Sound.play('chime');
+        sparks(cp.x, cp.y - 1.2 * u, '#7dffa8', 12);
+        toast('Point de reprise !', '#7dffa8');
+      }
+    }
+
+    // Clé, puis coffre : il ne s'ouvre qu'avec la clé.
+    if (G.key && !G.key.got && Math.abs(h.x - G.key.x) < 0.5 * u && Math.abs(h.y - 0.45 * u - G.key.y) < 0.65 * u) {
+      G.key.got = true;
+      G.hasKey = true;
+      G.score += 50;
+      Sound.play('key');
+      sparks(G.key.x, G.key.y, '#ffe066', 12);
+      toast('Clé trouvée : cherche le coffre !', '#ffe066');
+    }
+    if (G.chest && !G.chest.open && Math.abs(h.x - G.chest.x) < 0.6 * u && Math.abs(h.y - G.chest.y) < 0.6 * u) {
+      if (G.hasKey) openChest();
+      else if (G.chest.warnT <= 0) {
+        G.chest.warnT = 3;
+        toast('Ce coffre est fermé : il faut la clé !', '#ffd0a0');
+      }
+    }
+
+    // Passages : on entre dans une porte en marchant dedans, on ressort par l'autre porte de la paire.
+    if (h.doorLock && (Math.abs(h.x - h.doorLock.x) > 0.6 * u || Math.abs(h.y - h.doorLock.y) > 0.8 * u)) h.doorLock = null;
+    for (i = 0; i < G.doors.length; i++) {
+      var d = G.doors[i];
+      var close = Math.abs(h.x - d.x) < 0.3 * u && Math.abs(h.y - d.y) < 0.35 * u;
+      if (d.secret && !d.found) {
+        if (Math.abs(h.x - d.x) < 0.9 * u && Math.abs(h.y - d.y) < 1 * u) revealSecret(d);
+        continue;
+      }
+      if (!close || !h.onGround || h.doorLock === d) continue;
+      var to = G.doors[d.to];
+      if (!to) continue;
+      sparks(h.x, h.y - 0.5 * u, doorColor(d), 12);
+      h.x = to.x;
+      h.y = to.y;
+      h.vx = 0;
+      h.vy = 0;
+      h.onGround = false;
+      h.floor = null;
+      h.doorLock = to;
+      d.glow = to.glow = 1;
+      Sound.play('warp');
+      sparks(h.x, h.y - 0.5 * u, doorColor(to), 12);
+      break;
+    }
+
+    // Contre les amis : sauter sur la tête d'un autre l'étourdit un instant.
+    if (G.versus) {
+      var others = live();
+      for (i = 0; i < others.length; i++) {
+        var o = others[i].hero;
+        if (others[i] === p || !o || o.inv > 0) continue;
+        if (h.vy > 0 && Math.abs(h.x - o.x) < 0.42 * u && h.y > o.y - o.h - 0.05 * u && h.y < o.y - o.h + 0.35 * u) {
+          o.stun = 0.9;
+          o.vx = 0;
+          h.vy = -0.7 * JUMP_V * u;
+          h.onGround = false;
+          Sound.play('stomp');
+          sparks(o.x, o.y - o.h, '#ffffff', 8);
+          call('stomped', p, others[i]);
+        }
+      }
+    }
+
+    if (ask('hitHero', p)) return;
+    if (!p.hero) return;
+
     // Le premier joueur qui touche le drapeau fait gagner toute l'équipe.
-    if (G.goal && Math.abs(h.x - G.goal.x) < 0.45 * u && h.y > G.goal.y - 2.7 * u && h.y < G.goal.y + 0.3 * u) win();
+    if (G.goal && !ask('noGoal') && Math.abs(h.x - G.goal.x) < 0.45 * u && h.y > G.goal.y - 2.7 * u && h.y < G.goal.y + 0.3 * u) {
+      if (!ask('goal', p)) win();
+    }
+  }
+
+  function openChest() {
+    var c = G.chest;
+    var u = G.world.u;
+    c.open = true;
+    G.hasKey = false;
+    G.score += 300;
+    Sound.play('chest');
+    boom(c.x, c.y - 0.5 * u, 1.4 * u);
+    toast('Trésor ! +300', '#ffe066');
+    // Une gerbe de pièces au-dessus du coffre, et souvent un cœur.
+    for (var i = 0; i < 7; i++) {
+      var a = Math.PI * (0.15 + 0.7 * (i / 6));
+      G.coinList.push({ x: c.x - Math.cos(a) * 1.3 * u, y: c.y - 0.8 * u - Math.sin(a) * 1.1 * u, phase: i, got: false });
+    }
+    G.hearts.push({ x: c.x, y: c.y - 0.9 * u, phase: 0, got: false, drop: true, life: 12, vy: -2 * u, landed: false });
+  }
+
+  function doorColor(d) {
+    return d.secret ? '#ffe58a' : 'hsl(' + ((d.pair * 97 + 190) % 360) + ',90%,70%)';
+  }
+
+  // Brûlure dans la lave : des flammèches et de la fumée.
+  function burn(x, y) {
+    var u = G.world.u;
+    for (var i = 0; i < 18; i++) {
+      var hot = i % 3 ? '#ffb02e' : '#ff4a1a';
+      particle(x + (Math.random() - 0.5) * 0.5 * u, y - 0.2 * u, (Math.random() - 0.5) * 3 * u, -(2 + Math.random() * 4) * u,
+        0.6, i % 4 ? hot : 'rgba(80,70,70,0.8)', 0.09 * u, 4 * u);
+    }
   }
 
   function defeat(e, box) {
@@ -1087,6 +1482,18 @@
   function hurt(p, fromX) {
     var h = p.hero;
     var u = G.world.u;
+    call('hurtBy', p);
+    if (G.versus) {
+      // Contre les amis, pas de vies : on est seulement repoussé et étourdi.
+      emit('hurt', p);
+      Sound.play('hurt');
+      h.inv = 1.2;
+      h.stun = 0.5;
+      h.vx = (h.x < fromX ? -1 : 1) * 5 * u;
+      h.vy = -7 * u;
+      h.onGround = false;
+      return;
+    }
     p.lives--;
     emit('hurt', p);
     Sound.play('hurt');
@@ -1102,6 +1509,17 @@
 
   // Chute dans le vide ou dans l'eau : une vie de moins, retour à côté d'un coéquipier ou au départ.
   function lose(p, sound) {
+    call('hurtBy', p);
+    if (G.versus) {
+      emit('hurt', p);
+      Sound.play(sound);
+      // Le mode « sol de lave » élimine ; les autres modes font simplement revenir le héros.
+      if (ask('fallOut', p)) return;
+      p.hero = null;
+      p.hero = spawnHero(p);
+      p.hero.inv = 1.6;
+      return;
+    }
     p.lives--;
     emit('hurt', p);
     Sound.play(sound);
@@ -1136,13 +1554,15 @@
     emit('lose');
   }
 
-  function win() {
+  function win(text) {
     G.status = 'win';
     G.timer = 3.6;
     G.fwTimer = 0;
-    G.score += 500;
+    G.winText = text || '';
+    if (!G.versus) G.score += 500;
     Sound.play('win');
     emit('win');
+    call('won');
   }
 
   // ---------- effets ----------
@@ -1528,9 +1948,22 @@
   }
 
   function paintPiece(c, p, u, pats) {
-    if (p.mat === 'eau') return; // l'eau bouge : dessinée à chaque image
+    // L'eau, la lave et les planches fragiles bougent : dessinées à chaque image.
+    if (WORLD.HAZARD[p.mat] || p.mat === 'fragile') return;
     if (p.mat === 'nuage') {
       paintCloudPiece(c, p, u);
+      return;
+    }
+    if (p.mat === 'glace') {
+      paintIce(c, p, u);
+      return;
+    }
+    if (p.mat === 'trampo') {
+      paintTrampo(c, p, u);
+      return;
+    }
+    if (WORLD.BELT[p.mat]) {
+      paintBelt(c, p, u);
       return;
     }
     var fill = p.mat === 'pierre' ? pats.stone : p.mat === 'bois' ? pats.plank : pats.dirt;
@@ -1555,6 +1988,130 @@
     for (var i = 0; i < p.tops.length; i++) {
       if (p.mat === 'herbe') paintGrass(c, p.tops[i], u);
       else paintTopLine(c, p.tops[i], u, p.mat === 'pierre' ? '#c9d0d6' : p.mat === 'bois' ? '#d6a46a' : '#b07a45');
+    }
+  }
+
+  // Glace : bleu translucide, reflets en biais, dessus givré.
+  function paintIce(c, p, u) {
+    var b = p.bbox;
+    var g = c.createLinearGradient(0, b.y0, 0, b.y1);
+    g.addColorStop(0, '#d8f6ff');
+    g.addColorStop(0.5, '#8fd6f2');
+    g.addColorStop(1, '#4f9fd0');
+    pathPoly(c, p.poly, true);
+    c.fillStyle = g;
+    c.fill();
+    c.save();
+    pathPoly(c, p.poly, true);
+    c.clip();
+    c.strokeStyle = 'rgba(255,255,255,0.45)';
+    c.lineWidth = 0.07 * u;
+    for (var x = b.x0 - (b.y1 - b.y0); x < b.x1; x += 0.9 * u) {
+      c.beginPath();
+      c.moveTo(x, b.y1);
+      c.lineTo(x + (b.y1 - b.y0) * 0.8, b.y0);
+      c.stroke();
+    }
+    c.strokeStyle = 'rgba(40,110,160,0.5)';
+    c.lineWidth = 0.2 * u;
+    pathPoly(c, p.poly, true);
+    c.stroke();
+    c.restore();
+    c.strokeStyle = '#2f7fae';
+    c.lineWidth = Math.max(1.5, 0.045 * u);
+    c.lineJoin = 'round';
+    pathPoly(c, p.poly, true);
+    c.stroke();
+    for (var i = 0; i < p.tops.length; i++) {
+      c.lineCap = 'round';
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 0.13 * u;
+      pathPoly(c, offsetChain(p.tops[i], 0.05 * u), false);
+      c.stroke();
+      // Petits glaçons sous le bord du dessus.
+      c.fillStyle = 'rgba(235,252,255,0.9)';
+      var r = WORLD.rng(WORLD.hashStr(p.id + 'ice' + i));
+      walkChain(p.tops[i], 0.35 * u, function (x, y, nx, ny) {
+        var len = (0.1 + r() * 0.16) * u;
+        c.beginPath();
+        c.moveTo(x - 0.05 * u, y + 0.1 * u);
+        c.lineTo(x + 0.05 * u, y + 0.1 * u);
+        c.lineTo(x + nx * len, y + 0.1 * u + ny * len);
+        c.closePath();
+        c.fill();
+      });
+    }
+  }
+
+  // Trampoline : un socle sombre, des ressorts et une toile rayée rouge et blanc sur le dessus.
+  function paintTrampo(c, p, u) {
+    pathPoly(c, p.poly, true);
+    c.fillStyle = '#3b3346';
+    c.fill();
+    c.strokeStyle = '#1d1824';
+    c.lineWidth = Math.max(1.5, 0.05 * u);
+    c.stroke();
+    for (var i = 0; i < p.tops.length; i++) {
+      var chain = p.tops[i];
+      // Ressorts.
+      c.strokeStyle = '#c8ccd6';
+      c.lineWidth = Math.max(1, 0.04 * u);
+      walkChain(chain, 0.5 * u, function (x, y) {
+        c.beginPath();
+        for (var k = 0; k <= 6; k++) {
+          var yy = y + 0.14 * u + k * 0.05 * u;
+          var xx = x + (k % 2 ? 0.08 : -0.08) * u;
+          if (k) c.lineTo(xx, yy);
+          else c.moveTo(xx, yy);
+        }
+        c.stroke();
+      });
+      // Toile : bandes alternées le long du dessus.
+      var stripe = 0;
+      var prev = null;
+      c.lineCap = 'butt';
+      c.lineWidth = 0.2 * u;
+      walkChain(chain, 0.3 * u, function (x, y, nx, ny) {
+        var q = [x + nx * 0.06 * u, y + ny * 0.06 * u];
+        if (prev) {
+          c.strokeStyle = stripe++ % 2 ? '#ffffff' : '#ff3f7f';
+          c.beginPath();
+          c.moveTo(prev[0], prev[1]);
+          c.lineTo(q[0], q[1]);
+          c.stroke();
+        }
+        prev = q;
+      });
+    }
+  }
+
+  // Tapis roulant : une bande de caoutchouc sur des rouleaux ; les flèches qui défilent sont
+  // dessinées à chaque image (drawBelts).
+  function paintBelt(c, p, u) {
+    pathPoly(c, p.poly, true);
+    c.fillStyle = '#4a4f5a';
+    c.fill();
+    c.strokeStyle = '#23262d';
+    c.lineWidth = Math.max(1.5, 0.05 * u);
+    c.stroke();
+    for (var i = 0; i < p.tops.length; i++) {
+      c.strokeStyle = '#1b1d22';
+      c.lineCap = 'round';
+      c.lineWidth = 0.2 * u;
+      pathPoly(c, offsetChain(p.tops[i], 0.08 * u), false);
+      c.stroke();
+      walkChain(p.tops[i], 0.55 * u, function (x, y, nx, ny) {
+        var cx = x + nx * 0.3 * u;
+        var cy = y + ny * 0.3 * u;
+        c.fillStyle = '#9aa1ad';
+        c.beginPath();
+        c.arc(cx, cy, 0.1 * u, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#5d636e';
+        c.beginPath();
+        c.arc(cx, cy, 0.035 * u, 0, Math.PI * 2);
+        c.fill();
+      });
     }
   }
 
@@ -1669,7 +2226,7 @@
   var FLOWER_COLORS = ['#ff6b8b', '#ffd23f', '#ffffff', '#b388ff', '#ff9f43', '#6be0ff'];
 
   function paintDecos(c, p, u, layer) {
-    if (!p.deco || p.mat === 'eau' || p.mat === 'nuage') return;
+    if (!p.deco || !WORLD.DECORABLE[p.mat]) return;
     var d = p.deco;
     if (layer === 'back') {
       if (d.arbres) {
@@ -1745,13 +2302,16 @@
     var wc = theme().water;
     for (var i = 0; i < w.hazards.length; i++) {
       var p = w.hazards[i];
+      var lava = p.mat === 'lave';
       var g = c.createLinearGradient(0, p.bbox.y0, 0, p.bbox.y1);
-      g.addColorStop(0, wc[0]);
-      g.addColorStop(1, wc[1]);
+      g.addColorStop(0, lava ? '#ffd23f' : wc[0]);
+      g.addColorStop(lava ? 0.35 : 1, lava ? '#ff6a1a' : wc[1]);
+      if (lava) g.addColorStop(1, '#9e1b08');
       c.fillStyle = g;
       pathPoly(c, p.poly, true);
       c.fill();
-      c.strokeStyle = wc[2];
+      if (lava) drawLavaGlow(c, p, u);
+      c.strokeStyle = lava ? '#fff1a0' : wc[2];
       c.lineWidth = 0.07 * u;
       c.lineCap = 'round';
       for (var k = 0; k < p.tops.length; k++) {
@@ -1765,6 +2325,287 @@
         });
         c.stroke();
       }
+    }
+  }
+
+  // Lave : des taches qui bouillonnent et un halo chaud autour.
+  function drawLavaGlow(c, p, u) {
+    var b = p.bbox;
+    c.save();
+    pathPoly(c, p.poly, true);
+    c.clip();
+    var r = WORLD.rng(WORLD.hashStr(p.id + 'lave'));
+    for (var k = 0; k < 10; k++) {
+      var bx = b.x0 + r() * (b.x1 - b.x0);
+      var by = b.y0 + r() * (b.y1 - b.y0);
+      var ph = (G.t * (0.4 + r() * 0.5) + r()) % 1;
+      var rad = (0.15 + 0.3 * ph) * u;
+      c.fillStyle = 'rgba(255,230,120,' + (0.45 * (1 - ph)).toFixed(3) + ')';
+      c.beginPath();
+      c.arc(bx, by, rad, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+    c.strokeStyle = 'rgba(255,120,40,' + (0.25 + 0.1 * Math.sin(G.t * 3)).toFixed(3) + ')';
+    c.lineWidth = 0.35 * u;
+    pathPoly(c, p.poly, true);
+    c.stroke();
+  }
+
+  // Planches fragiles : elles tremblent avant de tomber ; tombées, seul un contour pâle reste,
+  // qui clignote juste avant leur retour.
+  function drawFragiles(c, u) {
+    for (var i = 0; i < G.fragiles.length; i++) {
+      var p = G.fragiles[i];
+      if (p.gone) {
+        if (p.back < 1 && Math.floor(G.t * 10) % 2) continue;
+        c.save();
+        if (c.setLineDash) c.setLineDash([0.15 * u, 0.12 * u]);
+        c.strokeStyle = 'rgba(255,230,180,0.35)';
+        c.lineWidth = Math.max(1, 0.04 * u);
+        pathPoly(c, p.poly, true);
+        c.stroke();
+        c.restore();
+        continue;
+      }
+      var shake = p.crumble > 0 ? Math.sin(G.t * 70) * 0.05 * u : 0;
+      c.save();
+      c.translate(shake, 0);
+      pathPoly(c, p.poly, true);
+      c.fillStyle = '#c99a5e';
+      c.fill();
+      c.save();
+      pathPoly(c, p.poly, true);
+      c.clip();
+      // Planches et fissures.
+      c.strokeStyle = 'rgba(90,55,20,0.55)';
+      c.lineWidth = Math.max(1, 0.03 * u);
+      for (var x = p.bbox.x0 + 0.6 * u; x < p.bbox.x1; x += 0.8 * u) {
+        c.beginPath();
+        c.moveTo(x, p.bbox.y0);
+        c.lineTo(x + 0.1 * u, p.bbox.y1);
+        c.stroke();
+      }
+      c.strokeStyle = 'rgba(60,35,10,0.7)';
+      var r = WORLD.rng(WORLD.hashStr(p.id + 'crack'));
+      for (var k = 0; k < 4; k++) {
+        var cx = p.bbox.x0 + r() * (p.bbox.x1 - p.bbox.x0);
+        var cy = p.bbox.y0 + r() * (p.bbox.y1 - p.bbox.y0);
+        c.beginPath();
+        c.moveTo(cx, cy);
+        c.lineTo(cx + 0.15 * u, cy + 0.1 * u);
+        c.lineTo(cx + 0.1 * u, cy + 0.25 * u);
+        c.stroke();
+      }
+      c.restore();
+      c.strokeStyle = p.crumble > 0 ? '#ff7a3d' : '#5e3a16';
+      c.lineWidth = Math.max(1.5, 0.05 * u);
+      pathPoly(c, p.poly, true);
+      c.stroke();
+      for (var t = 0; t < p.tops.length; t++) paintTopLine(c, p.tops[t], u, '#f0cf98');
+      c.restore();
+    }
+  }
+
+  // Flèches qui défilent sur les tapis roulants, dans le sens où ils emportent.
+  function drawBelts(c, u) {
+    var w = G.world;
+    for (var i = 0; i < w.pieces.length; i++) {
+      var p = w.pieces[i];
+      var speed = WORLD.BELT[p.mat];
+      if (!speed) continue;
+      var dir = speed > 0 ? 1 : -1;
+      for (var k = 0; k < p.tops.length; k++) {
+        var chain = p.tops[k];
+        var len = 0;
+        for (var j = 0; j < chain.length - 1; j++) len += Math.sqrt(Math.pow(chain[j + 1][0] - chain[j][0], 2) + Math.pow(chain[j + 1][1] - chain[j][1], 2));
+        var gap = 0.7 * u;
+        var off = ((G.t * Math.abs(speed) * u) % gap) * dir;
+        c.strokeStyle = 'rgba(255,214,90,0.85)';
+        c.lineWidth = Math.max(1.5, 0.05 * u);
+        c.lineCap = 'round';
+        for (var d = off - gap; d < len + gap; d += gap) {
+          if (d < 0.15 * u || d > len - 0.15 * u) continue;
+          var q = CURVE_AT(chain, d);
+          if (!q) continue;
+          var x = q[0];
+          var y = q[1] + 0.08 * u;
+          c.beginPath();
+          c.moveTo(x - dir * 0.08 * u, y - 0.06 * u);
+          c.lineTo(x + dir * 0.04 * u, y);
+          c.lineTo(x - dir * 0.08 * u, y + 0.06 * u);
+          c.stroke();
+        }
+      }
+    }
+  }
+
+  // Point d'une ligne brisée à la distance d de son début.
+  function CURVE_AT(chain, d) {
+    for (var i = 0; i < chain.length - 1; i++) {
+      var dx = chain[i + 1][0] - chain[i][0];
+      var dy = chain[i + 1][1] - chain[i][1];
+      var l = Math.sqrt(dx * dx + dy * dy);
+      if (d <= l) return [chain[i][0] + (dx * d) / (l || 1), chain[i][1] + (dy * d) / (l || 1)];
+      d -= l;
+    }
+    return null;
+  }
+
+  // Porte d'un passage : une arche de pierre et un tourbillon de la couleur de sa paire.
+  // Un passage secret pas encore trouvé ne laisse voir que quelques reflets.
+  function drawDoors(c, u) {
+    for (var i = 0; i < G.doors.length; i++) {
+      var d = G.doors[i];
+      var x = d.x;
+      var y = d.y;
+      if (d.secret && !d.found) {
+        for (var k = 0; k < 3; k++) {
+          var a = 0.5 + 0.5 * Math.sin(G.t * 2.3 + k * 2.1 + i);
+          if (a < 0.75) continue;
+          star(c, x + (k - 1) * 0.25 * u, y - (0.4 + 0.3 * k) * u, 0.06 * u * a, 'rgba(255,240,170,' + (0.5 * a).toFixed(2) + ')');
+        }
+        continue;
+      }
+      var w = 0.4 * u;
+      var top = y - 1.25 * u;
+      var col = doorColor(d);
+      c.save();
+      c.beginPath();
+      c.moveTo(x - w, y);
+      c.lineTo(x - w, top + w);
+      c.arc(x, top + w, w, Math.PI, 0);
+      c.lineTo(x + w, y);
+      c.closePath();
+      var g = c.createRadialGradient(x, y - 0.6 * u, 0, x, y - 0.6 * u, 0.9 * u);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.25, col);
+      g.addColorStop(1, '#120a26');
+      c.fillStyle = g;
+      c.fill();
+      c.clip();
+      // Tourbillon.
+      c.fillStyle = 'rgba(255,255,255,0.7)';
+      for (var s = 0; s < 14; s++) {
+        var ang = G.t * 2.4 + s * 0.9;
+        var rad = (0.06 + (s / 14) * 0.38) * u;
+        c.beginPath();
+        c.arc(x + Math.cos(ang) * rad, y - 0.6 * u + Math.sin(ang) * rad * 1.3, 0.03 * u, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+      c.strokeStyle = '#8b8f9a';
+      c.lineWidth = 0.1 * u;
+      c.beginPath();
+      c.moveTo(x - w, y);
+      c.lineTo(x - w, top + w);
+      c.arc(x, top + w, w, Math.PI, 0);
+      c.lineTo(x + w, y);
+      c.stroke();
+      if (d.glow > 0) {
+        var gl = c.createRadialGradient(x, y - 0.6 * u, 0, x, y - 0.6 * u, 1.6 * u);
+        gl.addColorStop(0, 'rgba(255,255,255,' + (0.6 * d.glow).toFixed(2) + ')');
+        gl.addColorStop(1, 'rgba(255,255,255,0)');
+        c.fillStyle = gl;
+        c.fillRect(x - 1.6 * u, y - 2.2 * u, 3.2 * u, 3.2 * u);
+      }
+    }
+  }
+
+  // Points de reprise : un petit mât avec une bannière, grise puis verte une fois touchée.
+  function drawCheckpoints(c, u) {
+    for (var i = 0; i < G.checkpoints.length; i++) {
+      var cp = G.checkpoints[i];
+      var x = cp.x;
+      var y = cp.y;
+      var top = y - 1.5 * u;
+      if (cp.current) {
+        var g = c.createRadialGradient(x, y - 0.8 * u, 0, x, y - 0.8 * u, 1.2 * u);
+        g.addColorStop(0, 'rgba(125,255,168,0.35)');
+        g.addColorStop(1, 'rgba(125,255,168,0)');
+        c.fillStyle = g;
+        c.fillRect(x - 1.2 * u, y - 2 * u, 2.4 * u, 2.4 * u);
+      }
+      c.strokeStyle = '#d9dde4';
+      c.lineWidth = 0.07 * u;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(x, top);
+      c.stroke();
+      c.fillStyle = cp.on ? '#3ddc6e' : '#8a8f99';
+      c.beginPath();
+      var wave = cp.on ? Math.sin(G.t * 6) * 0.05 * u : 0;
+      c.moveTo(x, top + 0.05 * u);
+      c.lineTo(x + 0.6 * u, top + 0.2 * u + wave);
+      c.lineTo(x, top + 0.45 * u);
+      c.closePath();
+      c.fill();
+      c.fillStyle = '#5a5f69';
+      c.fillRect(x - 0.18 * u, y - 0.12 * u, 0.36 * u, 0.12 * u);
+    }
+  }
+
+  // Clé dorée qui flotte, et coffre (fermé, ou ouvert avec un rayon de lumière).
+  function drawKey(c, x, y, s, glow) {
+    if (glow) {
+      var g = c.createRadialGradient(x, y, 0, x, y, s * 2.2);
+      g.addColorStop(0, 'rgba(255,230,100,0.45)');
+      g.addColorStop(1, 'rgba(255,230,100,0)');
+      c.fillStyle = g;
+      c.fillRect(x - s * 2.2, y - s * 2.2, s * 4.4, s * 4.4);
+    }
+    c.save();
+    c.translate(x, y);
+    c.rotate(-0.5);
+    c.strokeStyle = '#ffcf3a';
+    c.fillStyle = '#ffcf3a';
+    c.lineWidth = s * 0.22;
+    c.beginPath();
+    c.arc(-s * 0.45, 0, s * 0.3, 0, Math.PI * 2);
+    c.stroke();
+    c.fillRect(-s * 0.18, -s * 0.1, s * 0.95, s * 0.2);
+    c.fillRect(s * 0.5, s * 0.08, s * 0.13, s * 0.25);
+    c.fillRect(s * 0.68, s * 0.08, s * 0.1, s * 0.18);
+    c.restore();
+  }
+
+  function drawChest(c, u) {
+    var ch = G.chest;
+    var x = ch.x;
+    var y = ch.y;
+    var w = 0.85 * u;
+    var h = 0.55 * u;
+    if (ch.open) {
+      var g = c.createLinearGradient(0, y - 3 * u, 0, y - h);
+      g.addColorStop(0, 'rgba(255,240,160,0)');
+      g.addColorStop(1, 'rgba(255,240,160,0.45)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(x - w * 0.4, y - h);
+      c.lineTo(x + w * 0.4, y - h);
+      c.lineTo(x + w * 0.9, y - 3 * u);
+      c.lineTo(x - w * 0.9, y - 3 * u);
+      c.closePath();
+      c.fill();
+    }
+    c.fillStyle = '#7a4a1e';
+    c.fillRect(x - w / 2, y - h, w, h);
+    c.strokeStyle = '#f2c14e';
+    c.lineWidth = 0.06 * u;
+    c.strokeRect(x - w / 2, y - h, w, h);
+    c.fillStyle = '#f2c14e';
+    c.fillRect(x - 0.07 * u, y - h * 0.75, 0.14 * u, 0.18 * u);
+    // Couvercle.
+    c.fillStyle = '#8f5826';
+    if (ch.open) {
+      c.fillRect(x - w / 2, y - h - 0.42 * u, w, 0.14 * u);
+    } else {
+      c.beginPath();
+      c.moveTo(x - w / 2, y - h);
+      c.quadraticCurveTo(x, y - h - 0.4 * u, x + w / 2, y - h);
+      c.closePath();
+      c.fill();
+      c.stroke();
     }
   }
 
@@ -1978,7 +2819,9 @@
         text(c, 'J' + p.n, x, y + hs / 2, 0.3 * u, 'left', PLAYER_COLORS[p.n - 1]);
         x += 0.5 * u;
       }
-      if (p.out) {
+      if (G.versus) {
+        text(c, (multi ? '' : 'J' + p.n + ' ') + '★ ' + (p.wins || 0) + (p.line || ''), x, y + hs / 2, 0.32 * u, 'left', PLAYER_COLORS[p.n - 1]);
+      } else if (p.out) {
         text(c, 'KO', x, y + hs / 2, 0.3 * u, 'left', '#c9c9d1');
       } else {
         var slots = Math.max(START_LIVES, p.lives);
@@ -1990,8 +2833,14 @@
       }
       y += hs * 1.2;
     }
+    if (G.versus) {
+      text(c, WORLD.GAME_MODE_LABELS[G.settings.mode] || '', G.W - pad, pad + 0.25 * u, 0.4 * u, 'right');
+      text(c, 'Manche ' + G.level, G.W - pad, pad + 0.8 * u, 0.34 * u, 'right', '#fff4c2');
+      return;
+    }
     drawCoin(c, pad + 0.24 * u, y + 0.42 * u - 0.2 * u, 0.2 * u);
     text(c, '× ' + G.coins, pad + 0.56 * u, y + 0.44 * u - 0.2 * u, 0.4 * u, 'left');
+    if (G.hasKey) drawKey(c, pad + 1.9 * u, y + 0.22 * u, 0.3 * u, false);
     text(c, 'Score ' + G.score, G.W - pad, pad + 0.25 * u, 0.42 * u, 'right');
     text(c, 'Niveau ' + G.level, G.W - pad, pad + 0.8 * u, 0.34 * u, 'right', '#fff4c2');
   }
@@ -2001,13 +2850,13 @@
     var small = null;
     var alpha = 1;
     if (G.status === 'ready') {
-      big = 'Niveau ' + G.level + ' · ' + theme().label;
+      big = (G.versus ? 'Manche ' : 'Niveau ') + G.level + ' · ' + theme().label;
       small = G.players.length < MAX_PLAYERS
         ? 'Rejoins le drapeau ! Pour jouer à plusieurs, appuie sur un bouton d\'une autre manette.'
         : 'Rejoignez le drapeau !';
       alpha = Math.min(1, G.timer / 0.5);
     } else if (G.status === 'win') {
-      big = 'Bravo !';
+      big = G.winText || 'Bravo !';
       small = 'Niveau suivant…';
     } else if (G.status === 'over') {
       big = 'Partie terminée';
@@ -2019,6 +2868,10 @@
       big = 'Le monde est vide';
       small = 'Pose des formes en mode Calage, ou active « Sol en bas » dans la télécommande.';
     }
+    var m = { big: big, small: small };
+    call('message', m);
+    big = m.big;
+    small = m.small;
     if (!big) return;
     c.save();
     c.globalAlpha = alpha;
@@ -2032,15 +2885,29 @@
     var i;
     drawBackdrop(c, u);
     if (!G.world) return;
+    // Secousse (coup du boss) : tout le monde tremble un court instant.
+    var shaking = G.shake > 0;
+    if (shaking) {
+      c.save();
+      c.translate(Math.sin(G.t * 90) * G.shake * 0.2 * u, Math.cos(G.t * 77) * G.shake * 0.2 * u);
+    }
+    call('drawBack', c, u);
     if (G.paintedKey !== G.decoKey + '|' + G.timeName) paintTerrain();
     c.drawImage(G.terrain, 0, 0, G.W, G.H);
+    drawFragiles(c, u);
     drawWater(c, u);
+    drawBelts(c, u);
+    call('drawMid', c, u);
     drawFlies(c, u);
-    if (G.goal && G.status !== 'empty') drawGoal(c, u);
+    drawDoors(c, u);
+    drawCheckpoints(c, u);
+    if (G.chest) drawChest(c, u);
+    if (G.goal && G.status !== 'empty' && !ask('noGoal')) drawGoal(c, u);
     for (i = 0; i < G.coinList.length; i++) {
       var co = G.coinList[i];
       if (!co.got) drawCoin(c, co.x, co.y + Math.sin(G.t * 2 + co.phase) * 0.05 * u, 0.22 * u, G.t * 3 + co.phase);
     }
+    if (G.key && !G.key.got) drawKey(c, G.key.x, G.key.y + Math.sin(G.t * 2.2) * 0.08 * u, 0.42 * u, true);
     for (i = 0; i < G.hearts.length; i++) {
       var hp = G.hearts[i];
       if (hp.got) continue;
@@ -2060,8 +2927,9 @@
         text(c, '!', e.x, e.y - 0.8 * u, 0.6 * u * pulse, 'center', '#ffd23f');
       }
     }
+    call('drawFoes', c, u);
     drawOrbs(c, u);
-    if (G.status !== 'over') {
+    if (G.status !== 'over' && !ask('hideHeroes')) {
       for (i = 0; i < G.players.length; i++) if (G.players[i].hero) drawHero(c, u, G.players[i]);
     }
     for (i = 0; i < G.booms.length; i++) {
@@ -2077,7 +2945,12 @@
       c.fill();
     }
     c.globalAlpha = 1;
-    if (G.status !== 'empty') drawHud(c, u);
+    call('drawFront', c, u);
+    if (shaking) c.restore();
+    if (G.status !== 'empty') {
+      drawHud(c, u);
+      call('drawHud', c, u);
+    }
     // Avec un cadre de jeu, le QR code de la manette est dessiné dans le jeu (rien hors du cadre).
     if (G.frame && G.noPad) drawPadQr(c, u);
     for (i = 0; i < G.toasts.length; i++) {
@@ -2086,7 +2959,7 @@
       text(c, tt.text, G.W / 2, 0.55 * u + i * 0.55 * u, Math.min(0.4 * u, G.W / (tt.text.length * 0.6)), 'center', tt.color);
     }
     c.globalAlpha = 1;
-    drawMessage(c, u);
+    if (!ask('drawOver', c, u)) drawMessage(c, u);
     if (Sound.blocked() && (G.settings.sfx || G.settings.music)) {
       text(c, 'Clique sur cet écran (ou appuie sur une touche) pour activer le son', G.W / 2, G.H - 0.4 * u, 0.28 * u, 'center', '#ffffff');
     }
@@ -2150,16 +3023,30 @@
   // ---------- informations pour la manette ----------
 
   function hud() {
-    return {
-      coins: G.coins, score: G.score, level: G.level, status: G.status, time: G.timeName,
-      players: G.players.map(function (p) { return { n: p.n, src: p.src || '', lives: p.lives, out: p.out }; })
+    var h = {
+      coins: G.coins, score: G.score, level: G.level, status: G.status, time: G.timeName, mode: G.settings.mode, msg: '',
+      players: G.players.map(function (p) {
+        return { n: p.n, src: p.src || '', lives: p.lives, out: p.out, pts: p.wins || 0, tag: !!p.tag };
+      })
     };
+    call('hud', h);
+    return h;
   }
 
   // ---------- interface ----------
 
   var GAME = {
     KEY: KEY,
+    // Ajoute un module du jeu (météo, boss, modes contre les amis…).
+    addPart: function (part) {
+      mods.push(part);
+    },
+    // Maître du jeu : messages de son téléphone ({ on } ou { place, x, y }).
+    gm: function (src, msg) {
+      src = String(src);
+      if (msg.on === true) release(src);
+      call('gm', src, msg);
+    },
     onHud: null, // function (hud, events)
     // Une image du jeu. state : l'état du serveur (formes, réglages). Le contexte est déjà
     // à l'échelle de l'écran (pixels CSS).
@@ -2237,6 +3124,19 @@
     hud: hud,
     // Pour les essais depuis la console : l'état interne du jeu.
     debug: function () { return G; }
+  };
+
+  // Ce dont les modules du jeu ont besoin.
+  GAME.kit = {
+    G: G, KEY: KEY, WORLD: WORLD, Sound: Sound, JUMP_V: JUMP_V, START_LIVES: START_LIVES, MAX_LIVES: MAX_LIVES,
+    PLAYER_COLORS: PLAYER_COLORS, TIME_ORDER: TIME_ORDER,
+    live: live, heroAlive: heroAlive, playerOf: playerOf, maskOf: maskOf, hurt: hurt, lose: lose, knockOut: knockOut,
+    win: win, gameOver: gameOver, startLevel: startLevel, newGame: newGame, spawnHero: spawnHero,
+    boom: boom, sparks: sparks, particle: particle, dust: dust, splash: splash, burn: burn, firework: firework,
+    text: text, drawFrame: drawFrame, has: has, img: img, theme: theme, toast: toast, emit: emit,
+    defeat: defeat, makeWolf: makeWolf, makeEagle: makeEagle, heroSheet: heroSheet,
+    pathPoly: pathPoly, walkChain: walkChain, offsetChain: offsetChain, star: star, drawCoin: drawCoin, drawHeart: drawHeart,
+    drawHero: drawHero
   };
 
   root.GAME = GAME;
