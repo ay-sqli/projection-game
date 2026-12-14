@@ -1,0 +1,1778 @@
+// Jeu de plateforme projeté sur la pièce : le monde est fait des formes calées,
+// le reste de l'image devient un ciel. Dessin, personnages, pièces, ennemis et sons.
+// Écrit en ES5 pour les vieux navigateurs Android.
+(function (root) {
+  'use strict';
+
+  var WORLD = root.WORLD;
+  var KEY = { LEFT: 1, RIGHT: 2, JUMP: 4, FIRE: 8 };
+
+  // Réglages, en unités (u = taille du héros) et en secondes.
+  var RUN = 5.2;
+  var JUMP_V = 13.4; // environ 2,8 u de haut
+  var COYOTE = 0.1; // on peut encore sauter un instant après avoir quitté un bord
+  var BUFFER = 0.13; // un saut demandé juste avant d'atterrir part à l'atterrissage
+  var START_LIVES = 3;
+  var MAX_LIVES = 5;
+  var STEP = 1 / 120;
+
+  // ---------- images ----------
+
+  var atlas = {};
+  var img = {};
+  var G; // état du jeu, défini plus bas
+
+  (function loadAssets() {
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', 'game/assets/atlas.json');
+    xhr.onload = function () {
+      try { atlas = JSON.parse(xhr.responseText); } catch (e) { return; }
+      Object.keys(atlas).forEach(function (name) {
+        var im = new Image();
+        im.onload = function () {
+          im.ok = true;
+          if (G) G.paintedKey = ''; // le décor se redessine avec la nouvelle image
+        };
+        im.src = 'game/assets/' + atlas[name].file;
+        img[name] = im;
+      });
+    };
+    xhr.send();
+  })();
+
+  function has(name) {
+    return !!(img[name] && img[name].ok);
+  }
+
+  // ---------- sons ----------
+  // Fichiers de /game/sounds listés dans sounds.json ; à défaut, des sons synthétisés.
+
+  var Sound = (function () {
+    var ctx = null;
+    var master = null;
+    var buffers = {};
+    var opts = {};
+    var musicNode = null;
+    var prefs = { sfx: true, music: true };
+    var wantMusic = false;
+
+    function init() {
+      if (ctx) return;
+      var AC = root.AudioContext || root.webkitAudioContext;
+      if (!AC) return;
+      try { ctx = new AC(); } catch (e) { return; }
+      master = ctx.createGain();
+      master.gain.value = 0.7;
+      master.connect(ctx.destination);
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', 'game/sounds/sounds.json');
+      xhr.onload = function () {
+        var list;
+        try { list = JSON.parse(xhr.responseText); } catch (e) { return; }
+        Object.keys(list).forEach(function (name) {
+          // Chaque entrée est un nom de fichier, ou { file, vol, start, end, loopEnd }.
+          var o = typeof list[name] === 'string' ? { file: list[name] } : list[name];
+          if (!o || !o.file) return;
+          opts[name] = o;
+          load(name, o.file);
+        });
+      };
+      xhr.send();
+    }
+
+    function load(name, file) {
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', 'game/sounds/' + encodeURIComponent(file));
+      xhr.responseType = 'arraybuffer';
+      xhr.onload = function () {
+        if (xhr.status !== 200) return;
+        ctx.decodeAudioData(xhr.response, function (buf) {
+          buffers[name] = buf;
+          if (name === 'music') updateMusic();
+        }, function () {});
+      };
+      xhr.send();
+    }
+
+    function running() {
+      return !!ctx && ctx.state === 'running';
+    }
+
+    function unlock() {
+      init();
+      if (ctx && ctx.state === 'suspended') {
+        try {
+          var p = ctx.resume();
+          if (p && p.then) p.then(updateMusic, function () {});
+        } catch (e) { /* refusé sans geste de l'utilisateur */ }
+      }
+      updateMusic();
+    }
+
+    function env(gainNode, t0, vol, dur) {
+      gainNode.gain.setValueAtTime(0.0001, t0);
+      gainNode.gain.exponentialRampToValueAtTime(vol, t0 + 0.008);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    }
+
+    function tone(type, f0, f1, dur, vol, delay) {
+      var t0 = ctx.currentTime + (delay || 0);
+      var o = ctx.createOscillator();
+      var g = ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, t0);
+      if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+      env(g, t0, vol, dur);
+      o.connect(g);
+      g.connect(master);
+      o.start(t0);
+      o.stop(t0 + dur + 0.02);
+    }
+
+    function noise(dur, vol, freq, delay) {
+      var t0 = ctx.currentTime + (delay || 0);
+      var len = Math.floor(ctx.sampleRate * dur);
+      var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      var d = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      var src = ctx.createBufferSource();
+      src.buffer = buf;
+      var f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = freq;
+      var g = ctx.createGain();
+      env(g, t0, vol, dur);
+      src.connect(f);
+      f.connect(g);
+      g.connect(master);
+      src.start(t0);
+    }
+
+    var SYNTH = {
+      jump: function () { tone('square', 240, 560, 0.16, 0.09); },
+      coin: function () { tone('triangle', 1400, 1400, 0.07, 0.16); tone('triangle', 2100, 2100, 0.2, 0.13, 0.06); },
+      stomp: function () { noise(0.12, 0.3, 900); tone('sine', 190, 55, 0.18, 0.32); },
+      hurt: function () { tone('sawtooth', 460, 120, 0.38, 0.12); },
+      shoot: function () { tone('square', 1300, 320, 0.12, 0.06); },
+      splash: function () { noise(0.45, 0.28, 1600); },
+      oneup: function () { [660, 880, 1320].forEach(function (f, i) { tone('triangle', f, f, 0.14, 0.14, i * 0.09); }); },
+      win: function () {
+        [523, 659, 784, 1047].forEach(function (f, i) { tone('triangle', f, f, 0.16, 0.16, i * 0.12); });
+        tone('triangle', 1047, 1047, 0.6, 0.12, 0.5);
+      },
+      lose: function () { [392, 330, 262, 196].forEach(function (f, i) { tone('sawtooth', f, f * 0.98, 0.22, 0.08, i * 0.2); }); }
+    };
+
+    function play(name) {
+      if (!prefs.sfx || !running()) return;
+      if (buffers[name]) {
+        var buf = buffers[name];
+        var o = opts[name] || {};
+        var vol = typeof o.vol === 'number' ? o.vol : 0.9;
+        var start = Math.max(0, Math.min(buf.duration, o.start || 0));
+        var end = o.end > start ? Math.min(buf.duration, o.end) : buf.duration;
+        var t0 = ctx.currentTime;
+        var src = ctx.createBufferSource();
+        src.buffer = buf;
+        var g = ctx.createGain();
+        g.gain.setValueAtTime(vol, t0);
+        if (end < buf.duration) {
+          // Fondu court avant la coupe, pour éviter un clic.
+          var fade = Math.min(0.04, (end - start) / 3);
+          g.gain.setValueAtTime(vol, t0 + (end - start) - fade);
+          g.gain.linearRampToValueAtTime(0.0001, t0 + (end - start));
+        }
+        src.connect(g);
+        g.connect(master);
+        src.start(t0, start, end - start);
+        return;
+      }
+      if (SYNTH[name]) SYNTH[name]();
+    }
+
+    function updateMusic() {
+      var on = wantMusic && prefs.music && running() && !!buffers.music;
+      if (on && !musicNode) {
+        var mo = opts.music || {};
+        var src = ctx.createBufferSource();
+        src.buffer = buffers.music;
+        src.loop = true;
+        if (mo.loopEnd > 0 && mo.loopEnd < buffers.music.duration) {
+          src.loopStart = mo.loopStart > 0 && mo.loopStart < mo.loopEnd ? mo.loopStart : 0;
+          src.loopEnd = mo.loopEnd;
+        }
+        var g = ctx.createGain();
+        g.gain.value = typeof mo.vol === 'number' ? mo.vol : 0.3;
+        src.connect(g);
+        g.connect(master);
+        src.start();
+        musicNode = src;
+      } else if (!on && musicNode) {
+        try { musicNode.stop(); } catch (e) { /* déjà arrêtée */ }
+        musicNode = null;
+      }
+    }
+
+    return {
+      unlock: unlock,
+      play: play,
+      // Le son ne part qu'après un geste sur cette page (clic ou touche) : règle des navigateurs.
+      blocked: function () { return !running(); },
+      music: function (on) {
+        wantMusic = on;
+        updateMusic();
+      },
+      setPrefs: function (s) {
+        prefs.sfx = s.sfx;
+        prefs.music = s.music;
+        updateMusic();
+      }
+    };
+  })();
+
+  // ---------- état ----------
+
+  // Un seul monde. Avec des cadres de jeu, ce sont des façades de ce même monde : il est dessiné
+  // à plat sur une bande (les cadres côte à côte), puis posé sur chaque cadre avec sa perspective.
+  G = {
+    stateRef: null,
+    W: 0, // taille du monde : l'écran entier, ou la bande des cadres
+    H: 0,
+    sw: 0, // taille de l'écran
+    sh: 0,
+    dpr: 1,
+    frame: null, // cadres de jeu (game/frame.js), ou null : le jeu occupe tout l'écran
+    view: null, // canvas où le jeu est dessiné à plat avant d'être posé sur les cadres
+    viewCtx: null,
+    settings: WORLD.cleanSettings(null),
+    world: null,
+    geoKey: '',
+    decoKey: '',
+    paintedKey: '',
+    terrain: null,
+    sky: null,
+    skyKey: '',
+    clouds: [],
+    cloudSprites: [],
+    birds: [],
+    level: 1,
+    score: 0,
+    coins: 0,
+    lives: START_LIVES,
+    status: 'empty', // ready, play, win, over, pause, empty
+    paused: false,
+    timer: 0,
+    fwTimer: 0,
+    hero: null,
+    start: null,
+    goal: null,
+    wolves: [],
+    eagles: [],
+    coinList: [],
+    hearts: [],
+    orbs: [],
+    booms: [],
+    parts: [],
+    t: 0,
+    hudKey: '',
+    hudAt: 0
+  };
+
+  var input = { sources: { remote: 0, keys: 0, pad: 0 }, mask: 0, latch: 0 };
+
+  function setInput(source, mask) {
+    mask = mask & 15;
+    var old = input.sources[source] || 0;
+    input.sources[source] = mask;
+    // Un appui bref (appuyé puis relâché entre deux images) compte quand même.
+    input.latch |= mask & ~old;
+    input.mask = input.sources.remote | input.sources.keys | input.sources.pad;
+  }
+
+  var events = []; // pour la manette : vibrations
+
+  function emit(ev) {
+    events.push(ev);
+  }
+
+  // ---------- monde et niveaux ----------
+
+  function ensure(state, W, H, dpr) {
+    if (state === G.stateRef && W === G.sw && H === G.sh && dpr === G.dpr) return;
+    G.stateRef = state;
+    G.sw = W;
+    G.sh = H;
+    G.dpr = dpr;
+    G.settings = WORLD.cleanSettings(state.game);
+    Sound.setPrefs(G.settings);
+    var all = state.shapes || [];
+    // Avec des cadres de jeu, le terrain est ramené à plat dans la bande des cadres : un seul monde,
+    // que le héros parcourt librement d'un cadre à l'autre.
+    var fr = root.FRAME ? root.FRAME.buildFrame(all, W, H, state.calib) : null;
+    G.frame = fr;
+    var shapes = fr ? root.FRAME.gameShapes(fr, all) : all.filter(function (s) { return s.type !== 'face'; });
+    G.W = fr ? fr.GW : W;
+    G.H = fr ? fr.GH : H;
+    var games = shapes.map(function (s) { return WORLD.cleanShapeGame(s.type, s.game); });
+    var geo = JSON.stringify([G.W, G.H, G.settings.size, G.settings.floor, shapes.map(function (s, i) {
+      return [s.id, s.type, s.points, games[i].mat];
+    })]);
+    G.decoKey = geo + JSON.stringify([dpr, games.map(function (g) { return g.deco; })]);
+    if (geo !== G.geoKey) {
+      G.geoKey = geo;
+      G.world = WORLD.buildWorld(shapes, G.W, G.H, G.settings);
+      makeAmbience();
+      // Le terrain a changé : on reprend le niveau en cours (score et vies conservés).
+      if (G.status !== 'over') startLevel(G.level);
+    }
+  }
+
+  function newGame() {
+    G.score = 0;
+    G.coins = 0;
+    G.lives = START_LIVES;
+    startLevel(1);
+  }
+
+  function startLevel(n) {
+    G.level = n;
+    G.orbs = [];
+    G.booms = [];
+    G.parts = [];
+    var lay = G.world ? WORLD.layout(G.world, n) : null;
+    if (!lay) {
+      G.status = 'empty';
+      G.hero = null;
+      G.wolves = [];
+      G.eagles = [];
+      G.coinList = [];
+      G.hearts = [];
+      G.goal = null;
+      return;
+    }
+    var u = G.world.u;
+    G.start = { x: lay.start.x, y: lay.start.y };
+    G.goal = { x: lay.goal.x, y: lay.goal.y };
+    G.hero = makeHero();
+    G.coinList = lay.coins.map(function (c, i) { return { x: c.x, y: c.y, phase: i * 0.7, got: false }; });
+    G.hearts = (lay.hearts || []).map(function (p, i) {
+      return { x: p.x, y: p.y, phase: i * 1.3, got: false, drop: false, life: 0, vy: 0, landed: true };
+    });
+    G.wolves = lay.wolves.map(function (w) {
+      return {
+        x: w.x, y: w.y, vx: 0, vy: 0, w: 0.95 * u, h: 0.58 * u, dir: w.dir, onGround: true, floor: null,
+        anim: Math.random() * 6, speed: (1.5 + 0.15 * Math.min(n, 6)) * u, dead: false
+      };
+    });
+    G.eagles = lay.eagles.map(function (e) {
+      return {
+        x: e.dir > 0 ? -2 * u : G.W + 2 * u, y0: e.y, y: e.y, dir: e.dir, speed: e.speed,
+        delay: e.delay, t: 0, dead: false, eagle: true,
+        mode: 'fly', timer: 0, cool: 1.5 + Math.random() * 1.5, vx: 0, vy: 0, ty: 0
+      };
+    });
+    G.status = G.paused ? 'pause' : 'ready';
+    G.timer = 1.8;
+  }
+
+  function makeHero() {
+    var u = G.world.u;
+    return {
+      x: G.start.x, y: G.start.y, vx: 0, vy: 0, w: 0.46 * u, h: 0.9 * u, onGround: false, floor: null,
+      face: G.goal.x >= G.start.x ? 1 : -1, coyote: 0, buf: 0, inv: 0, shootT: 0, cool: 0, anim: 0
+    };
+  }
+
+  // ---------- mise à jour ----------
+
+  function update(dt) {
+    G.t += dt;
+    var pressed = input.latch;
+    input.latch = 0;
+    updateAmbience(dt);
+    updateFx(dt);
+    if (G.status === 'pause' || G.status === 'empty' || !G.world) return;
+    if (G.status === 'over') {
+      G.timer -= dt;
+      if (G.timer <= 0 && (pressed & (KEY.JUMP | KEY.FIRE))) newGame();
+      return;
+    }
+    if (!G.hero) return;
+    var frozen = G.status === 'win';
+    if (G.status === 'win') {
+      G.timer -= dt;
+      G.fwTimer -= dt;
+      if (G.fwTimer <= 0) {
+        G.fwTimer = 0.35;
+        firework();
+      }
+      if (G.timer <= 0) {
+        startLevel(G.level + 1);
+        return;
+      }
+    } else {
+      if (G.status === 'ready') {
+        G.timer -= dt;
+        if (G.timer <= 0) G.status = 'play';
+      }
+      if (pressed & KEY.JUMP) G.hero.buf = BUFFER;
+      if (pressed & KEY.FIRE) shoot();
+    }
+    var n = Math.max(1, Math.ceil(dt / STEP));
+    var sdt = dt / n;
+    for (var i = 0; i < n; i++) {
+      stepHero(sdt, frozen);
+      if (!frozen) {
+        stepWolves(sdt);
+        stepOrbs(sdt);
+      }
+    }
+    var h = G.hero;
+    h.inv = Math.max(0, h.inv - dt);
+    h.shootT = Math.max(0, h.shootT - dt);
+    h.cool = Math.max(0, h.cool - dt);
+    if (!frozen) {
+      stepEagles(dt);
+      stepHearts(dt);
+      collide();
+    }
+  }
+
+  function stepHero(dt, frozen) {
+    var h = G.hero;
+    var u = G.world.u;
+    var m = frozen ? 0 : input.mask;
+    var move = ((m & KEY.RIGHT) ? 1 : 0) - ((m & KEY.LEFT) ? 1 : 0);
+    var target = move * RUN * u;
+    var acc = (h.onGround ? (move ? 40 : 52) : 24) * u * dt;
+    if (h.vx < target) h.vx = Math.min(target, h.vx + acc);
+    else if (h.vx > target) h.vx = Math.max(target, h.vx - acc);
+    if (move) h.face = move;
+    h.coyote = h.onGround ? COYOTE : h.coyote - dt;
+    h.buf -= dt;
+    if (h.buf > 0 && h.coyote > 0) {
+      h.vy = -JUMP_V * u;
+      h.onGround = false;
+      h.floor = null;
+      h.coyote = 0;
+      h.buf = 0;
+      Sound.play('jump');
+    }
+    // Saut relâché tôt : petit saut. En descente : un peu plus vite, plus nerveux.
+    var grav = h.vy < 0 ? ((m & KEY.JUMP) ? 1 : 2.6) : 1.2;
+    var wasAir = !h.onGround;
+    var ev = WORLD.moveBody(G.world, h, dt, grav);
+    if (ev.wall) h.vx = 0;
+    if (ev.landed && wasAir) dust(h.x, h.y, 5);
+    if (h.onGround && Math.abs(h.vx) > 0.2 * u) h.anim += (Math.abs(h.vx) / u) * dt * 2.1;
+  }
+
+  function stepWolves(dt) {
+    var u = G.world.u;
+    for (var i = 0; i < G.wolves.length; i++) {
+      var w = G.wolves[i];
+      if (w.dead) continue;
+      // Demi-tour au bord d'un sol plutôt que de tomber.
+      var wasOnGround = w.onGround;
+      if (w.onGround) {
+        var ax = w.x + w.dir * (w.w / 2 + 0.08 * u);
+        if (!WORLD.floorAt(G.world, ax, w.y - 0.3 * u, w.y + 0.3 * u)) w.dir = -w.dir;
+      }
+      var px = w.x;
+      var py = w.y;
+      w.vx = w.dir * w.speed;
+      var ev = WORLD.moveBody(G.world, w, dt, 1);
+      if (ev.wall || ev.edge) w.dir = -w.dir;
+      // Sur une forme très courbe, le sol peut se dérober : le loup recule au lieu de tomber.
+      if (wasOnGround && !w.onGround) {
+        w.x = px;
+        w.y = py;
+        w.vy = 0;
+        w.onGround = true;
+        w.dir = -w.dir;
+      }
+      if (w.y > G.H + 2 * u) w.dead = true;
+      w.anim += (w.speed / u) * dt * 2.4;
+    }
+  }
+
+  // Un aigle vole en ondulant. Quand il passe au-dessus du héros, il s'arrête un instant
+  // (un « ! » prévient), plonge sur lui, puis remonte : c'est là qu'on peut lui sauter dessus.
+  function stepEagles(dt) {
+    var u = G.world.u;
+    var h = G.hero;
+    for (var i = 0; i < G.eagles.length; i++) {
+      var e = G.eagles[i];
+      if (e.dead) continue;
+      if (e.delay > 0) {
+        e.delay -= dt;
+        continue;
+      }
+      var px = e.x;
+      var py = e.y;
+      e.t += dt;
+      e.cool = Math.max(0, e.cool - dt);
+      if (e.mode === 'warn') {
+        e.timer -= dt;
+        if (e.timer <= 0) {
+          var tx = h ? h.x : e.x;
+          var ty = h ? h.y - 0.5 * u : e.y + 3 * u;
+          var dx = tx - e.x;
+          var dy = ty - e.y;
+          var d = Math.sqrt(dx * dx + dy * dy) || 1;
+          var sp = (7 + 0.4 * Math.min(G.level, 6)) * u;
+          e.dvx = (dx / d) * sp;
+          e.dvy = (dy / d) * sp;
+          if (Math.abs(dx) > 0.1 * u) e.dir = dx > 0 ? 1 : -1;
+          e.ty = ty;
+          e.timer = d / sp + 0.15;
+          e.mode = 'dive';
+        }
+      } else if (e.mode === 'dive') {
+        e.x += e.dvx * dt;
+        e.y += e.dvy * dt;
+        e.timer -= dt;
+        if (e.timer <= 0 || e.y >= e.ty || WORLD.insideSolid(G.world, e.x, e.y + 0.3 * u)) e.mode = 'climb';
+      } else if (e.mode === 'climb') {
+        e.x += e.dir * e.speed * dt;
+        e.y -= 3.4 * u * dt;
+        if (e.y <= e.y0) {
+          e.y = e.y0;
+          e.t = 0;
+          e.mode = 'fly';
+          e.cool = 3 + Math.random() * 2.5;
+        }
+      } else {
+        e.x += e.dir * e.speed * dt;
+        e.y = e.y0 + Math.sin(e.t * 2.1) * 0.55 * u;
+        if (G.status === 'play' && h && e.cool <= 0 && e.x > 0 && e.x < G.W) {
+          var ahead = (h.x - e.x) * e.dir;
+          if (ahead > 0.5 * u && ahead < 4.5 * u && h.y - 0.5 * u > e.y + 1.2 * u) {
+            e.mode = 'warn';
+            e.timer = 0.55;
+          }
+        }
+      }
+      e.vx = (e.x - px) / dt;
+      e.vy = (e.y - py) / dt;
+      if (e.mode !== 'fly' && e.mode !== 'climb') continue;
+      if ((e.dir > 0 && e.x > G.W + 2.5 * u) || (e.dir < 0 && e.x < -2.5 * u)) {
+        e.delay = 2.5 + Math.random() * 3;
+        e.dir = Math.random() < 0.5 ? -1 : 1;
+        e.x = e.dir > 0 ? -2 * u : G.W + 2 * u;
+        e.y0 = G.H * (0.14 + 0.36 * Math.random());
+        e.y = e.y0;
+        e.t = 0;
+        e.mode = 'fly';
+      }
+    }
+  }
+
+  // Cœurs lâchés par un aigle : ils descendent doucement jusqu'au sol, puis disparaissent au bout d'un moment.
+  function stepHearts(dt) {
+    var u = G.world.u;
+    for (var i = 0; i < G.hearts.length; i++) {
+      var p = G.hearts[i];
+      if (p.got || !p.drop) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.got = true;
+        continue;
+      }
+      if (p.landed) continue;
+      var ny = p.y + p.vy * dt;
+      p.vy = Math.min(3 * u, p.vy + 6 * u * dt);
+      var f = WORLD.floorAt(G.world, p.x, p.y + 0.3 * u, ny + 0.3 * u);
+      if (f) {
+        p.y = f.y - 0.3 * u;
+        p.landed = true;
+      } else {
+        p.y = ny;
+      }
+      if (p.y > G.H + u || WORLD.inHazard(G.world, p.x, p.y)) p.got = true;
+    }
+    G.hearts = G.hearts.filter(function (p) { return !p.got; });
+  }
+
+  function stepOrbs(dt) {
+    var u = G.world.u;
+    for (var i = 0; i < G.orbs.length; i++) {
+      var o = G.orbs[i];
+      if (o.dead) continue;
+      // Tir visé : la boule s'oriente un peu vers sa cible pendant le vol.
+      var t = o.target;
+      if (t && !t.dead && t.delay <= 0) {
+        var want = Math.atan2(t.y - o.y, t.x - o.x);
+        var cur = Math.atan2(o.vy, o.vx);
+        var diff = Math.atan2(Math.sin(want - cur), Math.cos(want - cur));
+        var turn = Math.max(-5 * dt, Math.min(5 * dt, diff));
+        var sp = Math.sqrt(o.vx * o.vx + o.vy * o.vy);
+        o.vx = Math.cos(cur + turn) * sp;
+        o.vy = Math.sin(cur + turn) * sp;
+      }
+      o.x += o.vx * dt;
+      o.y += o.vy * dt;
+      o.life -= dt;
+      if (o.life <= 0 || o.x < -u || o.x > G.W + u || o.y < -u || o.y > G.H + u || WORLD.insideSolid(G.world, o.x, o.y)) {
+        o.dead = true;
+        sparks(o.x, o.y, '#9ff6ff', 6);
+      }
+    }
+    G.orbs = G.orbs.filter(function (o) { return !o.dead; });
+  }
+
+  // Cible du tir : le loup ou l'aigle le plus proche devant le héros.
+  // Les loups comptent s'ils sont à peu près à sa hauteur ; les aigles, même haut dans le ciel.
+  function aimTarget(ox, oy, face) {
+    var u = G.world.u;
+    var best = null;
+    var bestD = 11 * u;
+    function consider(e, ex, ey, flyer) {
+      var dx = ex - ox;
+      var dy = ey - oy;
+      if (dx * face < -0.2 * u) return;
+      if (!flyer && Math.abs(dy) > 1.2 * u) return;
+      // Pas plus raide que 80° au-dessus ou au-dessous de l'horizontale.
+      if (flyer && Math.abs(dx) < Math.abs(dy) * 0.18) return;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    var i;
+    for (i = 0; i < G.wolves.length; i++) {
+      var w = G.wolves[i];
+      if (!w.dead) consider(w, w.x, w.y - 0.3 * u, false);
+    }
+    for (i = 0; i < G.eagles.length; i++) {
+      var e = G.eagles[i];
+      if (!e.dead && e.delay <= 0) consider(e, e.x, e.y, true);
+    }
+    return best;
+  }
+
+  function shoot() {
+    var h = G.hero;
+    if (!h || h.cool > 0) return;
+    var u = G.world.u;
+    var ox = h.x + h.face * 0.4 * u;
+    var oy = h.y - 0.52 * u;
+    var sp = 11 * u;
+    var vx = h.face * sp;
+    var vy = 0;
+    var target = aimTarget(ox, oy, h.face);
+    if (target && target.eagle) {
+      // On vise là où l'aigle sera quand la boule arrivera.
+      var lead = Math.sqrt((target.x - ox) * (target.x - ox) + (target.y - oy) * (target.y - oy)) / sp;
+      var ax = target.x + (target.vx || 0) * lead - ox;
+      var ay = target.y + (target.vy || 0) * lead - oy;
+      var d = Math.sqrt(ax * ax + ay * ay) || 1;
+      vx = (ax / d) * sp;
+      vy = (ay / d) * sp;
+    }
+    G.orbs.push({ x: ox, y: oy, vx: vx, vy: vy, life: target && target.eagle ? 1.3 : 0.85, target: target, dead: false });
+    h.cool = 0.3;
+    h.shootT = 0.32;
+    Sound.play('shoot');
+  }
+
+  function wolfBox(w) {
+    var u = G.world.u;
+    return [w.x - 0.45 * u, w.y - 0.6 * u, w.x + 0.45 * u, w.y];
+  }
+
+  // Le corps de l'aigle, au centre du dessin (ailes comprises en partie).
+  function eagleBox(e) {
+    var u = G.world.u;
+    return [e.x - 0.42 * u, e.y - 0.3 * u, e.x + 0.42 * u, e.y + 0.3 * u];
+  }
+
+  function collide() {
+    var h = G.hero;
+    var u = G.world.u;
+    var i;
+
+    for (i = 0; i < G.coinList.length; i++) {
+      var c = G.coinList[i];
+      if (c.got) continue;
+      var dx = c.x - h.x;
+      var dy = c.y - (h.y - 0.45 * u);
+      if (dx * dx + dy * dy < 0.55 * 0.55 * u * u) {
+        c.got = true;
+        G.coins++;
+        G.score += 10;
+        Sound.play('coin');
+        sparks(c.x, c.y, '#ffe066', 8);
+        if (G.coins % 50 === 0 && G.lives < MAX_LIVES) {
+          G.lives++;
+          Sound.play('oneup');
+        }
+      }
+    }
+
+    for (i = 0; i < G.hearts.length; i++) {
+      var ht = G.hearts[i];
+      if (ht.got) continue;
+      var hx = ht.x - h.x;
+      var hy = ht.y - (h.y - 0.45 * u);
+      if (hx * hx + hy * hy < 0.6 * 0.6 * u * u) {
+        ht.got = true;
+        sparks(ht.x, ht.y, '#ff7a93', 12);
+        if (G.lives < MAX_LIVES) {
+          G.lives++;
+          emit('heart');
+          Sound.play('oneup');
+        } else {
+          // Déjà toutes les vies : le cœur rapporte des points.
+          G.score += 200;
+          Sound.play('coin');
+        }
+      }
+    }
+
+    var foes = [];
+    for (i = 0; i < G.wolves.length; i++) if (!G.wolves[i].dead) foes.push({ e: G.wolves[i], box: wolfBox(G.wolves[i]) });
+    for (i = 0; i < G.eagles.length; i++) {
+      if (!G.eagles[i].dead && G.eagles[i].delay <= 0) foes.push({ e: G.eagles[i], box: eagleBox(G.eagles[i]) });
+    }
+    var hb = [h.x - h.w / 2, h.y - h.h, h.x + h.w / 2, h.y];
+    for (i = 0; i < foes.length; i++) {
+      var f = foes[i];
+      for (var k = 0; k < G.orbs.length; k++) {
+        var o = G.orbs[k];
+        if (!o.dead && o.x > f.box[0] - 0.1 * u && o.x < f.box[2] + 0.1 * u && o.y > f.box[1] - 0.1 * u && o.y < f.box[3] + 0.1 * u) {
+          o.dead = true;
+          defeat(f.e, f.box);
+        }
+      }
+      if (f.e.dead) continue;
+      if (hb[0] < f.box[2] && hb[2] > f.box[0] && hb[1] < f.box[3] && hb[3] > f.box[1]) {
+        if (h.vy > 0 && h.y - f.box[1] < 0.45 * u) {
+          defeat(f.e, f.box);
+          h.vy = -((input.mask & KEY.JUMP) ? 0.85 : 0.55) * JUMP_V * u;
+          h.onGround = false;
+        } else if (h.inv <= 0) {
+          hurt(f.e.x);
+          if (G.status === 'over') return;
+        }
+      }
+    }
+
+    if (WORLD.inHazard(G.world, h.x, h.y - 0.15 * u)) {
+      splash(h.x, h.y);
+      lose('splash');
+      return;
+    }
+    if (h.y - h.h > G.H + 0.3 * u) {
+      lose('hurt');
+      return;
+    }
+    if (G.goal && Math.abs(h.x - G.goal.x) < 0.45 * u && h.y > G.goal.y - 2.7 * u && h.y < G.goal.y + 0.3 * u) win();
+  }
+
+  function defeat(e, box) {
+    e.dead = true;
+    var u = G.world.u;
+    var cx = (box[0] + box[2]) / 2;
+    var cy = (box[1] + box[3]) / 2;
+    boom(cx, cy, 1.5 * u);
+    G.score += e.eagle ? 200 : 100;
+    Sound.play('stomp');
+    // Un aigle abattu lâche souvent un cœur, qui descend doucement.
+    if (e.eagle && Math.random() < 0.6) {
+      G.hearts.push({
+        x: Math.max(0.5 * u, Math.min(G.W - 0.5 * u, cx)), y: cy, phase: Math.random() * 6,
+        got: false, drop: true, life: 10, vy: -1.5 * u, landed: false
+      });
+    }
+  }
+
+  function hurt(fromX) {
+    var h = G.hero;
+    var u = G.world.u;
+    G.lives--;
+    emit('hurt');
+    Sound.play('hurt');
+    if (G.lives <= 0) {
+      gameOver();
+      return;
+    }
+    h.inv = 1.6;
+    h.vx = (h.x < fromX ? -1 : 1) * 5 * u;
+    h.vy = -7 * u;
+    h.onGround = false;
+  }
+
+  // Chute dans le vide ou dans l'eau : une vie de moins, retour au départ.
+  function lose(sound) {
+    G.lives--;
+    emit('hurt');
+    Sound.play(sound);
+    if (G.lives <= 0) {
+      gameOver();
+      return;
+    }
+    G.hero = makeHero();
+    G.hero.inv = 1.6;
+  }
+
+  function gameOver() {
+    G.status = 'over';
+    G.timer = 1.2;
+    Sound.play('lose');
+    emit('lose');
+  }
+
+  function win() {
+    G.status = 'win';
+    G.timer = 3.6;
+    G.fwTimer = 0;
+    G.score += 500;
+    Sound.play('win');
+    emit('win');
+  }
+
+  // ---------- effets ----------
+
+  function boom(x, y, size) {
+    G.booms.push({ x: x, y: y, size: size, t: 0, dur: 0.65 });
+  }
+
+  function particle(x, y, vx, vy, life, color, r, grav) {
+    G.parts.push({ x: x, y: y, vx: vx, vy: vy, life: life, max: life, color: color, r: r, g: grav });
+  }
+
+  function sparks(x, y, color, n) {
+    var u = G.world ? G.world.u : 40;
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * Math.PI * 2;
+      var s = (1.5 + Math.random() * 2.5) * u;
+      particle(x, y, Math.cos(a) * s, Math.sin(a) * s, 0.35 + Math.random() * 0.25, color, 0.06 * u, 6 * u);
+    }
+  }
+
+  function dust(x, y, n) {
+    var u = G.world.u;
+    for (var i = 0; i < n; i++) {
+      particle(x + (Math.random() - 0.5) * 0.4 * u, y - 0.05 * u, (Math.random() - 0.5) * 2 * u, -Math.random() * 1.2 * u,
+        0.35, 'rgba(240,230,210,0.8)', 0.07 * u, 2 * u);
+    }
+  }
+
+  function splash(x, y) {
+    var u = G.world.u;
+    for (var i = 0; i < 16; i++) {
+      particle(x + (Math.random() - 0.5) * 0.5 * u, y - 0.2 * u, (Math.random() - 0.5) * 4 * u, -(2 + Math.random() * 4) * u,
+        0.7, '#9fdcff', 0.08 * u, 14 * u);
+    }
+  }
+
+  function firework() {
+    var u = G.world.u;
+    var x = G.W * (0.15 + Math.random() * 0.7);
+    var y = G.H * (0.12 + Math.random() * 0.35);
+    boom(x, y, (1.4 + Math.random()) * u);
+    var colors = ['#ffd23f', '#ff6b8b', '#7ff3ff', '#b388ff', '#9cff6b'];
+    var col = colors[Math.floor(Math.random() * colors.length)];
+    for (var i = 0; i < 18; i++) {
+      var a = (i / 18) * Math.PI * 2;
+      var s = (2.5 + Math.random()) * u;
+      particle(x, y, Math.cos(a) * s, Math.sin(a) * s, 0.9, col, 0.07 * u, 3 * u);
+    }
+  }
+
+  function updateFx(dt) {
+    var i;
+    for (i = 0; i < G.booms.length; i++) G.booms[i].t += dt;
+    G.booms = G.booms.filter(function (b) { return b.t < b.dur; });
+    for (i = 0; i < G.parts.length; i++) {
+      var p = G.parts[i];
+      p.vy += p.g * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+    }
+    G.parts = G.parts.filter(function (p) { return p.life > 0; });
+  }
+
+  // ---------- ciel, nuages, oiseaux ----------
+
+  function makeCloudSprite(u, dpr, seed) {
+    var r = WORLD.rng(seed);
+    var w = (2.6 + r() * 1.8) * u;
+    var h = w * 0.5;
+    var cv = document.createElement('canvas');
+    cv.width = Math.ceil(w * dpr);
+    cv.height = Math.ceil(h * dpr);
+    var c = cv.getContext('2d');
+    c.scale(dpr, dpr);
+    c.fillStyle = '#ffffff';
+    var n = 4 + Math.floor(r() * 3);
+    var i;
+    for (i = 0; i < n; i++) {
+      var k = i / (n - 1);
+      var pr = h * (0.2 + r() * 0.12) * (1.25 - Math.abs(k - 0.5));
+      var px = w * (0.2 + 0.6 * k);
+      c.beginPath();
+      c.arc(px, h * 0.66 - pr * 0.55, pr, 0, Math.PI * 2);
+      c.fill();
+    }
+    for (i = 0; i < 6; i++) {
+      c.beginPath();
+      c.arc(w * (0.16 + 0.68 * (i / 5)), h * 0.72, h * 0.17, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.globalCompositeOperation = 'source-atop';
+    var g = c.createLinearGradient(0, h * 0.35, 0, h * 0.9);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(1, 'rgba(150,186,222,0.6)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+    return { cv: cv, w: w, h: h };
+  }
+
+  function makeAmbience() {
+    var u = G.world.u;
+    G.cloudSprites = [];
+    for (var i = 0; i < 3; i++) G.cloudSprites.push(makeCloudSprite(u, G.dpr, 101 + i * 37));
+    var r = WORLD.rng(7);
+    G.clouds = [];
+    var n = Math.max(3, Math.round(G.W / (4 * u)));
+    for (i = 0; i < n; i++) {
+      G.clouds.push({
+        x: r() * G.W, y: G.H * (0.04 + 0.42 * r()), sprite: i % 3,
+        speed: (0.12 + r() * 0.25) * u, scale: 0.7 + r() * 0.6
+      });
+    }
+    G.birds = [];
+    for (i = 0; i < 3; i++) {
+      G.birds.push({ x: r() * G.W, y: G.H * (0.08 + 0.25 * r()), dir: r() < 0.5 ? -1 : 1, speed: (0.9 + r() * 0.6) * u, phase: r() * 10 });
+    }
+  }
+
+  function updateAmbience(dt) {
+    if (!G.world) return;
+    var u = G.world.u;
+    var i;
+    for (i = 0; i < G.clouds.length; i++) {
+      var c = G.clouds[i];
+      var sp = G.cloudSprites[c.sprite];
+      c.x += c.speed * dt;
+      if (sp && c.x > G.W + 0.2 * u) c.x = -sp.w * c.scale;
+    }
+    for (i = 0; i < G.birds.length; i++) {
+      var b = G.birds[i];
+      b.x += b.dir * b.speed * dt;
+      if (b.x > G.W + u) b.x = -u;
+      if (b.x < -u) b.x = G.W + u;
+    }
+  }
+
+  function paintSky() {
+    var key = [G.W, G.H, G.dpr, G.world ? G.world.u : 0].join(',');
+    if (key === G.skyKey && G.sky) return;
+    G.skyKey = key;
+    var cv = G.sky || document.createElement('canvas');
+    cv.width = Math.round(G.W * G.dpr);
+    cv.height = Math.round(G.H * G.dpr);
+    var c = cv.getContext('2d');
+    c.setTransform(G.dpr, 0, 0, G.dpr, 0, 0);
+    var W = G.W;
+    var H = G.H;
+    var u = G.world ? G.world.u : H * 0.075;
+    var g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#3aa6f2');
+    g.addColorStop(0.6, '#8fd2fb');
+    g.addColorStop(1, '#d4f0ff');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+    // Soleil pâle.
+    var sx = W * 0.86;
+    var sy = H * 0.15;
+    var glow = c.createRadialGradient(sx, sy, 0, sx, sy, 2.2 * u);
+    glow.addColorStop(0, 'rgba(255,250,220,0.95)');
+    glow.addColorStop(0.3, 'rgba(255,245,200,0.5)');
+    glow.addColorStop(1, 'rgba(255,245,200,0)');
+    c.fillStyle = glow;
+    c.fillRect(sx - 2.2 * u, sy - 2.2 * u, 4.4 * u, 4.4 * u);
+    c.fillStyle = '#fff6cf';
+    c.beginPath();
+    c.arc(sx, sy, 0.55 * u, 0, Math.PI * 2);
+    c.fill();
+    // Collines lointaines, pâles pour ne pas ressembler à des plateformes.
+    hills(c, W, H, 0.17, 0.035, 1.3, 'rgba(140,200,190,0.35)');
+    hills(c, W, H, 0.1, 0.025, 2.1, 'rgba(120,190,160,0.32)');
+    G.sky = cv;
+  }
+
+  function hills(c, W, H, height, amp, freq, color) {
+    c.fillStyle = color;
+    c.beginPath();
+    c.moveTo(0, H);
+    for (var x = 0; x <= W; x += 8) {
+      var k = x / W;
+      c.lineTo(x, H - H * (height + amp * Math.sin(k * Math.PI * 2 * freq + freq) + amp * 0.4 * Math.sin(k * 23 + freq)));
+    }
+    c.lineTo(W, H);
+    c.closePath();
+    c.fill();
+  }
+
+  // ---------- terrain : remplissages, herbe et décor, dessinés une fois ----------
+
+  function pathPoly(c, pts, closed) {
+    c.beginPath();
+    for (var i = 0; i < pts.length; i++) {
+      if (i) c.lineTo(pts[i][0], pts[i][1]);
+      else c.moveTo(pts[i][0], pts[i][1]);
+    }
+    if (closed) c.closePath();
+  }
+
+  // Avance le long d'une ligne (de gauche à droite) par pas réguliers.
+  // fn(x, y, nx, ny) reçoit la normale qui pointe vers le sol (vers le bas sur un sol plat).
+  function walkChain(chain, step, fn) {
+    var carry = 0;
+    for (var i = 0; i < chain.length - 1; i++) {
+      var a = chain[i];
+      var b = chain[i + 1];
+      var dx = b[0] - a[0];
+      var dy = b[1] - a[1];
+      var len = Math.sqrt(dx * dx + dy * dy);
+      if (!len) continue;
+      var d = carry;
+      while (d <= len) {
+        fn(a[0] + (dx * d) / len, a[1] + (dy * d) / len, -dy / len, dx / len);
+        d += step;
+      }
+      carry = d - len;
+    }
+  }
+
+  function offsetChain(chain, dist) {
+    var n = chain.length;
+    var normals = [];
+    var i;
+    for (i = 0; i < n - 1; i++) {
+      var dx = chain[i + 1][0] - chain[i][0];
+      var dy = chain[i + 1][1] - chain[i][1];
+      var len = Math.sqrt(dx * dx + dy * dy) || 1;
+      normals.push([-dy / len, dx / len]);
+    }
+    var out = [];
+    for (i = 0; i < n; i++) {
+      var a = normals[Math.max(0, i - 1)];
+      var b = normals[Math.min(normals.length - 1, i)];
+      var nx = a[0] + b[0];
+      var ny = a[1] + b[1];
+      var l = Math.sqrt(nx * nx + ny * ny) || 1;
+      out.push([chain[i][0] + (nx / l) * dist, chain[i][1] + (ny / l) * dist]);
+    }
+    return out;
+  }
+
+  function makePattern(c, name, tileW, tileH, draw) {
+    if (!has(name)) return null;
+    var cv = document.createElement('canvas');
+    cv.width = Math.max(4, Math.round(tileW * G.dpr));
+    cv.height = Math.max(4, Math.round(tileH * G.dpr));
+    var t = cv.getContext('2d');
+    t.scale(G.dpr, G.dpr);
+    draw(t, img[name], tileW, tileH);
+    var p = c.createPattern(cv, 'repeat');
+    // Le motif est à la résolution de l'écran : on le ramène en pixels CSS.
+    if (p && p.setTransform && root.DOMMatrix) p.setTransform(new root.DOMMatrix([1 / G.dpr, 0, 0, 1 / G.dpr, 0, 0]));
+    return p;
+  }
+
+  // Terre sans raccord, dans le style des tuiles : brun chaud et taches rondes. Les taches qui
+  // débordent sont redessinées de l'autre côté, pour que le motif se répète sans couture.
+  function dirtPattern(c, u) {
+    var size = 2.4 * u;
+    var cv = document.createElement('canvas');
+    cv.width = cv.height = Math.max(8, Math.round(size * G.dpr));
+    var t = cv.getContext('2d');
+    t.scale(G.dpr, G.dpr);
+    t.fillStyle = '#8d5a2c';
+    t.fillRect(0, 0, size, size);
+    var r = WORLD.rng(42);
+    function dot(x, y, rad, color) {
+      t.fillStyle = color;
+      for (var ox = -1; ox <= 1; ox++) {
+        for (var oy = -1; oy <= 1; oy++) {
+          t.beginPath();
+          t.arc(x + ox * size, y + oy * size, rad, 0, Math.PI * 2);
+          t.fill();
+        }
+      }
+    }
+    var i;
+    for (i = 0; i < 14; i++) dot(r() * size, r() * size, (0.12 + r() * 0.2) * u, 'rgba(160,104,60,0.35)');
+    for (i = 0; i < 10; i++) dot(r() * size, r() * size, (0.04 + r() * 0.08) * u, 'rgba(66,36,15,0.6)');
+    for (i = 0; i < 16; i++) dot(r() * size, r() * size, (0.015 + r() * 0.025) * u, 'rgba(205,150,100,0.5)');
+    var p = c.createPattern(cv, 'repeat');
+    if (p && p.setTransform && root.DOMMatrix) p.setTransform(new root.DOMMatrix([1 / G.dpr, 0, 0, 1 / G.dpr, 0, 0]));
+    return p;
+  }
+
+  var FALLBACK = { herbe: '#8a5a2e', terre: '#8a5a2e', pierre: '#5d636b', bois: '#a8743f' };
+  var RIM = {
+    herbe: ['rgba(60,30,10,0.45)', '#4a2a12'], terre: ['rgba(60,30,10,0.45)', '#4a2a12'],
+    pierre: ['rgba(10,12,18,0.5)', '#25282e'], bois: ['rgba(50,25,8,0.4)', '#4a2c12']
+  };
+
+  function paintTerrain() {
+    var cv = G.terrain || document.createElement('canvas');
+    cv.width = Math.round(G.W * G.dpr);
+    cv.height = Math.round(G.H * G.dpr);
+    var c = cv.getContext('2d');
+    c.setTransform(G.dpr, 0, 0, G.dpr, 0, 0);
+    c.clearRect(0, 0, G.W, G.H);
+    G.terrain = cv;
+    G.paintedKey = G.decoKey;
+    var w = G.world;
+    if (!w) return;
+    var u = w.u;
+    var pats = {
+      dirt: dirtPattern(c, u),
+      stone: makePattern(c, 'stone', 3.2 * u, 3.2 * u * (278 / 376), function (t, im, a, b) { t.drawImage(im, 0, 0, a, b); }),
+      plank: makePattern(c, 'plank', 3.2 * u, 0.84 * u, function (t, im, a, b) {
+        t.drawImage(im, 0, 0, a, b / 2);
+        t.drawImage(im, -a / 2, b / 2, a, b / 2);
+        t.drawImage(im, a / 2, b / 2, a, b / 2);
+      })
+    };
+    var i;
+    for (i = 0; i < w.pieces.length; i++) paintDecos(c, w.pieces[i], u, 'back');
+    for (i = 0; i < w.pieces.length; i++) paintPiece(c, w.pieces[i], u, pats);
+    for (i = 0; i < w.pieces.length; i++) paintDecos(c, w.pieces[i], u, 'front');
+  }
+
+  function paintPiece(c, p, u, pats) {
+    if (p.mat === 'eau') return; // l'eau bouge : dessinée à chaque image
+    if (p.mat === 'nuage') {
+      paintCloudPiece(c, p, u);
+      return;
+    }
+    var fill = p.mat === 'pierre' ? pats.stone : p.mat === 'bois' ? pats.plank : pats.dirt;
+    pathPoly(c, p.poly, true);
+    c.fillStyle = fill || FALLBACK[p.mat];
+    c.fill();
+    // Bord intérieur plus sombre, puis contour : la forme se détache du ciel.
+    c.save();
+    pathPoly(c, p.poly, true);
+    c.clip();
+    c.lineJoin = 'round';
+    c.strokeStyle = RIM[p.mat][0];
+    c.lineWidth = 0.3 * u;
+    pathPoly(c, p.poly, true);
+    c.stroke();
+    c.restore();
+    c.strokeStyle = RIM[p.mat][1];
+    c.lineWidth = Math.max(1.5, 0.045 * u);
+    c.lineJoin = 'round';
+    pathPoly(c, p.poly, true);
+    c.stroke();
+    for (var i = 0; i < p.tops.length; i++) {
+      if (p.mat === 'herbe') paintGrass(c, p.tops[i], u);
+      else paintTopLine(c, p.tops[i], u, p.mat === 'pierre' ? '#c9d0d6' : p.mat === 'bois' ? '#d6a46a' : '#b07a45');
+    }
+  }
+
+  function paintTopLine(c, chain, u, color) {
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.strokeStyle = color;
+    c.lineWidth = 0.08 * u;
+    pathPoly(c, offsetChain(chain, 0.04 * u), false);
+    c.stroke();
+  }
+
+  function paintGrass(c, chain, u) {
+    if (chain.length < 2) return;
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.strokeStyle = '#4e8a1d';
+    c.lineWidth = 0.34 * u;
+    pathPoly(c, offsetChain(chain, 0.15 * u), false);
+    c.stroke();
+    c.strokeStyle = '#72b52a';
+    c.lineWidth = 0.28 * u;
+    pathPoly(c, offsetChain(chain, 0.11 * u), false);
+    c.stroke();
+    // Bord inférieur festonné, comme sur les tuiles.
+    c.fillStyle = '#4e8a1d';
+    walkChain(chain, 0.22 * u, function (x, y, nx, ny) {
+      c.beginPath();
+      c.arc(x + nx * 0.28 * u, y + ny * 0.28 * u, 0.085 * u, 0, Math.PI * 2);
+      c.fill();
+    });
+    c.fillStyle = '#72b52a';
+    walkChain(chain, 0.22 * u, function (x, y, nx, ny) {
+      c.beginPath();
+      c.arc(x + nx * 0.25 * u, y + ny * 0.25 * u, 0.085 * u, 0, Math.PI * 2);
+      c.fill();
+    });
+    c.strokeStyle = '#a9db4a';
+    c.lineWidth = 0.09 * u;
+    pathPoly(c, offsetChain(chain, 0.035 * u), false);
+    c.stroke();
+    // Brins d'herbe au-dessus du sol.
+    var r = WORLD.rng(Math.round(chain[0][0] * 7 + chain[0][1] * 13));
+    c.strokeStyle = '#8fcb3c';
+    c.lineWidth = Math.max(1, 0.035 * u);
+    c.beginPath();
+    walkChain(chain, 0.16 * u, function (x, y, nx, ny) {
+      var hgt = (0.05 + r() * 0.09) * u;
+      var lean = (r() - 0.5) * 0.06 * u;
+      c.moveTo(x, y + 0.02 * u);
+      c.lineTo(x - nx * hgt + lean, y - ny * hgt);
+    });
+    c.stroke();
+  }
+
+  function paintCloudPiece(c, p, u) {
+    var outline = p.poly.concat([p.poly[0]]);
+    c.fillStyle = 'rgba(160,190,225,0.9)';
+    walkChain(outline, 0.3 * u, function (x, y) {
+      c.beginPath();
+      c.arc(x, y + 0.06 * u, 0.24 * u, 0, Math.PI * 2);
+      c.fill();
+    });
+    pathPoly(c, p.poly, true);
+    c.fill();
+    c.fillStyle = '#ffffff';
+    walkChain(outline, 0.3 * u, function (x, y) {
+      c.beginPath();
+      c.arc(x, y, 0.22 * u, 0, Math.PI * 2);
+      c.fill();
+    });
+    pathPoly(c, p.poly, true);
+    c.fill();
+  }
+
+  // Endroits réguliers, un peu aléatoires mais stables, le long des dessus presque plats d'une forme.
+  function decoSpots(p, kind, spacing, max, u) {
+    var pts = [];
+    for (var i = 0; i < p.tops.length; i++) {
+      walkChain(p.tops[i], 0.1 * u, function (x, y, nx, ny) {
+        if (ny > 0.88 && x > 0 && x < G.W) pts.push([x, y]);
+      });
+    }
+    // Au moins un élément quand le décor est demandé et que le dessus est assez long.
+    var length = pts.length * 0.1 * u;
+    var n = Math.min(max, Math.max(length >= 1.2 * u ? 1 : 0, Math.floor(length / spacing)));
+    var r = WORLD.rng(WORLD.hashStr(p.id + ':' + kind));
+    var out = [];
+    for (var k = 0; k < n; k++) {
+      var frac = (k + 0.2 + 0.6 * r()) / n;
+      var q = pts[Math.min(pts.length - 1, Math.floor(frac * pts.length))];
+      out.push({ x: q[0], y: q[1], r: r(), s: r() });
+    }
+    return out;
+  }
+
+  function drawBase(c, name, x, y, hgt, flip) {
+    if (!has(name)) return;
+    var im = img[name];
+    var w = (hgt * im.width) / im.height;
+    if (flip) {
+      c.save();
+      c.translate(x, y);
+      c.scale(-1, 1);
+      c.drawImage(im, -w / 2, -hgt, w, hgt);
+      c.restore();
+    } else {
+      c.drawImage(im, x - w / 2, y - hgt, w, hgt);
+    }
+  }
+
+  var FLOWER_COLORS = ['#ff6b8b', '#ffd23f', '#ffffff', '#b388ff', '#ff9f43', '#6be0ff'];
+
+  function paintDecos(c, p, u, layer) {
+    if (!p.deco || p.mat === 'eau' || p.mat === 'nuage') return;
+    var d = p.deco;
+    if (layer === 'back') {
+      if (d.arbres) {
+        decoSpots(p, 'arbres', 4.5 * u, 4, u).forEach(function (s) {
+          drawBase(c, s.r < 0.5 ? 'tree1' : 'tree2', s.x, s.y + 0.12 * u, (2.4 + s.s * 0.9) * u, s.s < 0.5);
+        });
+      }
+      if (d.rochers) {
+        decoSpots(p, 'rochers', 5 * u, 3, u).forEach(function (s) {
+          var name = s.r < 0.3 ? 'rock1' : s.r < 0.6 ? 'rock2' : s.r < 0.85 ? 'rock3' : 'rock_white';
+          var hgt = name === 'rock1' ? 1.15 * u : name === 'rock_white' ? 0.45 * u : 0.7 * u;
+          drawBase(c, name, s.x, s.y + 0.1 * u, hgt * (0.85 + s.s * 0.3), s.s < 0.5);
+        });
+      }
+      if (d.buissons) {
+        decoSpots(p, 'buissons', 2.2 * u, 6, u).forEach(function (s) {
+          var name = ['bush1', 'bush2', 'bush3', 'bush4'][Math.floor(s.r * 4)];
+          drawBase(c, name, s.x, s.y + 0.1 * u, (0.45 + s.s * 0.25) * u, s.s < 0.5);
+        });
+      }
+      return;
+    }
+    if (d.champignons) {
+      decoSpots(p, 'champignons', 3 * u, 5, u).forEach(function (s) {
+        drawBase(c, s.r < 0.5 ? 'mush_pink' : 'mush_red', s.x, s.y + 0.05 * u, (0.26 + s.s * 0.1) * u, false);
+      });
+    }
+    if (d.fleurs) {
+      decoSpots(p, 'fleurs', 0.6 * u, 24, u).forEach(function (s) {
+        var hgt = (0.16 + s.s * 0.14) * u;
+        var x = s.x;
+        var top = s.y - hgt;
+        var sway = (s.r - 0.5) * 0.08 * u;
+        c.strokeStyle = '#3f8a24';
+        c.lineWidth = Math.max(1, 0.03 * u);
+        c.beginPath();
+        c.moveTo(x, s.y + 0.04 * u);
+        c.quadraticCurveTo(x, s.y - hgt * 0.5, x + sway, top);
+        c.stroke();
+        c.fillStyle = FLOWER_COLORS[Math.floor(s.r * FLOWER_COLORS.length)];
+        for (var k = 0; k < 5; k++) {
+          var a = (k / 5) * Math.PI * 2;
+          c.beginPath();
+          c.arc(x + sway + Math.cos(a) * 0.05 * u, top + Math.sin(a) * 0.05 * u, 0.045 * u, 0, Math.PI * 2);
+          c.fill();
+        }
+        c.fillStyle = '#ffcf33';
+        c.beginPath();
+        c.arc(x + sway, top, 0.03 * u, 0, Math.PI * 2);
+        c.fill();
+      });
+    }
+  }
+
+  // ---------- dessin à chaque image ----------
+
+  // Image i d'une bande d'animation, en bas au centre de (x, y), haute de h.
+  function drawFrame(c, name, i, x, y, h, flip, center) {
+    if (!has(name)) return false;
+    var m = atlas[name];
+    var s = h / m.fh;
+    var dw = m.fw * s;
+    c.save();
+    c.translate(x, center ? y + h / 2 : y);
+    if (flip) c.scale(-1, 1);
+    c.drawImage(img[name], (i % m.frames) * m.fw, 0, m.fw, m.fh, -dw / 2, -h, dw, h);
+    c.restore();
+    return true;
+  }
+
+  function drawWater(c, u) {
+    var w = G.world;
+    for (var i = 0; i < w.hazards.length; i++) {
+      var p = w.hazards[i];
+      var g = c.createLinearGradient(0, p.bbox.y0, 0, p.bbox.y1);
+      g.addColorStop(0, 'rgba(90,185,255,0.95)');
+      g.addColorStop(1, 'rgba(25,100,205,0.95)');
+      c.fillStyle = g;
+      pathPoly(c, p.poly, true);
+      c.fill();
+      c.strokeStyle = '#d4f0ff';
+      c.lineWidth = 0.07 * u;
+      c.lineCap = 'round';
+      for (var k = 0; k < p.tops.length; k++) {
+        c.beginPath();
+        var first = true;
+        walkChain(p.tops[k], 0.12 * u, function (x, y, nx, ny) {
+          var wave = Math.sin(G.t * 3 + x / (0.35 * u)) * 0.05 * u + 0.06 * u;
+          if (first) c.moveTo(x + nx * wave, y + ny * wave);
+          else c.lineTo(x + nx * wave, y + ny * wave);
+          first = false;
+        });
+        c.stroke();
+      }
+    }
+  }
+
+  function drawCoin(c, x, y, r, spin) {
+    var s = spin === undefined ? 1 : Math.max(0.15, Math.abs(Math.cos(spin)));
+    c.save();
+    c.translate(x, y);
+    var glow = c.createRadialGradient(0, 0, 0, 0, 0, r * 2.2);
+    glow.addColorStop(0, 'rgba(255,220,80,0.35)');
+    glow.addColorStop(1, 'rgba(255,220,80,0)');
+    c.fillStyle = glow;
+    c.fillRect(-r * 2.2, -r * 2.2, r * 4.4, r * 4.4);
+    c.scale(s, 1);
+    var g = c.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+    g.addColorStop(0, '#fff6b0');
+    g.addColorStop(0.55, '#f7c51e');
+    g.addColorStop(1, '#c4860c');
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(0, 0, r, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#d99a10';
+    c.lineWidth = r * 0.16;
+    c.beginPath();
+    c.arc(0, 0, r * 0.66, 0, Math.PI * 2);
+    c.stroke();
+    c.fillStyle = 'rgba(255,255,255,0.85)';
+    c.beginPath();
+    c.arc(-r * 0.32, -r * 0.34, r * 0.16, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  // Cœur à ramasser : l'image des vies, avec un halo rose pour qu'on le voie de loin.
+  function drawHeart(c, x, y, size) {
+    var glow = c.createRadialGradient(x, y, 0, x, y, size * 1.1);
+    glow.addColorStop(0, 'rgba(255,140,170,0.55)');
+    glow.addColorStop(1, 'rgba(255,140,170,0)');
+    c.fillStyle = glow;
+    c.fillRect(x - size * 1.1, y - size * 1.1, size * 2.2, size * 2.2);
+    var s = size * (1 + 0.06 * Math.sin(G.t * 5));
+    if (has('heart')) {
+      c.drawImage(img.heart, x - s / 2, y - s / 2, s, s);
+      return;
+    }
+    c.fillStyle = '#ff3b5c';
+    c.beginPath();
+    c.moveTo(x, y + s * 0.4);
+    c.bezierCurveTo(x - s * 0.7, y - s * 0.05, x - s * 0.35, y - s * 0.6, x, y - s * 0.2);
+    c.bezierCurveTo(x + s * 0.35, y - s * 0.6, x + s * 0.7, y - s * 0.05, x, y + s * 0.4);
+    c.fill();
+  }
+
+  function star(c, x, y, r, color) {
+    c.fillStyle = color;
+    c.beginPath();
+    for (var i = 0; i < 10; i++) {
+      var a = -Math.PI / 2 + (i * Math.PI) / 5;
+      var rr = i % 2 ? r * 0.45 : r;
+      if (i) c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+      else c.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    c.closePath();
+    c.fill();
+  }
+
+  function drawGoal(c, u) {
+    var x = G.goal.x;
+    var y = G.goal.y;
+    var top = y - 2.6 * u;
+    var glow = c.createRadialGradient(x, y - 1.3 * u, 0, x, y - 1.3 * u, 2 * u);
+    glow.addColorStop(0, 'rgba(255,240,170,0.35)');
+    glow.addColorStop(1, 'rgba(255,240,170,0)');
+    c.fillStyle = glow;
+    c.fillRect(x - 2 * u, y - 3.3 * u, 4 * u, 4 * u);
+    c.fillStyle = '#6b6f78';
+    c.fillRect(x - 0.28 * u, y - 0.22 * u, 0.56 * u, 0.24 * u);
+    c.strokeStyle = '#e6ebf1';
+    c.lineWidth = 0.09 * u;
+    c.beginPath();
+    c.moveTo(x, y - 0.2 * u);
+    c.lineTo(x, top);
+    c.stroke();
+    c.fillStyle = '#ffd23f';
+    c.beginPath();
+    c.arc(x, top, 0.13 * u, 0, Math.PI * 2);
+    c.fill();
+    // Drapeau qui flotte, tourné vers le centre de l'image.
+    var dir = x > G.W / 2 ? -1 : 1;
+    var fw = 1.15 * u;
+    var fh = 0.72 * u;
+    c.fillStyle = '#ff6b3d';
+    c.beginPath();
+    var steps = 10;
+    var i;
+    for (i = 0; i <= steps; i++) {
+      var k = i / steps;
+      var wave = Math.sin(G.t * 6 - k * 4) * 0.08 * u * k;
+      var px = x + dir * k * fw;
+      if (i) c.lineTo(px, top + 0.12 * u + wave);
+      else c.moveTo(px, top + 0.12 * u + wave);
+    }
+    for (i = steps; i >= 0; i--) {
+      var k2 = i / steps;
+      var wave2 = Math.sin(G.t * 6 - k2 * 4) * 0.08 * u * k2;
+      c.lineTo(x + dir * k2 * fw, top + 0.12 * u + fh * (1 - 0.15 * k2) + wave2);
+    }
+    c.closePath();
+    c.fill();
+    star(c, x + dir * fw * 0.45, top + 0.12 * u + fh * 0.45 + Math.sin(G.t * 6 - 1.8) * 0.035 * u, 0.2 * u, '#fff4d6');
+  }
+
+  function drawHero(c, u) {
+    var h = G.hero;
+    if (h.inv > 0 && Math.floor(G.t * 12) % 2 === 0) return;
+    if (h.onGround) {
+      c.fillStyle = 'rgba(0,0,0,0.22)';
+      c.save();
+      c.translate(h.x, h.y);
+      c.scale(1, 0.3);
+      c.beginPath();
+      c.arc(0, 0, 0.3 * u, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+    var shooting = h.shootT > 0;
+    var f;
+    if (!h.onGround) f = h.vy < 0 ? (shooting ? 14 : 6) : (shooting ? 15 : 7);
+    else if (Math.abs(h.vx) > 0.3 * u) f = (shooting ? 8 : 0) + (Math.floor(h.anim) % 6);
+    else f = shooting ? 8 : 0;
+    if (!drawFrame(c, 'hero', f, h.x, h.y + 0.02 * u, 1.06 * u, h.face < 0)) {
+      c.fillStyle = '#e8f4ff';
+      c.fillRect(h.x - h.w / 2, h.y - h.h, h.w, h.h);
+    }
+  }
+
+  function drawOrbs(c, u) {
+    for (var i = 0; i < G.orbs.length; i++) {
+      var o = G.orbs[i];
+      var g = c.createRadialGradient(o.x, o.y, 0, o.x, o.y, 0.3 * u);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.35, 'rgba(127,243,255,0.9)');
+      g.addColorStop(1, 'rgba(127,243,255,0)');
+      c.fillStyle = g;
+      c.fillRect(o.x - 0.3 * u, o.y - 0.3 * u, 0.6 * u, 0.6 * u);
+    }
+  }
+
+  function text(c, str, x, y, size, align, color) {
+    c.font = '700 ' + Math.round(size) + 'px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    c.textAlign = align;
+    c.textBaseline = 'middle';
+    c.lineJoin = 'round';
+    c.lineWidth = Math.max(2, size * 0.2);
+    c.strokeStyle = 'rgba(10,30,60,0.75)';
+    c.strokeText(str, x, y);
+    c.fillStyle = color || '#ffffff';
+    c.fillText(str, x, y);
+  }
+
+  function drawHud(c, u) {
+    var pad = 0.35 * u;
+    var hs = 0.5 * u;
+    var slots = Math.max(START_LIVES, G.lives);
+    for (var i = 0; i < slots; i++) {
+      c.globalAlpha = i < G.lives ? 1 : 0.22;
+      if (has('heart')) c.drawImage(img.heart, pad + i * hs * 1.15, pad, hs, hs);
+    }
+    c.globalAlpha = 1;
+    drawCoin(c, pad + 0.24 * u, pad + hs + 0.42 * u, 0.2 * u);
+    text(c, '× ' + G.coins, pad + 0.56 * u, pad + hs + 0.44 * u, 0.4 * u, 'left');
+    text(c, 'Score ' + G.score, G.W - pad, pad + 0.25 * u, 0.42 * u, 'right');
+    text(c, 'Niveau ' + G.level, G.W - pad, pad + 0.8 * u, 0.34 * u, 'right', '#fff4c2');
+  }
+
+  function drawMessage(c, u) {
+    var big = null;
+    var small = null;
+    var alpha = 1;
+    if (G.status === 'ready') {
+      big = 'Niveau ' + G.level;
+      small = 'Rejoins le drapeau !';
+      alpha = Math.min(1, G.timer / 0.5);
+    } else if (G.status === 'win') {
+      big = 'Bravo !';
+      small = 'Niveau suivant…';
+    } else if (G.status === 'over') {
+      big = 'Partie terminée';
+      small = 'Score ' + G.score + ' · appuie sur Saut pour rejouer';
+    } else if (G.status === 'pause') {
+      big = 'Pause';
+      small = 'Appuie sur ⏸ pour reprendre';
+    } else if (G.status === 'empty') {
+      big = 'Le monde est vide';
+      small = 'Pose des formes en mode Calage, ou active « Sol en bas » dans la télécommande.';
+    }
+    if (!big) return;
+    c.save();
+    c.globalAlpha = alpha;
+    text(c, big, G.W / 2, G.H * 0.4, Math.min(1.1 * u, G.W / (big.length * 0.6)), 'center');
+    if (small) text(c, small, G.W / 2, G.H * 0.4 + 1.1 * u, Math.min(0.45 * u, G.W / (small.length * 0.58)), 'center', '#fff4c2');
+    c.restore();
+  }
+
+  function draw(c) {
+    var u = G.world ? G.world.u : G.H * 0.075;
+    var i;
+    drawBackdrop(c, u);
+    if (!G.world) return;
+    if (G.paintedKey !== G.decoKey) paintTerrain();
+    c.drawImage(G.terrain, 0, 0, G.W, G.H);
+    drawWater(c, u);
+    if (G.goal && G.status !== 'empty') drawGoal(c, u);
+    for (i = 0; i < G.coinList.length; i++) {
+      var co = G.coinList[i];
+      if (!co.got) drawCoin(c, co.x, co.y + Math.sin(G.t * 2 + co.phase) * 0.05 * u, 0.22 * u, G.t * 3 + co.phase);
+    }
+    for (i = 0; i < G.hearts.length; i++) {
+      var hp = G.hearts[i];
+      if (hp.got) continue;
+      if (hp.drop && hp.life < 3 && Math.floor(G.t * 8) % 2 === 0) continue; // clignote avant de disparaître
+      drawHeart(c, hp.x, hp.y + (hp.landed ? Math.sin(G.t * 2.5 + hp.phase) * 0.07 * u : 0), 0.52 * u);
+    }
+    for (i = 0; i < G.wolves.length; i++) {
+      var w = G.wolves[i];
+      if (!w.dead) drawFrame(c, 'wolf', Math.floor(w.anim), w.x, w.y + 0.03 * u, 0.8 * u, w.dir < 0);
+    }
+    for (i = 0; i < G.eagles.length; i++) {
+      var e = G.eagles[i];
+      if (e.dead || e.delay > 0) continue;
+      drawFrame(c, 'eagle', Math.floor(e.t * (e.mode === 'warn' ? 26 : 14)), e.x, e.y, 1.0 * u, e.dir < 0, true);
+      if (e.mode === 'warn') {
+        var pulse = 1 + 0.15 * Math.sin(G.t * 30);
+        text(c, '!', e.x, e.y - 0.8 * u, 0.6 * u * pulse, 'center', '#ffd23f');
+      }
+    }
+    drawOrbs(c, u);
+    if (G.hero && G.status !== 'over') drawHero(c, u);
+    for (i = 0; i < G.booms.length; i++) {
+      var bm = G.booms[i];
+      drawFrame(c, 'boom', Math.floor((bm.t / bm.dur) * 16), bm.x, bm.y - bm.size / 2, bm.size, false, true);
+    }
+    for (i = 0; i < G.parts.length; i++) {
+      var p = G.parts[i];
+      c.globalAlpha = Math.max(0, p.life / p.max);
+      c.fillStyle = p.color;
+      c.beginPath();
+      c.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.globalAlpha = 1;
+    if (G.status !== 'empty') drawHud(c, u);
+    // Avec un cadre de jeu, le QR code de la manette est dessiné dans le jeu (rien hors du cadre).
+    if (G.frame && G.noPad) drawPadQr(c, u);
+    drawMessage(c, u);
+    if (Sound.blocked() && (G.settings.sfx || G.settings.music)) {
+      text(c, 'Clique sur cet écran (ou appuie sur une touche) pour activer le son', G.W / 2, G.H - 0.4 * u, 0.28 * u, 'center', '#ffffff');
+    }
+  }
+
+  function drawPadQr(c, u) {
+    var im = G.padQr;
+    if (!im || !im.complete || !im.naturalWidth) return;
+    // Centré sur le plus large des cadres, pour ne pas être plié sur l'arête d'un coin.
+    var cx = G.W / 2;
+    var span = G.W;
+    if (G.frame) {
+      var wide = G.frame.faces.reduce(function (a, f) { return f.gw > a.gw ? f : a; });
+      cx = wide.gx + wide.gw / 2;
+      span = wide.gw;
+    }
+    var q = Math.min(2.6 * u, G.H * 0.3, span * 0.3);
+    var pad = 0.1 * q;
+    var x = cx - q / 2;
+    var y = 0.3 * u;
+    var ts = Math.max(9, 0.11 * q);
+    c.fillStyle = 'rgba(8,20,40,0.72)';
+    c.fillRect(x - pad, y - pad, q + 2 * pad, q + 2 * pad + 1.6 * ts);
+    c.fillStyle = '#ffffff';
+    c.fillRect(x, y, q, q);
+    c.drawImage(im, x + 0.04 * q, y + 0.04 * q, 0.92 * q, 0.92 * q);
+    text(c, 'Manette : scanne pour jouer', cx, y + q + pad + 0.7 * ts, ts, 'center');
+  }
+
+  function drawBackdrop(c, u) {
+    paintSky();
+    c.drawImage(G.sky, 0, 0, G.W, G.H);
+    for (var i = 0; i < G.clouds.length; i++) {
+      var cl = G.clouds[i];
+      var sp = G.cloudSprites[cl.sprite];
+      if (sp) c.drawImage(sp.cv, cl.x, cl.y, sp.w * cl.scale, sp.h * cl.scale);
+    }
+    if (G.settings.birds) {
+      c.globalAlpha = 0.5;
+      for (i = 0; i < G.birds.length; i++) {
+        var b = G.birds[i];
+        drawFrame(c, 'eagle', Math.floor(G.t * 10 + b.phase), b.x, b.y, 0.38 * u, b.dir < 0, true);
+      }
+      c.globalAlpha = 1;
+    }
+  }
+
+  // ---------- informations pour la manette ----------
+
+  function hud() {
+    return { lives: G.lives, coins: G.coins, score: G.score, level: G.level, status: G.status };
+  }
+
+  // ---------- interface ----------
+
+  var GAME = {
+    KEY: KEY,
+    onHud: null, // function (hud, events)
+    // Une image du jeu. state : l'état du serveur (formes, réglages). Le contexte est déjà
+    // à l'échelle de l'écran (pixels CSS).
+    frame: function (c, W, H, dt, state, dpr) {
+      ensure(state, W, H, dpr || 1);
+      G.noPad = !state.pads;
+      update(Math.min(dt, 0.05));
+      if (G.frame && root.WARP) {
+        // Le jeu est dessiné à plat, puis posé sur chaque cadre avec sa perspective.
+        var vw = Math.round(G.W * G.dpr);
+        var vh = Math.round(G.H * G.dpr);
+        if (!G.view) {
+          G.view = document.createElement('canvas');
+          G.viewCtx = G.view.getContext('2d');
+        }
+        if (G.view.width !== vw || G.view.height !== vh) {
+          G.view.width = vw;
+          G.view.height = vh;
+        }
+        G.viewCtx.setTransform(G.dpr, 0, 0, G.dpr, 0, 0);
+        G.viewCtx.clearRect(0, 0, G.W, G.H);
+        draw(G.viewCtx);
+        G.warpMode = root.WARP.draw(c, G.view, G.frame, G.dpr);
+      } else {
+        draw(c);
+      }
+      var key = JSON.stringify(hud());
+      var now = Date.now();
+      if (GAME.onHud && (events.length || (key !== G.hudKey && now - G.hudAt > 120))) {
+        G.hudKey = key;
+        G.hudAt = now;
+        GAME.onHud(hud(), events.splice(0, events.length));
+      }
+    },
+    setInput: setInput,
+    enter: function () {
+      Sound.unlock();
+      Sound.music(true);
+      G.paused = false;
+      newGame();
+    },
+    leave: function () {
+      Sound.music(false);
+      setInput('remote', 0);
+      setInput('keys', 0);
+      setInput('pad', 0);
+    },
+    command: function (cmd) {
+      if (cmd === 'restart') {
+        G.paused = false;
+        newGame();
+      } else if (cmd === 'pause') {
+        if (G.status === 'pause') {
+          G.paused = false;
+          G.status = G.hero ? 'play' : 'empty';
+        } else if (G.status === 'play' || G.status === 'ready') {
+          G.paused = true;
+          G.status = 'pause';
+        }
+      }
+    },
+    // Image du QR code de la manette, dessinée dans le jeu quand il est limité à des cadres.
+    setPadQr: function (img) {
+      G.padQr = img;
+    },
+    framed: function () {
+      return !!G.frame;
+    },
+    unlockAudio: function () {
+      Sound.unlock();
+    },
+    hud: hud,
+    // Pour les essais depuis la console : l'état interne du jeu.
+    debug: function () { return G; }
+  };
+
+  root.GAME = GAME;
+})(this);

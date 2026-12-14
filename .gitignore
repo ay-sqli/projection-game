@@ -1,0 +1,16 @@
+node_modules/
+.claude/
+.expo/
+
+# Profils de calage enregistrés par le serveur du PC (propres à chaque pièce)
+profiles/
+
+# App Android : fichiers compilés et clés de signature
+*.apk
+*.aab
+*.jks
+*.keystore
+
+.DS_Store
+Thumbs.db
+npm-debug.log*

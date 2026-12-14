@@ -1,0 +1,19 @@
+{
+  "name": "projection-game",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Projection mapping dans une pièce : calage manuel au téléphone, jeu de plateforme et vue 3D immersive",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "pages": "node scripts/pages-preview.js"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "peerjs": "^1.5.5",
+    "qrcode-generator": "^2.0.4"
+  }
+}

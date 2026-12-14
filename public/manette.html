@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0d">
+<title>Manette du jeu</title>
+<style>
+  /* Interface sombre : le téléphone ne doit pas éclairer la pièce pendant le jeu. */
+  :root {
+    --bg: #0b0b0d; --panel: #17171c; --panel2: #23232b; --line: #2e2e38;
+    --text: #d4d4dc; --dim: #85858f; --amber: #f0a020; --teal: #2fbf98; --red: #e8505b; --gold: #f5c518;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+    font: 16px/1.25 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none;
+    overscroll-behavior: none;
+  }
+  body {
+    display: flex; flex-direction: column; gap: 8px;
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+             max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+  button {
+    font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; min-height: 42px; min-width: 46px; padding: 0 12px; touch-action: none;
+  }
+  button:active { background: var(--panel2); }
+
+  header { display: flex; align-items: center; gap: 8px; flex: none; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); flex: none; }
+  .dot.on { background: var(--teal); }
+  #hud { flex: 1; display: flex; align-items: center; gap: 14px; min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #hearts { color: var(--red); letter-spacing: 1px; font-size: 18px; }
+  #hearts .off { color: #4a2a2e; }
+  #coins::before { content: ""; display: inline-block; width: 13px; height: 13px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #fff3a0, var(--gold) 55%, #b97c0a); margin-right: 6px; vertical-align: -1px; }
+  #level { color: var(--dim); font-weight: 500; }
+  #restart.confirm { border-color: var(--red); color: var(--red); }
+
+  #status { flex: none; min-height: 1.3em; margin: 0; text-align: center; color: var(--dim); font-size: 14px; }
+  #status.alert { color: var(--amber); }
+
+  /* Les commandes occupent tout le bas : déplacement à gauche, actions à droite. */
+  main { flex: 1; display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; min-height: 0; }
+  #move {
+    display: flex; width: min(46vw, 420px); height: min(62vh, 44vw, 300px); min-height: 150px;
+    border: 1px solid var(--line); border-radius: 22px; background: var(--panel); overflow: hidden; touch-action: none;
+  }
+  #move .half { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 46px; color: var(--dim); }
+  #move .half + .half { border-left: 1px solid var(--line); }
+  #move .half.on, .act.on { background: #2a2010; color: var(--amber); }
+  #actions { display: flex; align-items: flex-end; gap: 14px; }
+  .act {
+    border-radius: 50%; font-weight: 700; display: flex; align-items: center; justify-content: center;
+    width: min(20vw, 30vh, 150px); height: min(20vw, 30vh, 150px); min-width: 84px; min-height: 84px;
+  }
+  .act.big { width: min(27vw, 42vh, 190px); height: min(27vw, 42vh, 190px); min-width: 110px; min-height: 110px; font-size: 22px;
+    border-color: #5a4316; }
+  #fire { margin-bottom: 18%; }
+
+  /* Téléphone tenu droit : les commandes restent en bas, plus grandes. */
+  @media (orientation: portrait) {
+    #move { width: 48vw; height: 34vh; }
+    .act { width: 22vw; height: 22vw; }
+    .act.big { width: 30vw; height: 30vw; }
+    #turn { display: block; }
+  }
+  #turn { display: none; margin: 0; text-align: center; color: var(--dim); font-size: 13px; }
+
+  #banner {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, .78); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px; padding: 20px; text-align: center;
+  }
+  #banner[hidden] { display: none; }
+  #banner p { margin: 0; max-width: 420px; color: var(--text); }
+  #banner button { background: var(--amber); border-color: var(--amber); color: #1a1200; font-weight: 700; min-height: 52px; padding: 0 26px; }
+</style>
+</head>
+<body>
+<header>
+  <span id="conn" class="dot" role="status" aria-label="Déconnecté"></span>
+  <div id="hud" aria-live="polite">
+    <span id="hearts" aria-label="Vies"></span>
+    <span id="coins" aria-label="Pièces">0</span>
+    <span id="score">0</span>
+    <span id="level"></span>
+  </div>
+  <button id="pause" aria-label="Pause">⏸</button>
+  <button id="restart" aria-label="Recommencer la partie">↻</button>
+  <button id="fs" aria-label="Plein écran">⛶</button>
+</header>
+<p id="status"></p>
+<p id="turn">Tourne le téléphone à l'horizontale pour jouer plus confortablement.</p>
+<main>
+  <div id="move" aria-label="Glisse le pouce à gauche ou à droite pour courir">
+    <div class="half" data-k="1" aria-hidden="true">◀</div>
+    <div class="half" data-k="2" aria-hidden="true">▶</div>
+  </div>
+  <div id="actions">
+    <button id="fire" class="act" data-k="8">Tir</button>
+    <button id="jump" class="act big" data-k="4">Saut</button>
+  </div>
+</main>
+<div id="banner" hidden>
+  <p id="bannerText">Le jeu n'est pas lancé sur le projecteur.</p>
+  <button id="startGame">Lancer le jeu</button>
+</div>
+<script src="config.js"></script>
+<script src="vendor/peerjs.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="net.js"></script>
+<script src="manette.js"></script>
+</body>
+</html>

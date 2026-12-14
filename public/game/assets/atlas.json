@@ -1,0 +1,151 @@
+{
+ "hero": {
+  "file": "hero.png",
+  "fw": 81,
+  "fh": 101,
+  "frames": 16
+ },
+ "wolf": {
+  "file": "wolf.png",
+  "fw": 150,
+  "fh": 98,
+  "frames": 6
+ },
+ "eagle": {
+  "file": "eagle.png",
+  "fw": 114,
+  "fh": 110,
+  "frames": 11
+ },
+ "boom": {
+  "file": "boom.png",
+  "fw": 196,
+  "fh": 196,
+  "frames": 16
+ },
+ "grass_l": {
+  "file": "grass_l.png",
+  "w": 78,
+  "h": 78
+ },
+ "grass_m": {
+  "file": "grass_m.png",
+  "w": 78,
+  "h": 78
+ },
+ "grass_r": {
+  "file": "grass_r.png",
+  "w": 79,
+  "h": 78
+ },
+ "dirt": {
+  "file": "dirt.png",
+  "w": 78,
+  "h": 78
+ },
+ "water_top": {
+  "file": "water_top.png",
+  "w": 78,
+  "h": 58
+ },
+ "water": {
+  "file": "water.png",
+  "w": 78,
+  "h": 78
+ },
+ "crate": {
+  "file": "crate.png",
+  "w": 46,
+  "h": 46
+ },
+ "sign": {
+  "file": "sign.png",
+  "w": 38,
+  "h": 40
+ },
+ "arrow": {
+  "file": "arrow.png",
+  "w": 37,
+  "h": 39
+ },
+ "mush_pink": {
+  "file": "mush_pink.png",
+  "w": 31,
+  "h": 25
+ },
+ "mush_red": {
+  "file": "mush_red.png",
+  "w": 31,
+  "h": 25
+ },
+ "rock_white": {
+  "file": "rock_white.png",
+  "w": 52,
+  "h": 31
+ },
+ "stump": {
+  "file": "stump.png",
+  "w": 69,
+  "h": 26
+ },
+ "tree1": {
+  "file": "tree1.png",
+  "w": 170,
+  "h": 182
+ },
+ "tree2": {
+  "file": "tree2.png",
+  "w": 170,
+  "h": 166
+ },
+ "bush1": {
+  "file": "bush1.png",
+  "w": 79,
+  "h": 39
+ },
+ "bush2": {
+  "file": "bush2.png",
+  "w": 80,
+  "h": 39
+ },
+ "bush3": {
+  "file": "bush3.png",
+  "w": 44,
+  "h": 27
+ },
+ "bush4": {
+  "file": "bush4.png",
+  "w": 44,
+  "h": 28
+ },
+ "heart": {
+  "file": "heart.png",
+  "w": 506,
+  "h": 497
+ },
+ "plank": {
+  "file": "plank.png",
+  "w": 941,
+  "h": 85
+ },
+ "stone": {
+  "file": "stone.png",
+  "w": 376,
+  "h": 278
+ },
+ "rock1": {
+  "file": "rock1.png",
+  "w": 234,
+  "h": 232
+ },
+ "rock2": {
+  "file": "rock2.png",
+  "w": 228,
+  "h": 128
+ },
+ "rock3": {
+  "file": "rock3.png",
+  "w": 229,
+  "h": 128
+ }
+}
