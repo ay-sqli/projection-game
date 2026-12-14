@@ -10,6 +10,7 @@
   :root {
     --bg: #0b0b0d; --panel: #17171c; --panel2: #23232b; --line: #2e2e38;
     --text: #d4d4dc; --dim: #85858f; --amber: #f0a020; --teal: #2fbf98; --red: #e8505b; --gold: #f5c518;
+    --me: var(--amber); /* couleur du joueur, comme son repère sur le mur */
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -38,6 +39,16 @@
   #coins::before { content: ""; display: inline-block; width: 13px; height: 13px; border-radius: 50%;
     background: radial-gradient(circle at 35% 35%, #fff3a0, var(--gold) 55%, #b97c0a); margin-right: 6px; vertical-align: -1px; }
   #level { color: var(--dim); font-weight: 500; }
+  #player { flex: none; padding: 3px 9px; border-radius: 9px; background: var(--me); color: #111; font-weight: 800; }
+  #player[hidden] { display: none; }
+  #invite { font-size: 14px; }
+  #inviteBox {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, .9); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 12px; padding: 16px; text-align: center; z-index: 2;
+  }
+  #inviteBox[hidden] { display: none; }
+  #inviteBox p { margin: 0; max-width: 420px; }
+  #inviteQr { width: min(62vmin, 300px); height: min(62vmin, 300px); background: #fff; border-radius: 12px; padding: 8px; }
   #restart.confirm { border-color: var(--red); color: var(--red); }
 
   #status { flex: none; min-height: 1.3em; margin: 0; text-align: center; color: var(--dim); font-size: 14px; }
@@ -58,7 +69,7 @@
     width: min(20vw, 30vh, 150px); height: min(20vw, 30vh, 150px); min-width: 84px; min-height: 84px;
   }
   .act.big { width: min(27vw, 42vh, 190px); height: min(27vw, 42vh, 190px); min-width: 110px; min-height: 110px; font-size: 22px;
-    border-color: #5a4316; }
+    border: 3px solid var(--me); }
   #fire { margin-bottom: 18%; }
 
   /* Téléphone tenu droit : les commandes restent en bas, plus grandes. */
@@ -82,12 +93,14 @@
 <body>
 <header>
   <span id="conn" class="dot" role="status" aria-label="Déconnecté"></span>
+  <span id="player" hidden></span>
   <div id="hud" aria-live="polite">
     <span id="hearts" aria-label="Vies"></span>
     <span id="coins" aria-label="Pièces">0</span>
     <span id="score">0</span>
     <span id="level"></span>
   </div>
+  <button id="invite" aria-label="Inviter un autre joueur">+ Joueur</button>
   <button id="pause" aria-label="Pause">⏸</button>
   <button id="restart" aria-label="Recommencer la partie">↻</button>
   <button id="fs" aria-label="Plein écran">⛶</button>
@@ -104,6 +117,11 @@
     <button id="jump" class="act big" data-k="4">Saut</button>
   </div>
 </main>
+<div id="inviteBox" hidden>
+  <p>Un ami scanne ce code avec son téléphone pour jouer avec toi. Jusqu'à 4 joueurs.</p>
+  <img id="inviteQr" alt="QR code de la manette">
+  <button id="inviteClose">Fermer</button>
+</div>
 <div id="banner" hidden>
   <p id="bannerText">Le jeu n'est pas lancé sur le projecteur.</p>
   <button id="startGame">Lancer le jeu</button>

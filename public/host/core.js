@@ -274,18 +274,42 @@
 
     // ---------- messages ----------
 
-    let lastHud = null;
+    let lastHud = null; // score de l'équipe et liste des joueurs, envoyés par le projecteur
+    let srcCount = 0;
 
     function sendTo(role, msg) {
       const data = JSON.stringify(msg);
       for (const c of clients) if (c.role === role && c.readyState === 1) c.send(data);
     }
 
-    // Boutons appuyés sur toutes les manettes réunies (deux téléphones peuvent jouer ensemble).
-    function forwardInput() {
-      let k = 0;
-      for (const c of clients) if (c.role !== 'projector' && c.readyState === 1) k |= c.keys || 0;
-      sendTo('projector', { t: 'input', k });
+    // Chaque manette a son identifiant (src) : le projecteur donne un héros à chacune, jusqu'à 4.
+    function forwardInput(c, gone) {
+      if (!c.src) return;
+      const msg = { t: 'input', src: c.src, k: gone ? 0 : c.keys || 0 };
+      if (gone) msg.gone = true;
+      sendTo('projector', msg);
+    }
+
+    // Ce que voit une manette : le score de l'équipe, et ses vies à elle avec son numéro de joueur.
+    function padHud(c) {
+      const players = lastHud.players;
+      const me = players.find((p) => p.src && p.src === c.src);
+      return {
+        coins: lastHud.coins, score: lastHud.score, level: lastHud.level, status: lastHud.status,
+        player: me ? me.n : 0, lives: me ? me.lives : 0, out: me ? me.out : false,
+        count: players.length, full: players.length >= 4 && !me
+      };
+    }
+
+    function sendHud(events) {
+      for (const c of clients) {
+        if (c.role !== 'pad' || c.readyState !== 1) continue;
+        // « hurt@pad3 » ne fait vibrer que le téléphone pad3 ; un évènement sans @ va à tous.
+        const mine = events
+          .filter((e) => e.indexOf('@') < 0 || e.slice(e.indexOf('@') + 1) === c.src)
+          .map((e) => e.split('@')[0]);
+        c.send(JSON.stringify({ t: 'hud', hud: padHud(c), events: mine }));
+      }
     }
 
     // Applique un message reçu. Renvoie 'save' si les formes ont changé, 'store' si un autre réglage du
@@ -301,6 +325,7 @@
         case 'hello':
           ws.role = m.role === 'projector' || m.role === 'pad' ? m.role : 'remote';
           ws.since = Date.now();
+          if (ws.role !== 'projector' && !ws.src) ws.src = (ws.role === 'pad' ? 'pad' : 'tel') + ++srcCount;
         // fallthrough : un écran de projecteur annonce aussi sa taille
         case 'size':
           if (ws.role === 'projector' && num(m.w) >= 100 && num(m.h) >= 100) {
@@ -446,7 +471,7 @@
           // Boutons de la manette : relayés tout de suite au projecteur, sans renvoyer l'état.
           if (ws.role === 'projector') return null;
           ws.keys = Math.floor(num(m.k)) & 15;
-          forwardInput();
+          forwardInput(ws, false);
           return null;
         case 'gameCmd':
           if (m.cmd === 'restart' || m.cmd === 'pause') sendTo('projector', { t: 'gameCmd', cmd: m.cmd });
@@ -455,14 +480,14 @@
           // Score et vies, envoyés par le projecteur aux manettes.
           if (ws.role !== 'projector' || !m.hud || typeof m.hud !== 'object') return null;
           lastHud = {
-            lives: num(m.hud.lives), coins: num(m.hud.coins), score: num(m.hud.score), level: num(m.hud.level),
-            status: typeof m.hud.status === 'string' ? m.hud.status.slice(0, 12) : ''
+            coins: num(m.hud.coins), score: num(m.hud.score), level: num(m.hud.level),
+            status: typeof m.hud.status === 'string' ? m.hud.status.slice(0, 12) : '',
+            players: (Array.isArray(m.hud.players) ? m.hud.players : []).slice(0, 4).filter((p) => p && typeof p === 'object').map((p) => ({
+              n: Math.round(clamp(num(p.n), 1, 4)), src: typeof p.src === 'string' ? p.src.slice(0, 24) : '',
+              lives: Math.round(clamp(num(p.lives), 0, 9)), out: !!p.out
+            }))
           };
-          sendTo('pad', {
-            t: 'hud',
-            hud: lastHud,
-            events: Array.isArray(m.events) ? m.events.filter((e) => typeof e === 'string').slice(0, 8) : []
-          });
+          sendHud(Array.isArray(m.events) ? m.events.filter((e) => typeof e === 'string').map((e) => e.slice(0, 40)).slice(0, 12) : []);
           return null;
         case 'grid':
           state.grid = !!m.on;
@@ -533,7 +558,7 @@
         const result = handle(client, m);
         // Une manette qui arrive reçoit tout de suite le score en cours.
         if (m.t === 'hello' && client.role === 'pad' && lastHud && client.readyState === 1) {
-          client.send(JSON.stringify({ t: 'hud', hud: lastHud, events: [] }));
+          client.send(JSON.stringify({ t: 'hud', hud: padHud(client), events: [] }));
         }
         if (!result) return;
         if (result === 'save') {
@@ -546,8 +571,8 @@
       },
       disconnect(client) {
         if (!clients.delete(client)) return;
-        // Manette partie en pleine partie : ses boutons ne restent pas appuyés.
-        if (client.keys) forwardInput();
+        // Manette partie : ses boutons ne restent pas appuyés, et son joueur quitte la partie.
+        if (client.role === 'pad') forwardInput(client, true);
         broadcast();
       },
       broadcast,

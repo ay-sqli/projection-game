@@ -5,6 +5,8 @@
 
   const $ = (id) => document.getElementById(id);
   const KEY = { LEFT: 1, RIGHT: 2, JUMP: 4, FIRE: 8 };
+  // Couleurs des joueurs 1 à 4, les mêmes que leurs repères sur le mur.
+  const COLORS = ['#ffd23f', '#ff5a5f', '#4da3ff', '#5ee07a'];
 
   let ws = null;
   let connected = false;
@@ -90,10 +92,14 @@
     const inGame = !!state && state.app === 'game' && state.mode === 'game';
     $('banner').hidden = !connected || !state || inGame;
 
-    const h = hud || { lives: 3, coins: 0, score: 0, level: 1, status: '' };
+    const h = hud || { player: 0, lives: 0, coins: 0, score: 0, level: 1, status: '' };
+    const me = h.player || 0;
+    $('player').hidden = !me;
+    $('player').textContent = 'Joueur ' + me;
+    document.documentElement.style.setProperty('--me', me ? COLORS[me - 1] : '');
     const hearts = $('hearts');
     hearts.textContent = '';
-    const slots = Math.max(3, h.lives);
+    const slots = !me ? 0 : h.out ? 0 : Math.max(3, h.lives);
     for (let i = 0; i < slots; i++) {
       const s = document.createElement('span');
       s.textContent = '♥';
@@ -109,9 +115,13 @@
 
     let msg = '';
     if (!connected) msg = NET.problem('pad') || 'Connexion au projecteur…';
+    else if (inGame && h.full) msg = 'La partie est complète : 4 joueurs jouent déjà.';
+    else if (inGame && !me && h.status !== 'empty') msg = 'Appuie sur Saut pour rejoindre la partie.';
+    else if (inGame && h.out && h.status !== 'over') msg = 'KO : tu reviens au niveau suivant.';
     else if (inGame) msg = STATUS[h.status] || '';
     $('status').textContent = msg;
-    $('status').classList.toggle('alert', h.status === 'over' || h.status === 'empty');
+    $('status').classList.toggle('alert', h.status === 'over' || h.status === 'empty' || (inGame && !me));
+    $('invite').hidden = !connected || (h.count || 0) >= 4;
   }
 
   // ---------- appuis ----------
@@ -240,6 +250,17 @@
   };
 
   $('startGame').onclick = () => send({ t: 'app', app: 'game', mode: 'game' });
+
+  // Inviter un ami : il scanne le code affiché sur ce téléphone et ouvre la même manette.
+  $('invite').onclick = () => {
+    try {
+      $('inviteQr').src = NET.qrDataUrl(location.href);
+    } catch (err) { /* QR code indisponible */ }
+    $('inviteBox').hidden = false;
+  };
+  $('inviteClose').onclick = () => {
+    $('inviteBox').hidden = true;
+  };
 
   NET.onStatus(render);
   connect();

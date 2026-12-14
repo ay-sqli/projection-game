@@ -67,7 +67,9 @@
         }
         updateOverlay();
       } else if (m.t === 'input') {
-        GAME.setInput('remote', m.k);
+        // Chaque téléphone est une manette à part : il a son héros, jusqu'à 4 joueurs.
+        if (m.gone) GAME.release(m.src || 'tel');
+        else GAME.setInput(m.src || 'tel', m.k);
       } else if (m.t === 'gameCmd') {
         GAME.command(m.cmd);
       }
@@ -1168,26 +1170,35 @@
 
   // Manette (PS4 ou autre) reliée au projecteur ou au PC : croix directionnelle ou stick gauche,
   // croix ou rond pour sauter, carré, triangle ou gâchettes pour tirer, Options pour la pause.
+  // Chaque manette branchée est un joueur à part.
   var padStartWas = false;
+  var gamepadsSeen = {};
   function pollGamepad() {
     if (!navigator.getGamepads) return;
     var list;
     try { list = navigator.getGamepads(); } catch (err) { return; }
-    var mask = 0;
     var start = false;
+    var seen = {};
     for (var i = 0; list && i < list.length; i++) {
       var gp = list[i];
       if (!gp || !gp.connected) continue;
       var b = gp.buttons;
       var ax = gp.axes || [];
       var on = function (k) { return !!b[k] && (b[k].pressed || b[k].value > 0.5); };
+      var mask = 0;
       if (on(14) || ax[0] < -0.45) mask |= GAME.KEY.LEFT;
       if (on(15) || ax[0] > 0.45) mask |= GAME.KEY.RIGHT;
       if (on(0) || on(1) || on(12)) mask |= GAME.KEY.JUMP;
       if (on(2) || on(3) || on(5) || on(7)) mask |= GAME.KEY.FIRE;
       if (on(9)) start = true;
+      var id = 'gp' + gp.index;
+      seen[id] = true;
+      GAME.setInput(id, mask);
     }
-    GAME.setInput('pad', mask);
+    Object.keys(gamepadsSeen).forEach(function (id) {
+      if (!seen[id]) GAME.release(id); // manette débranchée
+    });
+    gamepadsSeen = seen;
     if (start && !padStartWas) GAME.command('pause');
     padStartWas = start;
   }

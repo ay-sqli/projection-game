@@ -15,6 +15,9 @@
   var START_LIVES = 3;
   var MAX_LIVES = 5;
   var STEP = 1 / 120;
+  var MAX_PLAYERS = 4;
+  // Couleur de chaque joueur : repère au-dessus de la tête, cœurs du tableau des scores, manette.
+  var PLAYER_COLORS = ['#ffd23f', '#ff5a5f', '#4da3ff', '#5ee07a'];
 
   // ---------- images ----------
 
@@ -42,6 +45,35 @@
 
   function has(name) {
     return !!(img[name] && img[name].ok);
+  }
+
+  // Le chevalier teinté à la couleur du joueur (le joueur 1 garde le chevalier blanc).
+  function heroSheet(n) {
+    if (n <= 1 || !has('hero')) return 'hero';
+    var name = 'hero' + n;
+    if (img[name] && img[name].src0 === img.hero.src) return name;
+    var src = img.hero;
+    var cv = document.createElement('canvas');
+    cv.width = src.naturalWidth || src.width;
+    cv.height = src.naturalHeight || src.height;
+    var c = cv.getContext('2d');
+    c.drawImage(src, 0, 0);
+    c.globalCompositeOperation = 'multiply';
+    if (c.globalCompositeOperation !== 'multiply') {
+      // Vieux navigateur : simple voile de couleur sur le dessin.
+      c.globalCompositeOperation = 'source-atop';
+      c.globalAlpha = 0.45;
+    }
+    c.fillStyle = PLAYER_COLORS[n - 1];
+    c.fillRect(0, 0, cv.width, cv.height);
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = 'destination-in';
+    c.drawImage(src, 0, 0);
+    cv.ok = true;
+    cv.src0 = src.src;
+    atlas[name] = atlas.hero;
+    img[name] = cv;
+    return name;
   }
 
   // ---------- sons ----------
@@ -258,12 +290,14 @@
     level: 1,
     score: 0,
     coins: 0,
-    lives: START_LIVES,
+    // Joueurs, de 1 à 4 : { n, src, hero, lives, out }. src est la manette qui le commande
+    // (téléphone, manette branchée, clavier) ; null tant que personne n'a appuyé sur un bouton.
+    players: [],
+    toasts: [],
     status: 'empty', // ready, play, win, over, pause, empty
     paused: false,
     timer: 0,
     fwTimer: 0,
-    hero: null,
     start: null,
     goal: null,
     wolves: [],
@@ -278,21 +312,117 @@
     hudAt: 0
   };
 
-  var input = { sources: { remote: 0, keys: 0, pad: 0 }, mask: 0, latch: 0 };
+  // ---------- manettes et joueurs ----------
+  // Chaque source (un téléphone, une manette branchée, le clavier) envoie ses boutons. Une source
+  // qui appuie sur un bouton sans avoir de héros rejoint la partie, jusqu'à 4 joueurs.
 
-  function setInput(source, mask) {
+  var input = { sources: {}, latch: {} };
+
+  function setInput(src, mask) {
+    src = String(src);
     mask = mask & 15;
-    var old = input.sources[source] || 0;
-    input.sources[source] = mask;
+    var old = input.sources[src] || 0;
+    input.sources[src] = mask;
     // Un appui bref (appuyé puis relâché entre deux images) compte quand même.
-    input.latch |= mask & ~old;
-    input.mask = input.sources.remote | input.sources.keys | input.sources.pad;
+    input.latch[src] = (input.latch[src] || 0) | (mask & ~old);
   }
 
-  var events = []; // pour la manette : vibrations
+  function maskOf(p) {
+    return p.src ? input.sources[p.src] || 0 : 0;
+  }
 
-  function emit(ev) {
-    events.push(ev);
+  function playerOf(src) {
+    for (var i = 0; i < G.players.length; i++) if (G.players[i].src === src) return G.players[i];
+    return null;
+  }
+
+  // Joueurs qui ont un héros en jeu.
+  function live() {
+    return G.players.filter(function (p) { return !!p.hero; });
+  }
+
+  function heroAlive(h) {
+    return !!h && G.players.some(function (p) { return p.hero === h; });
+  }
+
+  function addPlayer(src) {
+    var used = G.players.map(function (p) { return p.n; });
+    var n = 1;
+    while (used.indexOf(n) >= 0) n++;
+    var p = { n: n, src: src, hero: null, lives: START_LIVES, out: false };
+    G.players.push(p);
+    G.players.sort(function (a, b) { return a.n - b.n; });
+    return p;
+  }
+
+  // Une manette partie (téléphone fermé, manette débranchée) : son joueur quitte la partie.
+  function release(src) {
+    src = String(src);
+    delete input.sources[src];
+    delete input.latch[src];
+    var p = playerOf(src);
+    if (!p) return;
+    if (G.players.length > 1) {
+      if (p.hero && G.world) dust(p.hero.x, p.hero.y, 8);
+      G.players.splice(G.players.indexOf(p), 1);
+      checkAllOut();
+    } else {
+      p.src = null; // le dernier héros reste, en attendant qu'une manette le reprenne
+    }
+  }
+
+  // Nouvelles manettes : la première reprend le héros sans manette, les suivantes rejoignent la
+  // partie en cours. L'appui qui fait rejoindre ne compte pas comme un saut.
+  function joinNew(pressed) {
+    Object.keys(pressed).forEach(function (src) {
+      if (!pressed[src] || playerOf(src)) return;
+      var free = null;
+      for (var i = 0; i < G.players.length; i++) {
+        if (!G.players[i].src) {
+          free = G.players[i];
+          break;
+        }
+      }
+      if (free) {
+        free.src = src;
+      } else {
+        if (G.players.length >= MAX_PLAYERS) return;
+        var p = addPlayer(src);
+        if (G.world && G.start && (G.status === 'ready' || G.status === 'play' || G.status === 'win' || G.status === 'pause')) {
+          p.hero = spawnHero(p);
+          p.hero.inv = 1.6;
+          toast('Joueur ' + p.n + ' rejoint la partie !', PLAYER_COLORS[p.n - 1]);
+          Sound.play('oneup');
+        }
+      }
+      delete pressed[src];
+    });
+  }
+
+  // Un héros apparaît à côté d'un coéquipier posé sur un sol, sinon au départ du niveau.
+  function spawnHero(p) {
+    var h = makeHero();
+    for (var i = 0; i < G.players.length; i++) {
+      var o = G.players[i].hero;
+      if (G.players[i] !== p && o && o.onGround && o.inv <= 0) {
+        h.x = o.x;
+        h.y = o.y - 0.05 * G.world.u;
+        h.face = o.face;
+        break;
+      }
+    }
+    return h;
+  }
+
+  function toast(str, color) {
+    G.toasts.push({ text: str, color: color || '#ffffff', t: 2.6 });
+    if (G.toasts.length > 3) G.toasts.shift();
+  }
+
+  var events = []; // pour les manettes : vibrations. « hurt@pad3 » ne va qu'au téléphone pad3.
+
+  function emit(ev, p) {
+    events.push(p && p.src ? ev + '@' + p.src : ev);
   }
 
   // ---------- monde et niveaux ----------
@@ -330,7 +460,10 @@
   function newGame() {
     G.score = 0;
     G.coins = 0;
-    G.lives = START_LIVES;
+    G.players.forEach(function (p) {
+      p.lives = START_LIVES;
+      p.out = false;
+    });
     startLevel(1);
   }
 
@@ -340,9 +473,10 @@
     G.booms = [];
     G.parts = [];
     var lay = G.world ? WORLD.layout(G.world, n) : null;
+    if (!G.players.length) addPlayer(null);
     if (!lay) {
       G.status = 'empty';
-      G.hero = null;
+      G.players.forEach(function (p) { p.hero = null; });
       G.wolves = [];
       G.eagles = [];
       G.coinList = [];
@@ -353,7 +487,16 @@
     var u = G.world.u;
     G.start = { x: lay.start.x, y: lay.start.y };
     G.goal = { x: lay.goal.x, y: lay.goal.y };
-    G.hero = makeHero();
+    // Tous les joueurs partent ensemble, un peu décalés. Un joueur KO revient avec ses 3 cœurs.
+    var count = G.players.length;
+    G.players.forEach(function (p, i) {
+      if (p.out) {
+        p.out = false;
+        p.lives = START_LIVES;
+      }
+      p.hero = makeHero();
+      p.hero.x += (i - (count - 1) / 2) * 0.22 * u;
+    });
     G.coinList = lay.coins.map(function (c, i) { return { x: c.x, y: c.y, phase: i * 0.7, got: false }; });
     G.hearts = (lay.hearts || []).map(function (p, i) {
       return { x: p.x, y: p.y, phase: i * 1.3, got: false, drop: false, life: 0, vy: 0, landed: true };
@@ -388,16 +531,24 @@
   function update(dt) {
     G.t += dt;
     var pressed = input.latch;
-    input.latch = 0;
+    input.latch = {};
     updateAmbience(dt);
     updateFx(dt);
+    joinNew(pressed);
+    G.toasts = G.toasts.filter(function (t) {
+      t.t -= dt;
+      return t.t > 0;
+    });
+    var any = 0;
+    Object.keys(pressed).forEach(function (k) { any |= pressed[k]; });
     if (G.status === 'pause' || G.status === 'empty' || !G.world) return;
     if (G.status === 'over') {
       G.timer -= dt;
-      if (G.timer <= 0 && (pressed & (KEY.JUMP | KEY.FIRE))) newGame();
+      if (G.timer <= 0 && (any & (KEY.JUMP | KEY.FIRE))) newGame();
       return;
     }
-    if (!G.hero) return;
+    var heroes = live();
+    if (!heroes.length) return;
     var frozen = G.status === 'win';
     if (G.status === 'win') {
       G.timer -= dt;
@@ -415,22 +566,27 @@
         G.timer -= dt;
         if (G.timer <= 0) G.status = 'play';
       }
-      if (pressed & KEY.JUMP) G.hero.buf = BUFFER;
-      if (pressed & KEY.FIRE) shoot();
+      heroes.forEach(function (p) {
+        var k = p.src ? pressed[p.src] || 0 : 0;
+        if (k & KEY.JUMP) p.hero.buf = BUFFER;
+        if (k & KEY.FIRE) shoot(p.hero);
+      });
     }
     var n = Math.max(1, Math.ceil(dt / STEP));
     var sdt = dt / n;
     for (var i = 0; i < n; i++) {
-      stepHero(sdt, frozen);
+      for (var j = 0; j < heroes.length; j++) stepHero(heroes[j], sdt, frozen);
       if (!frozen) {
         stepWolves(sdt);
         stepOrbs(sdt);
       }
     }
-    var h = G.hero;
-    h.inv = Math.max(0, h.inv - dt);
-    h.shootT = Math.max(0, h.shootT - dt);
-    h.cool = Math.max(0, h.cool - dt);
+    heroes.forEach(function (p) {
+      var h = p.hero;
+      h.inv = Math.max(0, h.inv - dt);
+      h.shootT = Math.max(0, h.shootT - dt);
+      h.cool = Math.max(0, h.cool - dt);
+    });
     if (!frozen) {
       stepEagles(dt);
       stepHearts(dt);
@@ -438,10 +594,10 @@
     }
   }
 
-  function stepHero(dt, frozen) {
-    var h = G.hero;
+  function stepHero(p, dt, frozen) {
+    var h = p.hero;
     var u = G.world.u;
-    var m = frozen ? 0 : input.mask;
+    var m = frozen ? 0 : maskOf(p);
     var move = ((m & KEY.RIGHT) ? 1 : 0) - ((m & KEY.LEFT) ? 1 : 0);
     var target = move * RUN * u;
     var acc = (h.onGround ? (move ? 40 : 52) : 24) * u * dt;
@@ -500,7 +656,7 @@
   // (un « ! » prévient), plonge sur lui, puis remonte : c'est là qu'on peut lui sauter dessus.
   function stepEagles(dt) {
     var u = G.world.u;
-    var h = G.hero;
+    var heroes = live();
     for (var i = 0; i < G.eagles.length; i++) {
       var e = G.eagles[i];
       if (e.dead) continue;
@@ -515,6 +671,7 @@
       if (e.mode === 'warn') {
         e.timer -= dt;
         if (e.timer <= 0) {
+          var h = heroAlive(e.prey) ? e.prey : null; // le héros visé, s'il est toujours là
           var tx = h ? h.x : e.x;
           var ty = h ? h.y - 0.5 * u : e.y + 3 * u;
           var dx = tx - e.x;
@@ -545,11 +702,16 @@
       } else {
         e.x += e.dir * e.speed * dt;
         e.y = e.y0 + Math.sin(e.t * 2.1) * 0.55 * u;
-        if (G.status === 'play' && h && e.cool <= 0 && e.x > 0 && e.x < G.W) {
-          var ahead = (h.x - e.x) * e.dir;
-          if (ahead > 0.5 * u && ahead < 4.5 * u && h.y - 0.5 * u > e.y + 1.2 * u) {
-            e.mode = 'warn';
-            e.timer = 0.55;
+        if (G.status === 'play' && e.cool <= 0 && e.x > 0 && e.x < G.W) {
+          for (var j = 0; j < heroes.length; j++) {
+            var ph = heroes[j].hero;
+            var ahead = (ph.x - e.x) * e.dir;
+            if (ahead > 0.5 * u && ahead < 4.5 * u && ph.y - 0.5 * u > e.y + 1.2 * u) {
+              e.mode = 'warn';
+              e.timer = 0.55;
+              e.prey = ph;
+              break;
+            }
           }
         }
       }
@@ -652,8 +814,7 @@
     return best;
   }
 
-  function shoot() {
-    var h = G.hero;
+  function shoot(h) {
     if (!h || h.cool > 0) return;
     var u = G.world.u;
     var ox = h.x + h.face * 0.4 * u;
@@ -689,8 +850,33 @@
   }
 
   function collide() {
-    var h = G.hero;
     var u = G.world.u;
+    var i;
+    var foes = [];
+    for (i = 0; i < G.wolves.length; i++) if (!G.wolves[i].dead) foes.push({ e: G.wolves[i], box: wolfBox(G.wolves[i]) });
+    for (i = 0; i < G.eagles.length; i++) {
+      if (!G.eagles[i].dead && G.eagles[i].delay <= 0) foes.push({ e: G.eagles[i], box: eagleBox(G.eagles[i]) });
+    }
+    // Boules contre ennemis : une seule fois, quel que soit le joueur qui a tiré.
+    for (i = 0; i < foes.length; i++) {
+      var f = foes[i];
+      for (var k = 0; k < G.orbs.length; k++) {
+        var o = G.orbs[k];
+        if (!o.dead && !f.e.dead && o.x > f.box[0] - 0.1 * u && o.x < f.box[2] + 0.1 * u && o.y > f.box[1] - 0.1 * u && o.y < f.box[3] + 0.1 * u) {
+          o.dead = true;
+          defeat(f.e, f.box);
+        }
+      }
+    }
+    var list = live();
+    for (i = 0; i < list.length; i++) {
+      collideHero(list[i], foes, u);
+      if (G.status === 'over' || G.status === 'win') return;
+    }
+  }
+
+  function collideHero(p, foes, u) {
+    var h = p.hero;
     var i;
 
     for (i = 0; i < G.coinList.length; i++) {
@@ -704,8 +890,8 @@
         G.score += 10;
         Sound.play('coin');
         sparks(c.x, c.y, '#ffe066', 8);
-        if (G.coins % 50 === 0 && G.lives < MAX_LIVES) {
-          G.lives++;
+        if (G.coins % 50 === 0 && p.lives < MAX_LIVES) {
+          p.lives++;
           Sound.play('oneup');
         }
       }
@@ -719,9 +905,9 @@
       if (hx * hx + hy * hy < 0.6 * 0.6 * u * u) {
         ht.got = true;
         sparks(ht.x, ht.y, '#ff7a93', 12);
-        if (G.lives < MAX_LIVES) {
-          G.lives++;
-          emit('heart');
+        if (p.lives < MAX_LIVES) {
+          p.lives++;
+          emit('heart', p);
           Sound.play('oneup');
         } else {
           // Déjà toutes les vies : le cœur rapporte des points.
@@ -731,43 +917,32 @@
       }
     }
 
-    var foes = [];
-    for (i = 0; i < G.wolves.length; i++) if (!G.wolves[i].dead) foes.push({ e: G.wolves[i], box: wolfBox(G.wolves[i]) });
-    for (i = 0; i < G.eagles.length; i++) {
-      if (!G.eagles[i].dead && G.eagles[i].delay <= 0) foes.push({ e: G.eagles[i], box: eagleBox(G.eagles[i]) });
-    }
     var hb = [h.x - h.w / 2, h.y - h.h, h.x + h.w / 2, h.y];
     for (i = 0; i < foes.length; i++) {
       var f = foes[i];
-      for (var k = 0; k < G.orbs.length; k++) {
-        var o = G.orbs[k];
-        if (!o.dead && o.x > f.box[0] - 0.1 * u && o.x < f.box[2] + 0.1 * u && o.y > f.box[1] - 0.1 * u && o.y < f.box[3] + 0.1 * u) {
-          o.dead = true;
-          defeat(f.e, f.box);
-        }
-      }
       if (f.e.dead) continue;
       if (hb[0] < f.box[2] && hb[2] > f.box[0] && hb[1] < f.box[3] && hb[3] > f.box[1]) {
         if (h.vy > 0 && h.y - f.box[1] < 0.45 * u) {
           defeat(f.e, f.box);
-          h.vy = -((input.mask & KEY.JUMP) ? 0.85 : 0.55) * JUMP_V * u;
+          h.vy = -((maskOf(p) & KEY.JUMP) ? 0.85 : 0.55) * JUMP_V * u;
           h.onGround = false;
         } else if (h.inv <= 0) {
-          hurt(f.e.x);
-          if (G.status === 'over') return;
+          hurt(p, f.e.x);
+          if (!p.hero || G.status === 'over') return;
         }
       }
     }
 
     if (WORLD.inHazard(G.world, h.x, h.y - 0.15 * u)) {
       splash(h.x, h.y);
-      lose('splash');
+      lose(p, 'splash');
       return;
     }
     if (h.y - h.h > G.H + 0.3 * u) {
-      lose('hurt');
+      lose(p, 'hurt');
       return;
     }
+    // Le premier joueur qui touche le drapeau fait gagner toute l'équipe.
     if (G.goal && Math.abs(h.x - G.goal.x) < 0.45 * u && h.y > G.goal.y - 2.7 * u && h.y < G.goal.y + 0.3 * u) win();
   }
 
@@ -788,14 +963,14 @@
     }
   }
 
-  function hurt(fromX) {
-    var h = G.hero;
+  function hurt(p, fromX) {
+    var h = p.hero;
     var u = G.world.u;
-    G.lives--;
-    emit('hurt');
+    p.lives--;
+    emit('hurt', p);
     Sound.play('hurt');
-    if (G.lives <= 0) {
-      gameOver();
+    if (p.lives <= 0) {
+      knockOut(p);
       return;
     }
     h.inv = 1.6;
@@ -804,17 +979,33 @@
     h.onGround = false;
   }
 
-  // Chute dans le vide ou dans l'eau : une vie de moins, retour au départ.
-  function lose(sound) {
-    G.lives--;
-    emit('hurt');
+  // Chute dans le vide ou dans l'eau : une vie de moins, retour à côté d'un coéquipier ou au départ.
+  function lose(p, sound) {
+    p.lives--;
+    emit('hurt', p);
     Sound.play(sound);
-    if (G.lives <= 0) {
-      gameOver();
+    if (p.lives <= 0) {
+      knockOut(p);
       return;
     }
-    G.hero = makeHero();
-    G.hero.inv = 1.6;
+    p.hero = null;
+    p.hero = spawnHero(p);
+    p.hero.inv = 1.6;
+  }
+
+  // Plus de vie : le joueur est KO jusqu'au niveau suivant. La partie s'arrête quand tous le sont.
+  function knockOut(p) {
+    if (p.hero) boom(p.hero.x, p.hero.y - 0.45 * G.world.u, 1.3 * G.world.u);
+    p.hero = null;
+    p.lives = 0;
+    p.out = true;
+    checkAllOut();
+    if (G.status !== 'over') toast('Joueur ' + p.n + ' est KO : il revient au niveau suivant', PLAYER_COLORS[p.n - 1]);
+  }
+
+  function checkAllOut() {
+    if (G.status === 'over' || G.status === 'empty') return;
+    if (G.players.length && G.players.every(function (p) { return p.out; })) gameOver();
   }
 
   function gameOver() {
@@ -1498,8 +1689,22 @@
     star(c, x + dir * fw * 0.45, top + 0.12 * u + fh * 0.45 + Math.sin(G.t * 6 - 1.8) * 0.035 * u, 0.2 * u, '#fff4d6');
   }
 
-  function drawHero(c, u) {
-    var h = G.hero;
+  function drawHero(c, u, p) {
+    var h = p.hero;
+    var multi = G.players.length > 1;
+    if (multi) {
+      // Repère du joueur au-dessus de la tête : un petit triangle et son numéro, à sa couleur.
+      var color = PLAYER_COLORS[p.n - 1];
+      var top = h.y - 1.32 * u + Math.sin(G.t * 4 + p.n) * 0.04 * u;
+      c.fillStyle = color;
+      c.beginPath();
+      c.moveTo(h.x - 0.13 * u, top);
+      c.lineTo(h.x + 0.13 * u, top);
+      c.lineTo(h.x, top + 0.15 * u);
+      c.closePath();
+      c.fill();
+      text(c, 'J' + p.n, h.x, top - 0.2 * u, 0.3 * u, 'center', color);
+    }
     if (h.inv > 0 && Math.floor(G.t * 12) % 2 === 0) return;
     if (h.onGround) {
       c.fillStyle = 'rgba(0,0,0,0.22)';
@@ -1516,8 +1721,8 @@
     if (!h.onGround) f = h.vy < 0 ? (shooting ? 14 : 6) : (shooting ? 15 : 7);
     else if (Math.abs(h.vx) > 0.3 * u) f = (shooting ? 8 : 0) + (Math.floor(h.anim) % 6);
     else f = shooting ? 8 : 0;
-    if (!drawFrame(c, 'hero', f, h.x, h.y + 0.02 * u, 1.06 * u, h.face < 0)) {
-      c.fillStyle = '#e8f4ff';
+    if (!drawFrame(c, heroSheet(p.n), f, h.x, h.y + 0.02 * u, 1.06 * u, h.face < 0)) {
+      c.fillStyle = p.n > 1 ? PLAYER_COLORS[p.n - 1] : '#e8f4ff';
       c.fillRect(h.x - h.w / 2, h.y - h.h, h.w, h.h);
     }
   }
@@ -1548,15 +1753,31 @@
 
   function drawHud(c, u) {
     var pad = 0.35 * u;
-    var hs = 0.5 * u;
-    var slots = Math.max(START_LIVES, G.lives);
-    for (var i = 0; i < slots; i++) {
-      c.globalAlpha = i < G.lives ? 1 : 0.22;
-      if (has('heart')) c.drawImage(img.heart, pad + i * hs * 1.15, pad, hs, hs);
+    var multi = G.players.length > 1;
+    // Seul : une rangée de cœurs, comme avant. À plusieurs : une rangée plus petite par joueur.
+    var hs = (multi ? 0.36 : 0.5) * u;
+    var y = pad;
+    for (var j = 0; j < G.players.length; j++) {
+      var p = G.players[j];
+      var x = pad;
+      if (multi) {
+        text(c, 'J' + p.n, x, y + hs / 2, 0.3 * u, 'left', PLAYER_COLORS[p.n - 1]);
+        x += 0.5 * u;
+      }
+      if (p.out) {
+        text(c, 'KO', x, y + hs / 2, 0.3 * u, 'left', '#c9c9d1');
+      } else {
+        var slots = Math.max(START_LIVES, p.lives);
+        for (var i = 0; i < slots; i++) {
+          c.globalAlpha = i < p.lives ? 1 : 0.22;
+          if (has('heart')) c.drawImage(img.heart, x + i * hs * 1.15, y, hs, hs);
+        }
+        c.globalAlpha = 1;
+      }
+      y += hs * 1.2;
     }
-    c.globalAlpha = 1;
-    drawCoin(c, pad + 0.24 * u, pad + hs + 0.42 * u, 0.2 * u);
-    text(c, '× ' + G.coins, pad + 0.56 * u, pad + hs + 0.44 * u, 0.4 * u, 'left');
+    drawCoin(c, pad + 0.24 * u, y + 0.42 * u - 0.2 * u, 0.2 * u);
+    text(c, '× ' + G.coins, pad + 0.56 * u, y + 0.44 * u - 0.2 * u, 0.4 * u, 'left');
     text(c, 'Score ' + G.score, G.W - pad, pad + 0.25 * u, 0.42 * u, 'right');
     text(c, 'Niveau ' + G.level, G.W - pad, pad + 0.8 * u, 0.34 * u, 'right', '#fff4c2');
   }
@@ -1567,7 +1788,9 @@
     var alpha = 1;
     if (G.status === 'ready') {
       big = 'Niveau ' + G.level;
-      small = 'Rejoins le drapeau !';
+      small = G.players.length < MAX_PLAYERS
+        ? 'Rejoins le drapeau ! Pour jouer à plusieurs, appuie sur un bouton d\'une autre manette.'
+        : 'Rejoignez le drapeau !';
       alpha = Math.min(1, G.timer / 0.5);
     } else if (G.status === 'win') {
       big = 'Bravo !';
@@ -1623,7 +1846,9 @@
       }
     }
     drawOrbs(c, u);
-    if (G.hero && G.status !== 'over') drawHero(c, u);
+    if (G.status !== 'over') {
+      for (i = 0; i < G.players.length; i++) if (G.players[i].hero) drawHero(c, u, G.players[i]);
+    }
     for (i = 0; i < G.booms.length; i++) {
       var bm = G.booms[i];
       drawFrame(c, 'boom', Math.floor((bm.t / bm.dur) * 16), bm.x, bm.y - bm.size / 2, bm.size, false, true);
@@ -1640,6 +1865,12 @@
     if (G.status !== 'empty') drawHud(c, u);
     // Avec un cadre de jeu, le QR code de la manette est dessiné dans le jeu (rien hors du cadre).
     if (G.frame && G.noPad) drawPadQr(c, u);
+    for (i = 0; i < G.toasts.length; i++) {
+      var tt = G.toasts[i];
+      c.globalAlpha = Math.min(1, tt.t / 0.4);
+      text(c, tt.text, G.W / 2, 0.55 * u + i * 0.55 * u, Math.min(0.4 * u, G.W / (tt.text.length * 0.6)), 'center', tt.color);
+    }
+    c.globalAlpha = 1;
     drawMessage(c, u);
     if (Sound.blocked() && (G.settings.sfx || G.settings.music)) {
       text(c, 'Clique sur cet écran (ou appuie sur une touche) pour activer le son', G.W / 2, G.H - 0.4 * u, 0.28 * u, 'center', '#ffffff');
@@ -1691,7 +1922,10 @@
   // ---------- informations pour la manette ----------
 
   function hud() {
-    return { lives: G.lives, coins: G.coins, score: G.score, level: G.level, status: G.status };
+    return {
+      coins: G.coins, score: G.score, level: G.level, status: G.status,
+      players: G.players.map(function (p) { return { n: p.n, src: p.src || '', lives: p.lives, out: p.out }; })
+    };
   }
 
   // ---------- interface ----------
@@ -1741,10 +1975,13 @@
     },
     leave: function () {
       Sound.music(false);
-      setInput('remote', 0);
-      setInput('keys', 0);
-      setInput('pad', 0);
+      // Les joueurs restent (leurs manettes aussi) ; seuls les boutons tenus sont relâchés.
+      Object.keys(input.sources).forEach(function (k) { input.sources[k] = 0; });
+      input.latch = {};
     },
+    release: release,
+    MAX_PLAYERS: MAX_PLAYERS,
+    PLAYER_COLORS: PLAYER_COLORS,
     command: function (cmd) {
       if (cmd === 'restart') {
         G.paused = false;
@@ -1752,7 +1989,7 @@
       } else if (cmd === 'pause') {
         if (G.status === 'pause') {
           G.paused = false;
-          G.status = G.hero ? 'play' : 'empty';
+          G.status = live().length ? 'play' : 'empty';
         } else if (G.status === 'play' || G.status === 'ready') {
           G.paused = true;
           G.status = 'pause';
