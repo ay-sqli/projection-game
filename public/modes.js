@@ -93,8 +93,8 @@
       hint: 'Pose une carte de la même couleur ou du même signe que celle du dessus. ⊘ fait passer le suivant, ⇄ change le sens, +2 et +4 font piocher, ★ choisit la couleur. Quand il te reste une carte, touche vite « Dernière carte ! », sinon tu en pioches deux. Le premier qui n\'a plus de carte gagne.'
     },
     chevaux: {
-      label: 'Petits chevaux', icon: '🎲', pad: 'cards', flat: true, a: 'Choisir', b: 'Lancer', sub: 'Le jeu de plateau, de 2 à 4',
-      hint: 'Lance le dé sur ton téléphone. Un 6 fait sortir un pion et fait rejouer. Fais le tour du plateau, puis monte dans ta colonne jusqu\'au centre (au chiffre exact). Tomber sur un pion adverse le renvoie à la maison, sauf sur les étoiles. Le premier avec ses quatre pions au centre gagne.'
+      label: 'Petits chevaux', icon: '🎲', pad: 'cards', flat: true, a: 'Choisir', b: 'Lancer', sub: 'Plateau de 2 à 4, règles du Parchís',
+      hint: 'Lance les deux dés sur ton téléphone. Chaque dé est un nombre de pas : choisis le nombre de pas, puis le pion (les deux dés sur le même pion ou sur deux pions). Un 6 fait sortir un pion, un double fait rejouer. Prendre un pion adverse le renvoie à la maison et te donne 20 pas de bonus ; faire arriver un pion au centre t\'en donne 10 : tu choisis quel pion les fait. Les étoiles protègent. Le premier avec ses quatre pions au centre gagne.'
     },
     ejection: {
       label: 'Éjection', icon: '💥', pad: 'move', a: 'Frapper', b: 'Saut', stick: '🕹️ ◀ ▶ bouger · ▲ sauter · ▼ descendre', sub: 'Sors ton adversaire du mur',

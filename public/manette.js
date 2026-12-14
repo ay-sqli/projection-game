@@ -216,7 +216,9 @@
 
   const CARD_SYMBOL = { S: '⊘', R: '⇄', D: '+2', J: '★', Q: '+4' };
   const CARD_NAME = { r: 'rouge', y: 'jaune', g: 'verte', b: 'bleue', w: 'joker' };
-  const OPT_CLASS = [[/rouge/i, 'c-red'], [/jaune/i, 'c-yellow'], [/vert/i, 'c-green'], [/bleu/i, 'c-blue'], [/dé|lancer/i, 'c-green'],
+  // Petits chevaux : le nombre de pas choisi (coché ✓) en jaune, les autres nombres de pas en orange, les pions en bleu.
+  const OPT_CLASS = [[/✓/, 'c-yellow'], [/ pas$/, 'c-orange'],
+    [/rouge/i, 'c-red'], [/jaune/i, 'c-yellow'], [/vert/i, 'c-green'], [/bleu/i, 'c-blue'], [/dé|lancer/i, 'c-green'],
     [/dernière/i, 'c-orange'], [/pioch|passe/i, 'c-blue']];
   const CARD_HEX = { r: '#ff5a5f', y: '#ffd23f', g: '#3ccf6b', b: '#4da3ff' };
   let handKey = '';

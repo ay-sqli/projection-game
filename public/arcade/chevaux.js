@@ -1,9 +1,11 @@
 // Petit jeu « Petits chevaux » : le jeu de plateau en croix, de 2 à 4 joueurs, sur toute l'image du
-// projecteur (il ne suit pas les repères). Chacun lance le dé sur son téléphone et choisit le pion à
-// avancer. Un 6 fait sortir un pion et fait rejouer ; on fait le tour du plateau puis on monte dans sa
-// colonne jusqu'au centre, au chiffre exact. Tomber sur un pion adverse le renvoie à la maison, sauf
-// sur les cases étoile. Le premier avec ses quatre pions au centre gagne. Seul, on joue contre un
-// robot. Écrit en ES5.
+// projecteur (il ne suit pas les repères), avec les règles du Parchís. Chacun lance deux dés sur son
+// téléphone ; chaque dé est un nombre de pas : on choisit le nombre de pas, puis le pion (les deux dés
+// sur le même pion ou sur deux pions). Un 6 fait sortir un pion, un double fait rejouer (trois doubles
+// de suite : on passe son tour). Prendre un pion adverse le renvoie à la maison et donne 20 pas de
+// bonus, faire arriver un pion au centre en donne 10 : on choisit quel pion les fait. On fait le tour
+// du plateau puis on monte dans sa colonne jusqu'au centre, au chiffre exact ; les cases étoile
+// protègent. Le premier avec ses quatre pions au centre gagne. Seul, on joue contre un robot. Écrit en ES5.
 (function (root) {
   'use strict';
 
@@ -53,7 +55,12 @@
   var SAFE = [1, 9, 14, 22, 27, 35, 40, 48]; // les cases de départ et les étoiles
   var FINISH = [[6.75, 7.5], [7.5, 6.75], [8.25, 7.5], [7.5, 8.25]];
 
-  var S = { seats: [], turn: 0, phase: 'wait', die: 1, shown: 1, list: [], mover: null };
+  var PRISE = 20; // pas de bonus pour un pion pris
+  var ARRIVEE = 10; // pas de bonus pour un pion arrivé au centre
+
+  // counts : les nombres de pas qui restent à jouer ce tour (chaque dé, puis les bonus gagnés) ;
+  // pick : celui qu'on a choisi ; list : les coups possibles avec lui.
+  var S = { seats: [], turn: 0, phase: 'wait', dice: [1, 1], shown: [1, 1], counts: [], pick: 0, list: [], mover: null };
 
   function seatName(s) {
     return s.bot ? s.name : 'Joueur ' + s.p.n;
@@ -109,13 +116,14 @@
     return list;
   }
 
-  // Les coups possibles avec le dé : sortir un pion (sur un 6), ou avancer un pion sans dépasser le centre.
-  function movesFor(seat, d) {
+  // Les coups possibles avec d pas : sortir un pion (un dé qui fait 6, pas un bonus), ou avancer un
+  // pion sans dépasser le centre.
+  function movesFor(seat, d, canExit) {
     var list = [];
     var out = false;
     seat.pawns.forEach(function (rel, i) {
       if (rel < 0) {
-        if (d === 6 && !out) {
+        if (canExit && d === 6 && !out) {
           out = true;
           list.unshift({ pawn: i, from: -1, to: 0 });
         }
@@ -124,6 +132,53 @@
       }
     });
     return list;
+  }
+
+  // ---------- les nombres de pas ----------
+
+  function movesOf(seat, cnt) {
+    return cnt ? movesFor(seat, cnt.n, cnt.kind === 'dé') : [];
+  }
+
+  // Un nombre de pas qu'aucun pion ne peut faire tout de suite reste en attente jusqu'à la fin du tour :
+  // avec un 6 et un 3, le 3 sert au pion qu'on vient de sortir avec le 6.
+  function usable(seat, c) {
+    return movesOf(seat, c).length > 0;
+  }
+
+  function anyUsable(seat) {
+    return S.counts.some(function (c) { return usable(seat, c); });
+  }
+
+  function countLabel(c) {
+    return (c.kind === 'dé' ? '🎲 ' : c.kind === 'prise' ? '⭐ ' : '🏁 ') + c.n + ' pas';
+  }
+
+  // Les nombres de pas proposés sur la manette : ceux qu'un pion peut faire maintenant, sans doublon
+  // (un double 4 ne montre qu'un « 4 pas »).
+  function countChoices() {
+    var seen = {};
+    var out = [];
+    var s = current();
+    S.counts.forEach(function (c, i) {
+      var key = c.kind + c.n;
+      if (!seen[key] && usable(s, c)) {
+        seen[key] = true;
+        out.push(i);
+      }
+    });
+    return out;
+  }
+
+  // Combien de boutons « nombre de pas » la manette montre avant les pions (aucun s'il n'y a qu'un choix).
+  function countButtons() {
+    var n = countChoices().length;
+    return n > 1 ? n : 0;
+  }
+
+  function setPick(i) {
+    S.pick = i;
+    S.list = movesOf(current(), S.counts[i]);
   }
 
   // « Pion 2 » sur le téléphone, c'est le pion marqué 2 sur le plateau.
@@ -166,7 +221,7 @@
   }
 
   function startTurn() {
-    S.sixes = 0;
+    S.doubles = 0;
     S.tries = 0;
     rollPrompt();
   }
@@ -174,6 +229,7 @@
   function rollPrompt() {
     S.phase = 'roll';
     S.list = [];
+    S.counts = [];
     S.turnT = TURN;
     S.botT = 0.8 + Math.random() * 0.5;
     var s = current();
@@ -190,48 +246,55 @@
     if (S.phase !== 'roll') return;
     S.phase = 'rolling';
     S.rollT = 0.75;
-    S.die = S.force && S.force.length ? S.force.shift() : 1 + Math.floor(Math.random() * 6);
+    for (var k = 0; k < 2; k++) S.dice[k] = S.force && S.force.length ? S.force.shift() : 1 + Math.floor(Math.random() * 6);
     if (X.Sound) X.Sound.play('tick');
   }
 
   function rolled() {
     var s = current();
-    var d = S.die;
-    S.shown = d;
-    if (d === 6) S.sixes++;
-    if (S.sixes >= 3) {
-      X.toast('Trois 6 de suite : ' + seatName(s) + ' passe son tour', s.color);
+    S.shown = S.dice.slice();
+    S.double = S.dice[0] === S.dice[1];
+    if (S.double) S.doubles++;
+    if (S.doubles >= 3) {
+      X.toast('Trois doubles de suite : ' + seatName(s) + ' passe son tour', s.color);
       nextTurn();
       return;
     }
-    S.list = movesFor(s, d);
-    if (!S.list.length) {
-      // Aucun pion dehors : trois essais pour faire un 6.
+    S.counts = [{ n: S.dice[0], kind: 'dé', d: 0 }, { n: S.dice[1], kind: 'dé', d: 1 }];
+    if (!anyUsable(s)) {
+      S.counts = [];
+      // Aucun pion dehors : trois essais pour faire un 6. Un double sans coup fait quand même rejouer.
       var waiting = s.pawns.every(function (r) { return r < 0 || r === LAST; });
-      if (waiting && d !== 6 && S.tries < 2) {
-        S.tries++;
-        S.phase = 'none';
-        S.autoT = 0.9;
-        S.retry = true;
-        return;
-      }
       S.phase = 'none';
-      S.autoT = 1.3;
-      S.retry = false;
+      S.noSix = waiting && S.tries < 2;
+      S.retry = S.noSix || S.double;
+      if (S.noSix) S.tries++;
+      S.autoT = S.retry ? 0.9 : 1.3;
       return;
     }
+    choosePhase();
+  }
+
+  // On choisit le nombre de pas puis le pion. D'abord le bonus qu'on vient de gagner, sinon le premier dé.
+  function choosePhase() {
+    var s = current();
+    var ch = countChoices();
+    var bonus = -1;
+    ch.forEach(function (i) { if (S.counts[i].kind !== 'dé') bonus = i; });
+    setPick(bonus >= 0 ? bonus : ch[0]);
     S.phase = 'move';
     S.turnT = TURN;
-    // Un seul coup possible : il se joue tout seul.
-    S.autoT = S.list.length === 1 ? 0.9 : 0;
-    s.sel = 100;
+    // Un seul nombre de pas et un seul coup possible : il se joue tout seul.
+    S.autoT = countChoices().length === 1 && S.list.length === 1 ? 0.9 : 0;
+    s.sel = 100 + countButtons();
     S.botT = 0.6 + Math.random() * 0.4;
   }
 
   function doMove(m) {
     if (S.phase !== 'move' || !m) return;
+    var cnt = S.counts.splice(S.pick, 1)[0];
     S.phase = 'moving';
-    S.mover = { seat: current(), m: m, t: 0, steps: m.from < 0 ? 1 : m.to - m.from };
+    S.mover = { seat: current(), m: m, t: 0, steps: m.from < 0 ? 1 : m.to - m.from, cnt: cnt };
   }
 
   function landed() {
@@ -239,13 +302,12 @@
     var m = S.mover.m;
     S.mover = null;
     s.pawns[m.pawn] = m.to;
-    var again = S.die === 6;
     var at = cellOf(s, m.to, m.pawn);
     var g = geo();
     victims(s, absOf(s, m.to)).forEach(function (v) {
       v.seat.pawns[v.pawn] = -1;
-      again = true;
-      X.toast(seatName(s) + ' renvoie un pion de ' + seatName(v.seat) + ' à la maison !', s.color);
+      S.counts.push({ n: PRISE, kind: 'prise' });
+      X.toast(seatName(s) + ' prend un pion de ' + seatName(v.seat) + ' : ' + PRISE + ' pas de bonus !', s.color);
       X.sparks(g.x0 + at.x * g.s, g.y0 + at.y * g.s, v.seat.color, 26);
       if (X.Sound) X.Sound.play('stomp');
       if (v.seat.p) X.emit('hurt@' + v.seat.p.src);
@@ -259,10 +321,12 @@
         win(s);
         return;
       }
-      X.toast('Un pion de ' + seatName(s) + ' est arrivé ! (' + home + '/4)', s.color);
-      again = true;
+      S.counts.push({ n: ARRIVEE, kind: 'arrivée' });
+      X.toast('Un pion de ' + seatName(s) + ' est arrivé (' + home + '/4) : ' + ARRIVEE + ' pas de bonus !', s.color);
     } else if (X.Sound) X.Sound.play('jump');
-    if (again) rollPrompt();
+    // Encore des pas à jouer ? Sinon un double fait rejouer, et c'est au suivant.
+    if (anyUsable(s)) choosePhase();
+    else if (S.double) rollPrompt();
     else nextTurn();
   }
 
@@ -272,40 +336,53 @@
       seat.bot ? { label: seatName(seat), color: seat.color } : seat.p);
   }
 
-  // Le robot : prendre un pion, arriver, sortir, monter dans sa colonne, se mettre à l'abri.
+  // Le robot choisit le nombre de pas et le pion : prendre un pion, arriver, sortir, monter dans sa
+  // colonne, se mettre à l'abri.
   function botPick() {
     var s = current();
-    var best = S.list[0];
+    var best = null;
     var top = -1;
-    S.list.forEach(function (m) {
-      var sc = m.to / 10;
-      var abs = absOf(s, m.to);
-      if (victims(s, abs).length) sc += 100;
-      if (m.to === LAST) sc += 80;
-      else if (m.to > 50) sc += 40;
-      if (m.from < 0) sc += 30;
-      if (abs >= 0 && SAFE.indexOf(abs) >= 0) sc += 15;
-      if (sc > top) {
-        top = sc;
-        best = m;
-      }
+    S.counts.forEach(function (cnt, ci) {
+      movesOf(s, cnt).forEach(function (m) {
+        var sc = m.to / 10;
+        var abs = absOf(s, m.to);
+        if (victims(s, abs).length) sc += 100;
+        if (m.to === LAST) sc += 80;
+        else if (m.to > 50) sc += 40;
+        if (m.from < 0) sc += 30;
+        if (abs >= 0 && SAFE.indexOf(abs) >= 0) sc += 15;
+        if (sc > top) {
+          top = sc;
+          best = { ci: ci, m: m };
+        }
+      });
     });
     return best;
   }
 
   // ---------- les choix sur la manette ----------
 
+  // Sur la manette : d'abord les nombres de pas (celui choisi est coché), puis les pions qui peuvent les faire.
   function optsFor(seat) {
     if (current() !== seat) return [];
-    if (S.phase === 'roll') return ['🎲 Lancer le dé'];
-    if (S.phase === 'move') return S.list.map(label);
-    return [];
+    if (S.phase === 'roll') return ['🎲 Lancer les dés'];
+    if (S.phase !== 'move') return [];
+    var ch = countButtons() ? countChoices() : [];
+    return ch.map(function (i) { return countLabel(S.counts[i]) + (i === S.pick ? ' ✓' : ''); }).concat(S.list.map(label));
   }
 
   function choose(seat, i) {
     if (!seat || current() !== seat || i < 100) return;
     if (S.phase === 'roll' && i === 100) roll();
-    else if (S.phase === 'move') doMove(S.list[i - 100]);
+    else if (S.phase === 'move') {
+      var nc = countButtons();
+      var k = i - 100;
+      if (k < nc) {
+        setPick(countChoices()[k]);
+        S.autoT = 0;
+        seat.sel = 100 + nc; // la manette branchée passe aux pions
+      } else doMove(S.list[k - nc]);
+    }
   }
 
   // Manette branchée au projecteur ou clavier : ◀ ▶ choisit, Tir ou Saut valide.
@@ -483,8 +560,9 @@
         var key = Math.round(pos.x * 4) + ',' + Math.round(pos.y * 4);
         var ring = 0;
         if (choosing && seat === cur) {
+          var nc = countButtons();
           S.list.forEach(function (m, k) {
-            if (m.pawn === i || (m.from < 0 && rel < 0)) ring = Math.max(ring, seat.sel === 100 + k && (seat.usedKeys || S.list.length === 1) ? 2 : 1);
+            if (m.pawn === i || (m.from < 0 && rel < 0)) ring = Math.max(ring, seat.sel === 100 + nc + k && (seat.usedKeys || S.list.length === 1) ? 2 : 1);
           });
         }
         list.push({ seat: seat, i: i, x: pos.x, y: pos.y - lift, key: key, ring: ring, top: !!mv });
@@ -533,30 +611,87 @@
     var cur = current();
     if (!cur) return '';
     var who = seatName(cur);
-    if (S.phase === 'roll') return who + ' lance le dé';
-    if (S.phase === 'rolling') return 'Le dé roule…';
-    if (S.phase === 'move') return who + ' a fait ' + S.die + ' : quel pion ?';
+    if (S.phase === 'roll') return who + ' lance les dés';
+    if (S.phase === 'rolling') return 'Les dés roulent…';
+    if (S.phase === 'move') {
+      var live = S.counts.filter(function (c) { return usable(cur, c); });
+      if (live.length === 1) {
+        var one = live[0];
+        return who + ' : ' + one.n + ' pas' + (one.kind !== 'dé' ? ' de bonus' : '') + ', quel pion ?';
+      }
+      return who + ' : ' + live.map(function (c) { return c.n; }).join(' et ') + ' pas à jouer';
+    }
     if (S.phase === 'moving') return who + ' avance';
-    if (S.phase === 'none') return S.retry ? 'Pas de 6 : encore un essai' : 'Pas de coup possible';
+    if (S.phase === 'none') return S.noSix ? 'Pas de 6 : encore un essai' : S.retry ? 'Double : on rejoue' : 'Pas de coup possible';
     return '';
+  }
+
+  // Les deux dés côte à côte. Pas encore lancés : pâles. Un dé déjà joué pâlit aussi ; celui qu'on a
+  // choisi (quand il y a le choix) clignote d'un cadre blanc.
+  function drawDice(c, cx, cy, dsz, col) {
+    var rolling = S.phase === 'rolling';
+    var choosing = S.phase === 'move' && countButtons() > 0;
+    var picked = S.counts[S.pick];
+    for (var k = 0; k < 2; k++) {
+      var x = cx + (k ? 1 : -1) * dsz * 0.62;
+      var face = rolling ? 1 + Math.floor((A.t * (k ? 17 : 13) + k * 3) % 6) : S.shown[k];
+      var wob = rolling ? Math.sin(A.t * 30 + k * 2) * 0.3 : 0;
+      var used = (S.phase === 'move' || S.phase === 'moving') &&
+        !S.counts.some(function (cnt) { return cnt.kind === 'dé' && cnt.d === k; });
+      if (choosing && picked && picked.kind === 'dé' && picked.d === k) {
+        c.save();
+        rounded(c, x - dsz * 0.62, cy - dsz * 0.62, dsz * 1.24, dsz * 1.24, dsz * 0.26);
+        c.lineWidth = Math.max(3, dsz * 0.09);
+        c.strokeStyle = '#ffffff';
+        c.globalAlpha = 0.6 + 0.4 * Math.sin(A.t * 8);
+        c.stroke();
+        c.restore();
+      }
+      c.globalAlpha = S.phase === 'roll' ? 0.4 : used ? 0.3 : 1;
+      drawDie(c, x, cy, dsz, face, col, wob);
+      c.globalAlpha = 1;
+    }
+  }
+
+  // Les bonus qui attendent d'être joués : « ⭐ +20 » pour un pion pris, « 🏁 +10 » pour un pion
+  // arrivé. Celui qu'on a choisi a un bord blanc. Renvoie la hauteur prise (0 s'il n'y en a pas).
+  function drawBonus(c, cx, y, h) {
+    var list = [];
+    S.counts.forEach(function (cnt, i) { if (cnt.kind !== 'dé') list.push(i); });
+    if (!list.length) return 0;
+    var w = h * 2.7;
+    var gap = h * 0.3;
+    var x = cx - (list.length * w + (list.length - 1) * gap) / 2;
+    list.forEach(function (i) {
+      var cnt = S.counts[i];
+      var on = S.phase === 'move' && i === S.pick && countButtons() > 0;
+      rounded(c, x, y - h / 2, w, h, h / 2);
+      c.fillStyle = cnt.kind === 'prise' ? '#ffcc12' : '#1fd35c';
+      c.fill();
+      c.lineWidth = Math.max(2, h * (on ? 0.16 : 0.08));
+      c.strokeStyle = on ? '#ffffff' : INK;
+      c.stroke();
+      X.text(c, (cnt.kind === 'prise' ? '⭐ +' : '🏁 +') + cnt.n, x + w / 2, y, h * 0.5, 'center', '#ffffff', true);
+      x += w + gap;
+    });
+    return h;
   }
 
   function drawSide(c, g, u) {
     var cur = current();
-    var rolling = S.phase === 'rolling';
-    var face = rolling ? 1 + Math.floor((A.t * 14) % 6) : S.shown;
-    var wob = rolling ? Math.sin(A.t * 30) * 0.3 : 0;
     var col = cur ? cur.color : '#ffffff';
     if (g.side) {
-      var dsz = Math.min(g.P * 0.5, 2.4 * u);
+      var dsz = Math.min(g.P * 0.34, 1.9 * u);
       var y = g.y0 + g.B * 0.3;
-      if (cur) X.text(c, seatName(cur), g.px, y - dsz * 0.95, Math.min(0.5 * u, g.P / 6), 'center', cur.color, true);
-      c.globalAlpha = S.phase === 'roll' ? 0.4 : 1; // pas encore lancé : le dé attend, plus pâle
-      drawDie(c, g.px, y, dsz, face, col, wob);
-      c.globalAlpha = 1;
-      X.text(c, statusText(), g.px, y + dsz * 0.85, Math.min(0.32 * u, g.P / 11), 'center', '#fff4c2');
+      if (cur) X.text(c, seatName(cur), g.px, y - dsz * 1.05, Math.min(0.5 * u, g.P / 6), 'center', cur.color, true);
+      drawDice(c, g.px, y, dsz, col);
+      var bsz = Math.min(dsz * 0.5, g.P / 6);
+      var by = y + dsz * 0.6 + bsz * 0.85;
+      var bh = drawBonus(c, g.px, by, bsz);
+      var ty = bh ? by + bh * 0.5 + 0.45 * u : y + dsz * 0.85;
+      X.text(c, statusText(), g.px, ty, Math.min(0.32 * u, g.P / 11), 'center', '#fff4c2');
       // Les joueurs et leurs pions arrivés.
-      var ly = y + dsz * 0.85 + 1.1 * u;
+      var ly = ty + 1.1 * u;
       S.seats.forEach(function (s) {
         var home = s.pawns.filter(function (r) { return r === LAST; }).length;
         var on = s === cur;
@@ -567,10 +702,11 @@
       });
       c.globalAlpha = 1;
     } else {
-      c.globalAlpha = S.phase === 'roll' ? 0.4 : 1;
-      drawDie(c, g.x0 + 7.5 * g.s, g.y0 + 7.5 * g.s, 2.4 * g.s, face, col, wob);
-      c.globalAlpha = 1;
-      X.text(c, statusText(), A.W / 2, Math.max(0.5 * u, g.y0 - 0.35 * u), 0.32 * u, 'center', '#fff4c2');
+      // Écran étroit : les dés au centre du plateau, les bonus et la phrase au-dessus.
+      drawDice(c, g.x0 + 7.5 * g.s, g.y0 + 7.5 * g.s, 1.25 * g.s, col);
+      var sy = Math.max(0.5 * u, g.y0 - 0.35 * u);
+      X.text(c, statusText(), A.W / 2, sy, 0.32 * u, 'center', '#fff4c2');
+      drawBonus(c, A.W / 2, sy + 0.7 * u, 0.6 * u);
     }
   }
 
@@ -646,7 +782,13 @@
         S.botT -= dt;
         if (S.botT <= 0) {
           if (S.phase === 'roll') roll();
-          else if (S.phase === 'move') doMove(botPick());
+          else if (S.phase === 'move') {
+            var b = botPick();
+            if (b) {
+              setPick(b.ci);
+              doMove(b.m);
+            }
+          }
         }
         return;
       }
@@ -690,7 +832,12 @@
       var text = '';
       if (S.phase !== 'over' && current()) {
         if (mine && S.phase === 'roll') text = 'À toi : lance le dé !';
-        else if (mine && S.phase === 'move') text = 'À toi : tu as fait ' + S.die + ', choisis un pion';
+        else if (mine && S.phase === 'move') {
+          var cnt = S.counts[S.pick];
+          text = countButtons()
+            ? 'À toi : choisis le nombre de pas, puis le pion'
+            : 'À toi : ' + cnt.n + ' pas' + (cnt.kind !== 'dé' ? ' de bonus' : '') + ', choisis un pion';
+        }
         else text = statusText();
       }
       return {

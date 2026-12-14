@@ -473,7 +473,7 @@ test('dernière carte : seul contre deux robots, chacun sa main cachée, la part
   assert.ok(st.seats.some((s) => s.hand.length === 0), 'le gagnant n\'a plus de carte');
 });
 
-test('petits chevaux : un 6 fait sortir un pion, on prend un pion adverse, quatre pions au centre gagnent', () => {
+test('petits chevaux (Parchís) : deux dés, on choisit les pas puis le pion, un pion pris donne 20 pas', () => {
   const S = load();
   const ctx = fakeContext();
   const state = { shapes: ROOM, arcade: { game: 'chevaux' }, game: { floor: true }, pads: 2 };
@@ -490,40 +490,134 @@ test('petits chevaux : un 6 fait sortir un pion, on prend un pion adverse, quatr
   assert.deepStrictEqual(st.seats.map((s) => s.k).join(), '0,2', 'à deux, face à face');
   const me = st.seats[st.turn];
   const other = st.seats[1 - st.turn];
-  // Un 6 : sortir un pion, puis rejouer.
-  st.force = [6];
-  S.ARCADE.choice(me.p.src, 100);
+  const opts = () => A.game.padFor(A, me.p).opts;
+  // Touche le bouton dont le libellé commence par… (comme sur le téléphone).
+  const pick = (start) => {
+    const k = opts().findIndex((o) => o.startsWith(start));
+    assert.ok(k >= 0, '« ' + start + ' » dans ' + opts().join(' | '));
+    S.ARCADE.choice(me.p.src, 100 + k);
+  };
+  const roll = (a, b) => {
+    st.force = [a, b];
+    pick('🎲 Lancer les dés');
+    run(1);
+  };
+  // Un double 6 : on sort un pion avec chaque dé, puis on rejoue.
+  roll(6, 6);
+  assert.strictEqual(opts().join('|'), 'Sortir un pion', 'un seul nombre de pas (6) : pas de bouton de pas');
+  pick('Sortir un pion');
   run(1);
-  assert.strictEqual(A.game.padFor(A, me.p).opts[0], 'Sortir un pion');
-  S.ARCADE.choice(me.p.src, 100);
+  pick('Sortir un pion');
   run(1);
-  assert.strictEqual(me.pawns.filter((r) => r === 0).length, 1, 'un pion sur sa case de départ');
-  assert.strictEqual(st.seats[st.turn], me, 'un 6 fait rejouer');
-  // Un pion adverse trois cases plus loin : on tombe dessus, il rentre à la maison.
+  assert.strictEqual(me.pawns.filter((r) => r === 0).length, 2, 'deux pions sur la case de départ');
+  assert.strictEqual(st.seats[st.turn], me, 'un double fait rejouer');
+  assert.strictEqual(st.phase, 'roll');
+  // Un pion adverse trois cases plus loin. Avec 3 et 1, on choisit d'abord le nombre de pas.
   const target = (1 + 13 * me.k + 3) % 52;
   other.pawns[0] = (target - (1 + 13 * other.k) + 52) % 52;
-  st.force = [3];
-  S.ARCADE.choice(me.p.src, 100);
-  run(1);
-  S.ARCADE.choice(me.p.src, 100);
+  roll(3, 1);
+  assert.strictEqual(opts().slice(0, 2).join('|'), '🎲 3 pas ✓|🎲 1 pas', 'les deux nombres de pas, le premier choisi');
+  pick('🎲 1 pas');
+  assert.strictEqual(opts()[1], '🎲 1 pas ✓', 'on peut changer de nombre de pas');
+  pick('🎲 3 pas');
+  pick('Pion 1 → prend un pion');
   run(1.5);
   assert.strictEqual(other.pawns[0], -1, 'le pion pris rentre à la maison');
-  assert.strictEqual(st.seats[st.turn], me, 'prendre un pion fait rejouer');
-  // Trois pions arrivés, le dernier à trois cases du centre.
-  me.pawns = [56, 56, 56, 53];
-  st.force = [3];
-  S.ARCADE.choice(me.p.src, 100);
+  assert.ok(opts().includes('⭐ 20 pas ✓'), 'un pion pris donne 20 pas de bonus, déjà choisis : ' + opts().join(' | '));
+  assert.ok(opts().includes('🎲 1 pas'), 'le dé de 1 reste à jouer');
+  // Les 20 pas : on choisit le pion qui les fait (le pion 2, encore sur la case de départ).
+  pick('Pion 2');
+  run(4);
+  assert.strictEqual(me.pawns.slice().sort((a, b) => a - b).join(), '-1,-1,3,20', 'le pion 2 a fait les 20 pas');
+  // Reste le 1 : il se joue sur l'un des pions, puis c'est au tour de l'autre (pas de double).
+  pick('Pion');
   run(1);
-  S.ARCADE.choice(me.p.src, 100);
+  assert.strictEqual(st.counts.length, 0, 'plus rien à jouer');
+  assert.strictEqual(st.seats[st.turn], other, 'sans double, c\'est au suivant');
+  // Un pion arrivé au centre donne 10 pas de bonus.
+  st.turn = st.seats.indexOf(me);
+  st.phase = 'roll';
+  me.pawns = [53, 10, -1, -1];
+  roll(3, 5);
+  pick('🎲 3 pas');
+  pick('Pion 1 → au centre');
+  run(1.5);
+  assert.ok(opts().includes('🏁 10 pas ✓'), 'arriver au centre donne 10 pas : ' + opts().join(' | '));
+  // Victoire : trois pions arrivés, le dernier à trois cases du centre.
+  st.turn = st.seats.indexOf(me);
+  st.phase = 'roll';
+  st.counts = [];
+  me.pawns = [56, 56, 56, 53];
+  roll(3, 2);
+  pick('🎲 3 pas');
+  pick('Pion 4 → au centre');
   run(1.5);
   assert.strictEqual(A.status, 'end', 'quatre pions au centre : partie gagnée');
   assert.strictEqual(A.winner, me.p);
   assert.strictEqual(me.p.pts, 4);
 });
 
+test('petits chevaux : avec un 6 et un 3, le 6 sort un pion et le 3 le fait avancer', () => {
+  const S = load();
+  const ctx = fakeContext();
+  const state = { shapes: ROOM, arcade: { game: 'chevaux' }, game: { floor: true }, pads: 2 };
+  S.ARCADE.enter();
+  S.ARCADE.connect('pad1');
+  S.ARCADE.connect('pad2');
+  const A = S.ARCADE.debug();
+  const run = (sec) => { for (let t = 0; t < sec; t += 1 / 30) S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1); };
+  run(1.2);
+  S.ARCADE.choice('pad1', 100);
+  run(2.6);
+  const st = A.game.state;
+  const me = st.seats[st.turn];
+  st.force = [6, 3];
+  S.ARCADE.choice(me.p.src, 100);
+  run(1);
+  // Tous les pions à la maison : seul le 6 sert d'abord (il se joue tout seul), puis le 3 sur ce pion.
+  assert.strictEqual(A.game.padFor(A, me.p).opts.join('|'), 'Sortir un pion');
+  run(4);
+  assert.strictEqual(me.pawns.slice().sort((a, b) => a - b).join(), '-1,-1,-1,3', 'sorti avec le 6, avancé de 3');
+  assert.notStrictEqual(st.seats[st.turn], me, 'puis c\'est au suivant');
+});
+
+test('petits chevaux : trois doubles de suite, on passe son tour', () => {
+  const S = load();
+  const ctx = fakeContext();
+  const state = { shapes: ROOM, arcade: { game: 'chevaux' }, game: { floor: true }, pads: 2 };
+  S.ARCADE.enter();
+  S.ARCADE.connect('pad1');
+  S.ARCADE.connect('pad2');
+  const A = S.ARCADE.debug();
+  const run = (sec) => { for (let t = 0; t < sec; t += 1 / 30) S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1); };
+  run(1.2);
+  S.ARCADE.choice('pad1', 100);
+  run(2.6);
+  const st = A.game.state;
+  const me = st.seats[st.turn];
+  // Un pion très loin, dans sa colonne : un double 1 se joue tout seul (un seul coup possible).
+  me.pawns = [40, -1, -1, -1];
+  for (let k = 0; k < 2; k++) {
+    st.force = [1, 1];
+    S.ARCADE.choice(me.p.src, 100);
+    run(4.5);
+    assert.strictEqual(st.seats[st.turn], me, 'double ' + (k + 1) + ' : on rejoue');
+    assert.strictEqual(st.phase, 'roll', 'double ' + (k + 1) + ' joué, on relance');
+  }
+  st.force = [1, 1];
+  S.ARCADE.choice(me.p.src, 100);
+  run(1.5);
+  assert.notStrictEqual(st.seats[st.turn], me, 'au troisième double, on passe son tour');
+  assert.strictEqual(me.pawns[0], 44, 'les deux premiers doubles ont été joués (4 pas), pas le troisième');
+});
+
 test('petits chevaux : seul, un robot joue en face et la partie avance', () => {
   const S = load();
-  const A = tableGame(S, 'chevaux', ['pad1'], 240, (view) => (view.opts.length ? 100 : -1));
+  // Le joueur touche le premier pion proposé (pas un bouton « nombre de pas »).
+  const A = tableGame(S, 'chevaux', ['pad1'], 240, (view) => {
+    const k = view.opts.findIndex((o) => !/ pas( ✓)?$/.test(o));
+    return k >= 0 ? 100 + k : -1;
+  });
   const st = A.game.state;
   assert.strictEqual(st.seats.length, 2);
   assert.ok(st.seats.some((s) => s.bot), 'un robot');
