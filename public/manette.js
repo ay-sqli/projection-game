@@ -218,8 +218,36 @@
   const CARD_NAME = { r: 'rouge', y: 'jaune', g: 'verte', b: 'bleue', w: 'joker' };
   const OPT_CLASS = [[/rouge/i, 'c-red'], [/jaune/i, 'c-yellow'], [/vert/i, 'c-green'], [/bleu/i, 'c-blue'], [/dé|lancer/i, 'c-green'],
     [/dernière/i, 'c-orange'], [/pioch|passe/i, 'c-blue']];
+  const CARD_HEX = { r: '#ff5a5f', y: '#ffd23f', g: '#3ccf6b', b: '#4da3ff' };
   let handKey = '';
   let optsKey = '';
+
+  // La même carte que sur la table du projecteur (drawCard dans arcade/cartes.js) : bord blanc, fond
+  // de couleur (quatre quarts pour un joker), un rond au milieu avec le signe, le signe en petit dans
+  // le coin, trois bandes en bas. Dessinée en SVG (100 × 150), elle reste nette à toutes les tailles.
+  function cardSvg(color, v, i) {
+    const ink = '#1a1030';
+    const sym = CARD_SYMBOL[v] || v;
+    const wild = color === 'w';
+    const label = (x, y, size, fill) =>
+      `<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" stroke="#020203" stroke-width="${(size * 0.24).toFixed(1)}"` +
+      ` stroke-linejoin="round" paint-order="stroke" text-anchor="middle" dominant-baseline="central">${sym}</text>`;
+    let face = `<rect x="7" y="7" width="86" height="136" rx="8" fill="${CARD_HEX[color] || ink}"/>`;
+    if (wild) {
+      face = `<clipPath id="cc${i}"><rect x="7" y="7" width="86" height="136" rx="8"/></clipPath><g clip-path="url(#cc${i})">` +
+        `<rect x="7" y="7" width="43" height="68" fill="${CARD_HEX.r}"/><rect x="50" y="7" width="43" height="68" fill="${CARD_HEX.y}"/>` +
+        `<rect x="7" y="75" width="43" height="68" fill="${CARD_HEX.g}"/><rect x="50" y="75" width="43" height="68" fill="${CARD_HEX.b}"/></g>`;
+    }
+    let stripes = '';
+    for (let k = 0; k < 3; k++) stripes += `<rect x="7" y="${120 + k * 7.5}" width="86" height="3.3" fill="rgba(26,16,48,0.35)"/>`;
+    return `<svg viewBox="0 0 100 150" aria-hidden="true">` +
+      `<rect x="1.5" y="1.5" width="97" height="147" rx="12" fill="#ffffff" stroke="${ink}" stroke-width="3"/>` +
+      face + stripes +
+      `<circle cx="50" cy="69" r="33" fill="${wild ? ink : '#ffffff'}" stroke="${ink}" stroke-width="4"/>` +
+      label(50, 70.5, sym.length > 1 ? 34 : 44, wild ? '#ffffff' : CARD_HEX[color]) +
+      label(20, 21, 17, '#ffffff') +
+      `</svg>`;
+  }
 
   function renderCards(h) {
     const say = h.say || '';
@@ -233,15 +261,14 @@
       handKey = hk;
       const box = $('hand');
       box.textContent = '';
+      box.style.setProperty('--n', String(Math.max(1, hand.length)));
       hand.forEach((code, i) => {
         const ok = code.endsWith('*');
         const color = code[0];
         const v = code[1];
         const b = document.createElement('button');
         b.className = 'card ' + color + (ok ? ' ok' : hand.some((c) => c.endsWith('*')) ? ' no' : '') + (i === sel ? ' sel' : '');
-        const sym = document.createElement('i');
-        sym.textContent = CARD_SYMBOL[v] || v;
-        b.appendChild(sym);
+        b.innerHTML = cardSvg(color, v, i);
         b.setAttribute('aria-label', 'Carte ' + CARD_NAME[color] + ' ' + (CARD_SYMBOL[v] || v) + (ok ? ', jouable' : ''));
         b.onclick = () => {
           send({ t: 'choice', i });

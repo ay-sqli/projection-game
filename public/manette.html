@@ -227,37 +227,56 @@
     #aimSide { flex-direction: row; }
   }
   /* Jeux de table : la main du joueur (ses cartes, cachées aux autres) et ses choix. */
-  #cardPanel { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px 14px; }
-  #cardSay { margin: 0; text-align: center; font: 900 clamp(16px, 4.6vmin, 26px)/1.15 var(--font-display); color: var(--ink); }
+  /* Téléphone couché : la phrase en haut, la main à gauche sur toute la hauteur, les choix (Piocher,
+     Dernière carte !, les couleurs) en colonne à droite. Téléphone droit : les choix sous la main. */
+  #cardPanel {
+    display: grid; grid-template-columns: minmax(0, 1fr) clamp(120px, 19vw, 190px); grid-template-rows: auto minmax(0, 1fr);
+    gap: 10px 12px; padding: 12px 14px 14px;
+  }
+  #cardPanel[hidden] { display: none; }
+  #cardSay { grid-column: 1 / -1; margin: 0; text-align: center; font: 900 clamp(16px, 4.6vmin, 26px)/1.15 var(--font-display); color: var(--ink); }
   #cardSay.mine { color: var(--ink); background: var(--me); border: 3px solid var(--ink); border-radius: 12px; padding: 6px 10px 4px; }
+  /* La main : les cartes prennent toute la hauteur libre (jamais coupées) et se serrent juste ce qu'il
+     faut pour tenir en entier ; le signe du coin reste toujours visible. Celles qu'on peut jouer se
+     lèvent et brillent, les autres s'assombrissent. */
   #hand {
-    flex: 1; min-height: 0; display: flex; align-items: center; gap: 8px; overflow-x: auto; overflow-y: hidden;
-    padding: 16px 6px 8px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
+    grid-column: 1; grid-row: 2; min-height: 0; display: flex; align-items: flex-end; overflow-x: auto; overflow-y: hidden;
+    padding: 16px 10px 6px; container-type: size; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
   }
   #hand:empty { display: none; }
-  .card {
-    flex: none; position: relative; width: clamp(54px, min(21vmin, 12.5vw), 130px); aspect-ratio: 2 / 3; border: 3px solid var(--ink);
-    border-radius: 12px; box-shadow: 0 4px 0 var(--ink); scroll-snap-align: center; padding: 0; cursor: pointer;
-    font: 900 clamp(20px, 6.5vmin, 36px)/1 var(--font-display); color: #fff; transition: transform 0.12s;
+  #hand .card {
+    --cw: min(calc((100cqh - 2px) * 2 / 3), 30cqw, 170px);
+    flex: none; position: relative; width: var(--cw); height: auto; min-height: 0; aspect-ratio: 2 / 3; padding: 0; margin: 0;
+    border: 0; background: none; box-shadow: none; border-radius: 12% / 8%; cursor: pointer; scroll-snap-align: center;
+    transition: transform 0.12s, filter 0.12s; filter: drop-shadow(0 4px 0 rgba(26, 16, 48, 0.85));
   }
-  .card.r { background: #ff5a5f; } .card.y { background: #ffd23f; } .card.g { background: #3ccf6b; } .card.b { background: #4da3ff; }
-  .card.w { background: conic-gradient(#ff5a5f 0 25%, #ffd23f 0 50%, #3ccf6b 0 75%, #4da3ff 0); }
-  .card i {
-    position: absolute; inset: 14% 10%; display: flex; align-items: center; justify-content: center; font-style: normal;
-    background: rgba(255,255,255,0.95); color: var(--ink); border: 3px solid var(--ink); border-radius: 50%;
-    inset: auto 12% auto 12%; top: 22%; aspect-ratio: 1;
-    font: 900 clamp(18px, min(8vmin, 5vw), 46px)/1 var(--font-display);
+  #hand .card + .card {
+    margin-left: max(calc(var(--cw) * -0.6), min(calc(var(--cw) * -0.15), calc((100cqw - 4px - var(--n, 1) * var(--cw)) / (var(--n, 2) - 1))));
   }
-  .card.w i { background: #1a1030; color: #fff; }
-  .card.no { opacity: 0.42; transform: scale(0.94); }
-  .card.ok { transform: translateY(-10px); box-shadow: 0 4px 0 var(--ink), 0 0 0 3px #ffffff, 0 0 18px var(--me); }
-  .card.sel { outline: 4px solid var(--ink); outline-offset: 3px; }
-  #opts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-  #opts button { flex: 1 1 120px; min-height: 56px; font: 900 clamp(15px, 4.2vmin, 22px)/1 var(--font-display); }
+  #hand .card svg { display: block; width: 100%; height: 100%; }
+  #hand .card text { font-family: var(--font-display); font-weight: 900; }
+  #hand .card.no { filter: saturate(0.75) brightness(0.74) drop-shadow(0 4px 0 rgba(26, 16, 48, 0.85)); }
+  #hand .card.ok { transform: translateY(-12px); filter: drop-shadow(0 4px 0 rgba(26, 16, 48, 0.85)) drop-shadow(0 0 8px var(--me)); }
+  #hand .card.sel { outline: 4px solid var(--ink); outline-offset: 2px; }
+  #opts { grid-column: 2; grid-row: 2; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+  #opts button { flex: 1 1 0; min-height: 40px; max-height: 80px; font: 900 clamp(14px, 4vmin, 21px)/1 var(--font-display); }
   #opts button.sel { outline: 4px solid var(--ink); outline-offset: 2px; }
-  /* Sans cartes en main (petits chevaux, explication, fin) : de grands boutons au milieu. */
-  #hand:empty + #opts { flex: 1; align-content: center; }
-  #hand:empty + #opts button { min-height: clamp(64px, 24vh, 150px); font-size: clamp(20px, 6.5vmin, 36px); }
+  /* Sans cartes en main (petits chevaux, explication, fin) : de grands boutons sur toute la largeur. */
+  #hand:empty + #opts { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-content: center; }
+  #hand:empty + #opts button { flex: 1 1 120px; max-height: none; min-height: clamp(64px, 24vh, 150px); font-size: clamp(20px, 6.5vmin, 36px); }
+  @media (orientation: portrait) {
+    #cardPanel { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+    #opts { grid-column: 1; grid-row: 3; flex-direction: row; flex-wrap: wrap; }
+    #opts button { flex: 1 1 120px; min-height: 56px; }
+    #hand:empty + #opts { grid-row: 2 / 4; }
+    /* Assez de hauteur : les cartes se rangent en lignes de quatre, sans se chevaucher. */
+    #hand {
+      flex-wrap: wrap; justify-content: center; align-content: center; align-items: center; gap: 18px 6px;
+      overflow-x: hidden; overflow-y: auto; padding: 16px 4px 8px; scroll-snap-type: none;
+    }
+    #hand .card { --cw: min(23cqw, 120px); }
+    #hand .card + .card { margin-left: 0; }
+  }
   /* Avant un petit jeu, la manette clignote de la couleur du joueur : chacun sait qui il est. */
   #flash { position: fixed; inset: 0; z-index: 5; pointer-events: none; display: none; align-items: center; justify-content: center; }
   #flash::before { content: ''; position: absolute; inset: 0; background: var(--me); opacity: 0; animation: padFlash 0.5s steps(1) infinite; }
