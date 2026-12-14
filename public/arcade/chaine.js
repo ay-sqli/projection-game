@@ -236,7 +236,7 @@
       }
       var bells = '';
       for (i = 0; i < RINGS; i++) bells += i < S.rings ? '🔔' : '○';
-      X.text(c, bells, A.W / 2, 1.0 * u, 0.4 * u, 'center', '#3a2a60');
+      X.text(c, bells, A.W / 2, (root.ART ? 1.35 : 1.0) * u, 0.4 * u, 'center', '#3a2a60');
     },
     hudLine: function () {
       return 'Niveau ' + A.round;

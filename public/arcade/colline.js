@@ -25,6 +25,7 @@
     noKoPoints: true,
     goText: 'Prends la couronne !',
     sky: ['#1b0f33', '#5a2a7a', '#ffb347'],
+    art: 'herbe',
     pickSub: function (E) {
       return E.S.mode === 'bot' ? 'Contre deux robots' : 'Entre joueurs';
     },

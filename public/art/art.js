@@ -1336,7 +1336,8 @@
     ocean: function (c, A, o) {
       var u = A.u;
       var top = o.top || A.H * 0.18;
-      var pat = pattern(c, 'caustiques', 3.2 * u, A.dpr, false);
+      var cs = 5 * u;
+      var pat = pattern(c, 'caustiques', cs, A.dpr, false);
       if (!pat) return;
       var t = A.t || 0;
       c.save();
@@ -1345,9 +1346,9 @@
       c.clip();
       c.globalCompositeOperation = 'lighter';
       c.fillStyle = pat;
-      c.globalAlpha = 0.1;
-      c.translate((t * 0.2 * u) % (3.2 * u), (t * 0.07 * u) % (3.2 * u));
-      c.fillRect(-4 * u, top - 4 * u, A.W + 8 * u, A.H + 8 * u);
+      c.globalAlpha = 0.045;
+      c.translate((t * 0.2 * u) % cs, (t * 0.07 * u) % cs);
+      c.fillRect(-cs - u, top - cs - u, A.W + 2 * cs + 2 * u, A.H + 2 * cs);
       c.restore();
     }
   };

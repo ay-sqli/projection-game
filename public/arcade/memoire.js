@@ -185,9 +185,9 @@
     },
     drawTop: function (c, A, u) {
       var msg = S.phase === 'show' ? 'Regarde bien…' : S.phase === 'input' ? 'À toi ! Touche les meubles dans l\'ordre' : '';
-      if (msg) X.text(c, msg, A.W / 2, 1.1 * u, 0.48 * u, 'center', S.phase === 'show' ? '#c9b8ff' : '#ffffff', true);
+      if (msg) X.text(c, msg, A.W / 2, (root.ART ? 1.5 : 1.1) * u, 0.48 * u, 'center', S.phase === 'show' ? '#c9b8ff' : '#ffffff', true);
       if (S.phase === 'input' && alive().length) {
-        X.text(c, Math.ceil(Math.max(0, S.t)) + ' s', A.W / 2, 1.75 * u, 0.36 * u, 'center', S.t < 3 ? '#ff8a8a' : '#fff4c2');
+        X.text(c, Math.ceil(Math.max(0, S.t)) + ' s', A.W / 2, (root.ART ? 2.15 : 1.75) * u, 0.36 * u, 'center', S.t < 3 ? '#ff8a8a' : '#fff4c2');
       }
       for (var i = 0; i < S.flash.length; i++) {
         var f = S.flash[i];

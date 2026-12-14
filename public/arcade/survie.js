@@ -19,6 +19,7 @@
     lives: LIVES,
     goText: 'Vague 1 !',
     sky: ['#0d1a2b', '#1f4a5a', '#ff6a3a'],
+    art: 'mousse',
     edge: '#ff8a5f',
     pickSub: function () {
       return 'Tous ensemble contre les vagues d\'ennemis';

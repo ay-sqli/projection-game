@@ -301,7 +301,7 @@
     var w = Math.min(A.W * 0.6, Math.max(7 * u, title.length * size * 0.5 + u));
     var h = showSyms ? 1.5 * u : 0.85 * u;
     var x = A.W / 2 - w / 2;
-    var y = 0.75 * u;
+    var y = (root.ART ? 0.95 : 0.75) * u;
     c.save();
     if (root.ART) {
       // Un vieux parchemin cloué au mur : ombre franche, bords d'encre, coins vieillis.

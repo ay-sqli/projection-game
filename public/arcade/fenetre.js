@@ -191,7 +191,7 @@
         c.fillStyle = LAYERS[i];
         c.beginPath();
         c.moveTo(0, A.H);
-        for (var x = 0; x <= A.W + 10; x += 0.4 * u) {
+        for (var x = 0; x <= A.W + 0.4 * u; x += 0.4 * u) {
           var y = base - hl.amp * (1.5 + Math.sin(x / u * 0.35 * hl.f + hl.ph) + 0.5 * Math.sin(x / u * 0.9 * hl.f + hl.ph * 2));
           c.lineTo(x, y);
         }

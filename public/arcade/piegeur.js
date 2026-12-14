@@ -346,7 +346,15 @@
         for (var i = 0; i < MAX_CHARGES; i++) label += i < S.charges ? '●' : '○';
         X.text(c, label, tp.x, tp.y + 0.9 * u, 0.26 * u, 'center', tp.color);
       }
-      X.text(c, Math.ceil(Math.max(0, S.roundT)) + ' s', A.W - 0.35 * A.u, 1.15 * u, 0.4 * u, 'right', S.roundT < 8 ? '#ff8a8a' : '#fff4c2');
+      var secs = Math.ceil(Math.max(0, S.roundT));
+      if (root.ART) {
+        // Même étiquette que le chrono des autres jeux, sous le nom du jeu.
+        root.ART.badge(c, A.W - 0.35 * u, 1.27 * u, '⏱ ' + secs + ' s', {
+          size: 0.28 * u, align: 'right', display: true, bg: S.roundT < 8 ? '#ff4a4a' : '#ffd426'
+        });
+      } else {
+        X.text(c, secs + ' s', A.W - 0.35 * A.u, 1.15 * u, 0.4 * u, 'right', S.roundT < 8 ? '#ff8a8a' : '#fff4c2');
+      }
     },
     hudLine: function () {
       return 'Manche ' + A.round + '/' + totalRounds() + ' · ' + (S.trapper ? 'Piégeur : J' + S.trapper.n : 'Piégeur : l\'ordinateur');
@@ -384,6 +392,8 @@
     var x = S.goal.x;
     var y = S.goal.y;
     var top = y - 1.5 * u;
+    // Près du bord droit, le drapeau flotte vers la gauche pour rester visible.
+    var side = x > A.W - 1.1 * u ? -1 : 1;
     c.save();
     c.fillStyle = 'rgba(0,0,0,0.3)';
     c.beginPath();
@@ -408,12 +418,13 @@
       var wave = Math.sin(A.t * 6 - i * 0.9) * 0.05 * u * (i / cols);
       for (var j = 0; j < rows; j++) {
         c.fillStyle = (i + j) % 2 ? '#020203' : '#ffffff';
-        c.fillRect(x + 0.04 * u + (i * fw) / cols, top + 0.05 * u + wave + (j * fh) / rows, fw / cols + 0.5, fh / rows + 0.5);
+        var fx = side > 0 ? x + 0.04 * u + (i * fw) / cols : x - 0.04 * u - ((i + 1) * fw) / cols;
+        c.fillRect(fx, top + 0.05 * u + wave + (j * fh) / rows, fw / cols + 0.5, fh / rows + 0.5);
       }
     }
     c.strokeStyle = '#020203';
     c.lineWidth = 0.03 * u;
-    c.strokeRect(x + 0.04 * u, top + 0.05 * u, fw, fh);
+    c.strokeRect(side > 0 ? x + 0.04 * u : x - 0.04 * u - fw, top + 0.05 * u, fw, fh);
     c.restore();
   }
 

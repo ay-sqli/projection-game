@@ -705,6 +705,14 @@
     // L'arène : un ciel de nuit, une grande lune, et les meubles en plateformes lumineuses.
     function drawStage(c, u) {
       var sky = cfg.sky || ['#140f2e', '#3b2a7a', '#ff7a59'];
+      if (root.ART) {
+        // Le ciel peint (étoiles, lune, montagnes, colonnes d'un vieux temple), puis les meubles
+        // en vraies plateformes de pierre, d'herbe ou de glace selon l'arène, liseré lumineux en plus.
+        root.ART.backdrop(c, A, 'arene', { key: A.id, sky: sky, moon: cfg.moon });
+        X.drawShapes(c, { art: cfg.art || 'pave', key: 'arene' });
+        drawRims(c, u);
+        return;
+      }
       var g = c.createLinearGradient(0, 0, 0, A.H);
       g.addColorStop(0, sky[0]);
       g.addColorStop(0.65, sky[1]);
@@ -732,6 +740,34 @@
         fill: function (pc) { return WORLD.HAZARD[pc.mat] ? 'rgba(255,90,40,0.85)' : pc.mat === 'trampo' ? '#ff4a4a' : '#2a2050'; },
         stroke: cfg.edge || '#5ff2ff', width: 0.08 * u, glow: 12
       });
+    }
+
+    // Un liseré lumineux à la couleur de l'arène, seulement sur le dessus des plateformes
+    // (là où l'on se bat), pas autour de l'eau ni du sol de secours.
+    function drawRims(c, u) {
+      var w = A.world;
+      if (!w) return;
+      c.save();
+      c.strokeStyle = cfg.edge || '#5ff2ff';
+      c.shadowColor = c.strokeStyle;
+      c.shadowBlur = 10;
+      c.lineWidth = Math.max(1.5, 0.045 * u);
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.globalAlpha = 0.8;
+      for (var i = 0; i < w.pieces.length; i++) {
+        var pc = w.pieces[i];
+        if (pc.id === '__sol' || WORLD.HAZARD[pc.mat] || pc.gone) continue;
+        for (var k = 0; k < pc.tops.length; k++) {
+          var ch = pc.tops[k];
+          if (ch.length < 2) continue;
+          c.beginPath();
+          c.moveTo(ch[0][0], ch[0][1] + 0.02 * u);
+          for (var j = 1; j < ch.length; j++) c.lineTo(ch[j][0], ch[j][1] + 0.02 * u);
+          c.stroke();
+        }
+      }
+      c.restore();
     }
 
     function frameFor(f) {

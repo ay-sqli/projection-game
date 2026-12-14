@@ -19,6 +19,7 @@
     lives: LIVES,
     goText: 'Éjectez-vous !',
     sky: ['#0a1630', '#20307a', '#5ff2ff'],
+    art: 'neige',
     edge: '#ff7ad9',
     moon: '#d8f6ff',
     pickSub: function (E) {
