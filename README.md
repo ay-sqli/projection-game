@@ -67,6 +67,7 @@ Dans la télécommande, en mode Jeu, « Moment de la journée » choisit l'ambia
 ## Organisation du code
 
 - `public/` : le site, publié tel quel sur GitHub Pages.
+  - `theme.css` : la charte graphique « arcade moderne » (couleurs, polices, composants), partagée par toutes les pages. `charte.html` : l'audit UX/UI et la charte, avec ses composants en vrai (https://ay-sqli.github.io/projection-game/charte.html).
   - `index.html`, `projector.js` : l'écran du projecteur.
   - `remote.html`, `remote.js` : la télécommande. `manette.html`, `manette.js` : la manette du jeu.
   - `net.js` : la connexion entre les pages (WebSocket avec le PC, WebRTC sans PC).
@@ -81,4 +82,4 @@ Dans la télécommande, en mode Jeu, « Moment de la journée » choisit l'ambia
 ## Crédits
 
 - Sons : Pixabay, voir [public/game/sounds/CREDITS.md](public/game/sounds/CREDITS.md).
-- Bibliothèques incluses : voir [public/vendor/LICENSES.md](public/vendor/LICENSES.md).
+- Bibliothèques et polices incluses : voir [public/vendor/LICENSES.md](public/vendor/LICENSES.md).

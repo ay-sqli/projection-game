@@ -171,7 +171,7 @@
       c.restore();
       if (last) {
         c.fillStyle = 'rgba(255,190,80,0.95)';
-        c.font = Math.round(GH * 0.04) + 'px system-ui, sans-serif';
+        c.font = Math.round(GH * 0.04) + 'px "Space Grotesk", system-ui, sans-serif';
         c.textAlign = 'right';
         c.textBaseline = 'bottom';
         c.fillText('hauteur de tes yeux', wall.gx + wall.gw - GH * 0.03, y - GH * 0.01);

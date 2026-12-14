@@ -477,7 +477,7 @@
     }
     if (!L.live) {
       c.fillStyle = 'rgba(255,255,255,0.35)';
-      c.font = Math.round(H * 0.022) + 'px system-ui, sans-serif';
+      c.font = Math.round(H * 0.022) + 'px "Space Grotesk", system-ui, sans-serif';
       c.textAlign = 'center';
       c.fillText('Rythme de démonstration · active le micro sur le téléphone (ou touche M)', W / 2, H - H * 0.1);
     }
@@ -499,7 +499,7 @@
       stepParts(dt);
       if (!AM.outlines.length && a.effect !== 'aurore') {
         c.fillStyle = 'rgba(255,255,255,0.6)';
-        c.font = Math.round(H * 0.03) + 'px system-ui, sans-serif';
+        c.font = Math.round(H * 0.03) + 'px "Space Grotesk", system-ui, sans-serif';
         c.textAlign = 'center';
         c.fillText('Pose des formes en mode Calage : l\'ambiance suit leurs contours.', W / 2, H / 2);
         return;

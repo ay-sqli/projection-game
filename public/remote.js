@@ -8,7 +8,9 @@
   const $ = (id) => document.getElementById(id);
   const pad = $('pad');
   const pctx = pad.getContext('2d');
-  const COLORS = { selected: '#f0a020', locked: '#2fbf98', idle: '#6f7886' };
+  // Mêmes couleurs que sur le mur (projector.js) : vert acide = en cours, rose = validée, lavande = au repos.
+  const COLORS = { selected: '#d8ef00', locked: '#fb73ff', idle: '#8f95c9', frame: '#5ff2ff', ink: '#020203', cream: '#f2eede', dim: '#b4bcf0' };
+  const FONT = '"Space Grotesk", system-ui, sans-serif';
   const HIT_RADIUS = 30; // en pixels de la mini-vue : assez large pour un doigt
   const FINE_GAIN = 0.2;
 
@@ -85,6 +87,7 @@
   function render() {
     $('conn').classList.toggle('on', connected);
     $('conn').setAttribute('aria-label', connected ? 'Connecté' : 'Déconnecté');
+    $('connText').textContent = connected ? 'En ligne' : 'Hors ligne';
     if (!state) {
       $('hint').textContent = NET.problem('remote') || 'Connexion au projecteur…';
       return;
@@ -106,6 +109,9 @@
     const ambient = state.mode === 'ambiance';
     document.body.classList.toggle('viewing', viewing);
     document.body.classList.toggle('arcading', arcading);
+    // Mode jeu : deux onglets, le terrain (forme par forme, sur la mini-vue) et la partie (règles, météo…).
+    document.body.classList.toggle('party', playing && worldTab === 'party');
+    $('worldTabs').hidden = !playing;
     $('controls').hidden = !editing;
     $('world').hidden = !playing;
     $('viewPanel').hidden = !viewing;
@@ -151,8 +157,12 @@
   }
 
   function setToggle(id, on) {
-    $(id).classList.toggle('on', on);
-    $(id).setAttribute('aria-pressed', on ? 'true' : 'false');
+    setToggleEl($(id), on);
+  }
+
+  function setToggleEl(el, on) {
+    el.classList.toggle('on', on);
+    el.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
 
   // Mesures que l'on peut entrer pour chaque type de forme, en centimètres.
@@ -202,6 +212,16 @@
     roi: 'Roi de l\'étagère : reste seul sur la forme couronnée pour marquer. 20 secondes pour gagner.'
   };
   let worldBuilt = false;
+  let worldTab = 'shape';
+
+  document.querySelectorAll('#worldTabs button').forEach((b) => {
+    b.onclick = () => {
+      worldTab = b.dataset.tab;
+      buzz();
+      render();
+      window.scrollTo(0, 0);
+    };
+  });
 
   function buildWorldPanel() {
     if (worldBuilt) return;
@@ -224,6 +244,7 @@
     for (const deco of WORLD.DECOS) {
       const b = document.createElement('button');
       b.dataset.deco = deco;
+      b.className = 'toggle';
       b.textContent = WORLD.DECO_LABELS[deco];
       b.onclick = () => {
         const s = selShape();
@@ -237,6 +258,7 @@
     for (const [key, label] of GAME_TOGGLES) {
       const b = document.createElement('button');
       b.dataset.key = key;
+      b.className = 'toggle';
       b.textContent = label;
       b.onclick = () => {
         if (state) send({ t: 'gameSet', [key]: !WORLD.cleanSettings(state.game)[key] });
@@ -310,11 +332,15 @@
       b.disabled = !s || isFace;
     });
     document.querySelectorAll('#decos button').forEach((b) => {
-      b.classList.toggle('on', decorable && !!g.deco[b.dataset.deco]);
+      setToggleEl(b, decorable && !!g.deco[b.dataset.deco]);
       b.disabled = !decorable;
     });
     const settings = WORLD.cleanSettings(state.game);
-    document.querySelectorAll('#gameToggles button').forEach((b) => b.classList.toggle('on', !!settings[b.dataset.key]));
+    document.querySelectorAll('#gameToggles button').forEach((b) => setToggleEl(b, !!settings[b.dataset.key]));
+    document.querySelectorAll('#worldTabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === worldTab));
+    document.querySelectorAll('#world .pane').forEach((p) => {
+      p.hidden = p.dataset.pane !== worldTab;
+    });
     document.querySelectorAll('#sizeSeg button').forEach((b) => b.classList.toggle('on', settings.size === b.dataset.size));
     document.querySelectorAll('#timeSeg button').forEach((b) => b.classList.toggle('on', settings.time === b.dataset.time));
     document.querySelectorAll('#gameModeSeg button').forEach((b) => b.classList.toggle('on', settings.mode === b.dataset.mode));
@@ -601,7 +627,7 @@
     const box = mapBox || mapBoxFor(room, eye);
     const at = (x, z) => [padW / 2 + (x - box.cx) * box.scale, padH / 2 + (z - box.cz) * box.scale];
     // Quadrillage tous les 0,5 hauteur de cadre.
-    pctx.strokeStyle = '#1b1b22';
+    pctx.strokeStyle = '#2c2456';
     pctx.lineWidth = 1;
     pctx.beginPath();
     for (let x = Math.floor((box.cx - padW / 2 / box.scale) * 2) / 2; x < box.cx + padW / 2 / box.scale; x += 0.5) {
@@ -621,7 +647,7 @@
       return [w.o[0] + w.w * w.d[0], 0, w.o[2] + w.w * w.d[2]];
     })()];
     const pe = at(eye[0], eye[2]);
-    pctx.fillStyle = 'rgba(240,160,32,0.10)';
+    pctx.fillStyle = 'rgba(255,212,38,0.14)';
     pctx.beginPath();
     pctx.moveTo(pe[0], pe[1]);
     ends.forEach((q) => {
@@ -631,7 +657,7 @@
     pctx.closePath();
     pctx.fill();
     // Murs.
-    pctx.strokeStyle = '#5fd3ff';
+    pctx.strokeStyle = COLORS.frame;
     pctx.lineWidth = 4;
     pctx.lineCap = 'round';
     pctx.beginPath();
@@ -672,8 +698,8 @@
       // Cube.
       const c = at(0, 0.75);
       const half = 0.16 * box.scale;
-      pctx.fillStyle = '#2f6f8f';
-      pctx.strokeStyle = '#9fe6ff';
+      pctx.fillStyle = '#3d8bff';
+      pctx.strokeStyle = '#a8ecff';
       pctx.lineWidth = 1.5;
       pctx.fillRect(c[0] - half, c[1] - half, half * 2, half * 2);
       pctx.strokeRect(c[0] - half, c[1] - half, half * 2, half * 2);
@@ -683,16 +709,16 @@
     pctx.beginPath();
     pctx.arc(pe[0], pe[1], 9, 0, Math.PI * 2);
     pctx.fill();
-    pctx.strokeStyle = '#1a1200';
+    pctx.strokeStyle = COLORS.ink;
     pctx.lineWidth = 2;
     pctx.stroke();
-    pctx.fillStyle = '#e8e8ee';
-    pctx.font = '600 13px system-ui, sans-serif';
+    pctx.fillStyle = COLORS.cream;
+    pctx.font = '700 13px ' + FONT;
     pctx.textAlign = 'center';
     pctx.fillText('toi', pe[0], pe[1] + 24 > padH - 4 ? pe[1] - 14 : pe[1] + 24);
     pctx.textAlign = 'left';
-    pctx.fillStyle = '#8a8a96';
-    pctx.font = '12px system-ui, sans-serif';
+    pctx.fillStyle = COLORS.dim;
+    pctx.font = '500 12px ' + FONT;
     pctx.fillText('Vu de dessus · glisse pour bouger ton œil', 8, padH - 8);
     if (!mapBox) lastBox = box;
   }
@@ -880,7 +906,7 @@
     if (!padW) return;
     const dpr = pad.width / padW;
     pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    pctx.fillStyle = '#101014';
+    pctx.fillStyle = '#140f2e';
     pctx.fillRect(0, 0, padW, padH);
     if (!state) return;
     if (isEyeMap()) {
@@ -892,7 +918,7 @@
     // Mode jeu : chaque forme prend la couleur de sa matière ; les faces de jeu, en pointillés, cadrent le jeu.
     if (state.mode === 'game' || state.mode === 'ambiance' || state.mode === 'arcade') {
       pctx.setLineDash([5, 4]);
-      pctx.strokeStyle = '#5fd3ff';
+      pctx.strokeStyle = COLORS.frame;
       pctx.lineWidth = 1.5;
       for (const s of state.shapes) {
         if (s.type !== 'face') continue;
@@ -936,7 +962,7 @@
       const tpl = TEMPLATES[s.type];
       if (!tpl) continue;
       const isSel = s.id === state.sel.shape;
-      const color = isSel && !s.locked ? COLORS.selected : s.type === 'face' ? '#5fd3ff' : s.locked ? COLORS.locked : COLORS.idle;
+      const color = isSel && !s.locked ? COLORS.selected : s.type === 'face' ? COLORS.frame : s.locked ? COLORS.locked : COLORS.idle;
 
       pctx.strokeStyle = color;
       pctx.lineWidth = isSel ? 2 : 1.25;
@@ -957,8 +983,8 @@
 
       // Lettres des trois arêtes à mesurer, comme sur le mur.
       if (isSel && tpl.axes) {
-        pctx.fillStyle = '#e8e8ee';
-        pctx.font = '600 13px system-ui, sans-serif';
+        pctx.fillStyle = COLORS.cream;
+        pctx.font = '700 13px ' + FONT;
         for (const axis of tpl.axes) {
           const a = at(s.points[axis[0]]);
           const b = at(s.points[axis[1]]);
@@ -974,7 +1000,7 @@
         pctx.arc(q[0], q[1], active ? 7 : 4, 0, Math.PI * 2);
         pctx.fill();
         if (active) {
-          pctx.strokeStyle = '#e8e8ee';
+          pctx.strokeStyle = COLORS.cream;
           pctx.lineWidth = 2;
           pctx.stroke();
         }
@@ -1241,11 +1267,14 @@
     send({ t: 'lock', locked: !s.locked });
     buzz();
   };
-  $('rename').onclick = () => {
+  $('rename').onclick = async () => {
     const s = selShape();
     if (!s) return;
-    const name = prompt('Nom de la forme', s.name);
-    if (name && name.trim()) send({ t: 'rename', name: name.trim() });
+    const name = await ask({
+      title: 'Renommer la forme', value: s.name, placeholder: 'Nom de la forme', ok: 'Renommer',
+      check: (v) => (v ? '' : 'Écris un nom.')
+    });
+    if (name) send({ t: 'rename', name: name });
   };
   $('addPt').onclick = () => {
     send({ t: 'addPoint' });
@@ -1256,10 +1285,70 @@
     buzz();
   };
 
-  $('del').onclick = () => {
+  $('del').onclick = async () => {
     const s = selShape();
-    if (s && confirm('Supprimer « ' + s.name + ' » ?')) send({ t: 'delete' });
+    if (!s) return;
+    const ok = await ask({
+      title: 'Supprimer « ' + s.name + ' » ?', text: 'La forme et ses réglages seront effacés de ce profil, sans retour possible.',
+      ok: 'Supprimer', danger: true
+    });
+    const still = selShape();
+    if (ok && still && still.id === s.id) send({ t: 'delete' });
   };
+
+  // ---------- fenêtre de question : remplace les fenêtres prompt, confirm et alert du navigateur ----------
+
+  let dlgDone = null;
+  // opts : title, text, value (avec un champ texte si elle est donnée), placeholder, ok, danger,
+  // check(valeur) → message d'erreur, ou '' si c'est bon. Résout la valeur (ou true), ou null si on annule.
+  function ask(opts) {
+    if (dlgDone) dlgDone(false);
+    return new Promise((resolve) => {
+      const input = $('dlgInput');
+      const withInput = opts.value !== undefined;
+      $('dlgTitle').textContent = opts.title;
+      $('dlgText').textContent = opts.text || '';
+      $('dlgText').hidden = !opts.text;
+      input.hidden = !withInput;
+      input.value = withInput ? opts.value : '';
+      input.placeholder = opts.placeholder || '';
+      $('dlgError').textContent = '';
+      $('dlgOk').textContent = opts.ok || 'OK';
+      $('dlgOk').className = opts.danger ? 'danger-fill' : 'primary';
+      $('dialog').hidden = false;
+      if (withInput) {
+        setTimeout(() => {
+          input.focus();
+          input.select();
+        }, 30);
+      }
+      dlgDone = (ok) => {
+        const value = withInput ? input.value.trim() : true;
+        if (ok && opts.check) {
+          const err = opts.check(value);
+          if (err) {
+            $('dlgError').textContent = err;
+            if (withInput) input.focus();
+            return;
+          }
+        }
+        $('dialog').hidden = true;
+        dlgDone = null;
+        resolve(ok ? value : null);
+      };
+    });
+  }
+  $('dlgForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (dlgDone) dlgDone(true);
+  });
+  $('dlgCancel').onclick = () => dlgDone && dlgDone(false);
+  $('dlgInput').addEventListener('input', () => {
+    $('dlgError').textContent = '';
+  });
+  $('dialog').addEventListener('click', (e) => {
+    if (e.target === $('dialog') && dlgDone) dlgDone(false);
+  });
 
   // ---------- panneaux : ajouter une forme, changer de profil ----------
 
@@ -1450,14 +1539,16 @@
     items.push({
       label: 'Nouveau profil…',
       hint: 'Un profil par emplacement du projecteur',
-      action: () => {
-        const name = (prompt('Nom du nouveau profil (par exemple Lit ou Bureau)') || '').trim();
-        if (!name) return;
-        if (!/^[\p{L}\p{N} _-]{1,40}$/u.test(name)) {
-          alert('Utilise seulement des lettres, des chiffres, des espaces et des tirets (40 caractères au plus).');
-          return;
-        }
-        send({ t: 'profile', name: name });
+      action: async () => {
+        const name = await ask({
+          title: 'Nouveau profil', text: 'Un profil par emplacement du projecteur, par exemple Lit ou Bureau.',
+          value: '', placeholder: 'Nom du profil', ok: 'Créer',
+          check: (v) => {
+            if (!v) return 'Écris un nom.';
+            return /^[\p{L}\p{N} _-]{1,40}$/u.test(v) ? '' : 'Seulement des lettres, des chiffres, des espaces et des tirets (40 caractères au plus).';
+          }
+        });
+        if (name) send({ t: 'profile', name: name });
       }
     });
     openSheet('Profils', items);

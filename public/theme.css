@@ -1,0 +1,500 @@
+/* Charte « Arcade moderne » : couleurs, polices et composants partagés par la télécommande, la manette,
+   l'écran du projecteur et la page charte.html. Fond clair en dégradé mauve, bleu et cyan, avec une grille
+   en perspective ; boutons aux cinq couleurs des boutons de borne (rouge, orange, jaune, vert, bleu) ;
+   texte très gras, contours noirs épais et ombres franches, comme un autocollant. */
+
+@font-face {
+  font-family: 'Unbounded';
+  src: url(vendor/fonts/unbounded-latin-wght-normal.woff2) format('woff2');
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url(vendor/fonts/space-grotesk-latin-wght-normal.woff2) format('woff2');
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Fond : mauve en haut, bleu au milieu, cyan en bas */
+  --mauve: #d9c9ff;
+  --peri: #b9c8ff;
+  --cyan: #a8ecff;
+
+  /* Les cinq boutons de borne. -lo : le flanc du bouton, plus foncé. */
+  --red: #ff4a4a;     --red-lo: #b8191f;
+  --orange: #ff9124;  --orange-lo: #b35600;
+  --yellow: #ffd426;  --yellow-lo: #a88400;
+  --green: #2fd16a;   --green-lo: #0b8a3e;
+  --blue: #3d8bff;    --blue-lo: #1450c0;
+  /* Les cinq couleurs côte à côte : la bande de la borne */
+  --stripes: linear-gradient(90deg, var(--red) 0 20%, var(--orange) 20% 40%, var(--yellow) 40% 60%, var(--green) 60% 80%, var(--blue) 80%);
+
+  --white: #ffffff;
+  --ink: #020203;     /* contours, ombres et texte sur les boutons de couleur */
+
+  /* Écran : la mini-vue du mur et les écrans des bornes restent sombres, comme la projection */
+  --screen: #140f2e;
+
+  /* Couleurs de fonction sur le mur (et sur les écrans sombres) */
+  --frame: #5ff2ff;   /* cadres de jeu */
+  --done: #fb73ff;    /* forme validée */
+  --idle: #8f95c9;    /* forme au repos */
+  /* Les mêmes, assez foncées pour du texte sur fond clair */
+  --frame-ink: #00728c;
+  --done-ink: #a0128f;
+  --danger: var(--red);
+  --danger-ink: #c4162a;
+  --ok: var(--green);
+  --ok-ink: #0a7a3d;
+
+  /* Joueurs J1 à J4 : les mêmes couleurs que leurs repères sur le mur */
+  --p1: #ffd23f;
+  --p2: #ff5a5f;
+  --p3: #4da3ff;
+  --p4: #5ee07a;
+
+  /* Rôles */
+  --surface: var(--white);
+  --surface-2: #efe9ff;  /* bouton blanc enfoncé */
+  --sunk: #e2d9ff;       /* creux : champs, pastilles */
+  --text: #1b1240;
+  --text-dim: #463d7a;
+  --label: #4b25b0;
+  --select: var(--yellow);
+
+  /* Typographie */
+  --font-display: 'Unbounded', 'Arial Black', Impact, system-ui, sans-serif;
+  --font-body: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  /* Formes */
+  --bw: 3px;          /* contour encre */
+  --r-sm: 8px;
+  --r: 14px;
+  --r-lg: 20px;
+  --lift: 4px;        /* hauteur de l'ombre franche sous un bouton */
+}
+
+/* ---------- fond : dégradé mauve, bleu, cyan et grille blanche en perspective ---------- */
+
+html.retro {
+  background: linear-gradient(180deg, var(--mauve) 0%, var(--peri) 48%, var(--cyan) 100%) fixed var(--peri);
+}
+html.retro body { background: transparent; }
+html.retro body::before {
+  content: '';
+  position: fixed;
+  left: -60%;
+  right: -60%;
+  bottom: -2px;
+  height: 46vh;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.85) 2px, transparent 2px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.85) 2px, transparent 2px);
+  background-size: 56px 56px;
+  background-position: center bottom;
+  transform: perspective(260px) rotateX(58deg);
+  transform-origin: 50% 100%;
+  -webkit-mask-image: linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.5) 45%, transparent 95%);
+  mask-image: linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.5) 45%, transparent 95%);
+}
+
+/* ---------- base ---------- */
+
+.retro *, .retro *::before, .retro *::after { box-sizing: border-box; }
+.retro body {
+  margin: 0;
+  color: var(--text);
+  font: 500 16px/1.35 var(--font-body);
+  -webkit-tap-highlight-color: transparent;
+}
+.display {
+  font-family: var(--font-display);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+
+/* ---------- boutons ---------- */
+
+/* Bouton neutre : blanc, contour encre, ombre franche dessous */
+.retro button,
+.retro .btn {
+  font: 600 15px/1.15 var(--font-body);
+  color: var(--text);
+  background: var(--surface);
+  border: var(--bw) solid var(--ink);
+  border-radius: var(--r);
+  box-shadow: 0 var(--lift) 0 var(--ink);
+  min-height: 48px;
+  padding: 0 14px;
+  margin-bottom: var(--lift);
+  cursor: pointer;
+  transition: transform 0.06s ease-out, box-shadow 0.06s ease-out, background-color 0.12s;
+}
+.retro button:active:not(:disabled),
+.retro .btn:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--ink);
+  filter: brightness(0.93);
+}
+.retro button:disabled { opacity: 0.4; cursor: default; }
+.retro button:focus-visible,
+.retro .btn:focus-visible,
+.retro input:focus-visible {
+  outline: 3px solid var(--blue-lo);
+  outline-offset: 2px;
+}
+
+/* Les cinq couleurs, chacune avec un sens (texte encre : contraste de 6 à 14 pour 1) */
+.retro .c-red { background: var(--red); color: var(--ink); }
+.retro .c-orange { background: var(--orange); color: var(--ink); }
+.retro .c-yellow { background: var(--yellow); color: var(--ink); }
+.retro .c-green { background: var(--green); color: var(--ink); }
+.retro .c-blue { background: var(--blue); color: var(--ink); }
+
+/* Vert : l'action principale (lancer, valider) */
+.retro button.primary,
+.retro .btn.primary {
+  background: var(--green);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+/* Rouge : ce qui efface ou arrête (une fenêtre demande toujours confirmation) */
+.retro button.danger,
+.retro button.danger-fill {
+  background: var(--red);
+  color: var(--ink);
+}
+.retro button.danger-fill {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 14px;
+  text-transform: uppercase;
+}
+
+/* Jaune : l'option choisie (une seule parmi plusieurs) */
+.retro .seg button.on,
+.retro .chip.on,
+.retro .grid button.on,
+.retro .choices button.on,
+.retro .list button.on,
+.retro .item.on {
+  background: var(--yellow);
+  color: var(--ink);
+}
+.retro .list button.on small,
+.retro .item.on small { color: #4a3a00; }
+
+/* Bleu : un interrupteur allumé, avec son voyant vert */
+.retro button.toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.retro button.toggle::before {
+  content: '';
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 2px solid var(--ink);
+  background: #cfc8ea;
+}
+.retro button.toggle.on,
+.retro .grid button.toggle.on {
+  background: var(--blue);
+  color: var(--ink);
+}
+.retro button.toggle.on::before {
+  background: #8dffb4;
+  box-shadow: 0 0 8px #8dffb4, 0 0 2px #fff;
+}
+
+/* ---------- groupes de boutons ---------- */
+
+/* Sélecteur en barre : options collées dans un même cadre encre */
+.retro .seg {
+  display: flex;
+  border: var(--bw) solid var(--ink);
+  border-radius: var(--r);
+  box-shadow: 0 var(--lift) 0 var(--ink);
+  overflow: hidden;
+  margin-bottom: var(--lift);
+  background: var(--surface);
+}
+.retro .seg button {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  margin: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  background: transparent;
+}
+.retro .seg button + button { border-left: var(--bw) solid var(--ink); }
+.retro .seg button:active:not(:disabled) { transform: none; box-shadow: none; background: var(--surface-2); }
+.retro .seg button.on:active { background: #ffe066; }
+
+/* Tuiles de choix : une grille de boutons, pour les listes de plus de trois options */
+.retro .choices,
+.retro .grid {
+  display: grid;
+  gap: 6px 8px;
+}
+.retro .choices { grid-template-columns: repeat(3, 1fr); }
+.retro .grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
+.retro .choices button,
+.retro .grid button {
+  min-height: 46px;
+  padding: 4px 6px;
+  font-size: 14px;
+  line-height: 1.1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+}
+
+/* Puces (formes) */
+.retro .chip { font-size: 14px; min-height: 42px; }
+
+/* ---------- textes ---------- */
+
+.retro .label {
+  font: 700 11px/1.2 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--label);
+  margin: 6px 0 0;
+}
+.retro .label strong { color: var(--text); font-weight: 800; }
+.retro .hint {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.retro .hint:empty { display: none; }
+
+/* Message d'alerte : bande à rayures de chantier, texte encre sur jaune */
+.retro .warn {
+  margin: 0;
+  padding: 10px 12px 10px 22px;
+  border: var(--bw) solid var(--ink);
+  border-radius: var(--r);
+  background:
+    repeating-linear-gradient(-45deg, var(--ink) 0 6px, var(--yellow) 6px 12px) left / 12px 100% no-repeat,
+    var(--yellow);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 var(--lift) 0 var(--ink);
+}
+
+/* ---------- voyant de connexion ---------- */
+
+.retro .led-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding: 0 10px;
+  min-height: 34px;
+  border: var(--bw) solid var(--ink);
+  border-radius: 999px;
+  background: var(--surface);
+  font: 700 10px/1 var(--font-display);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--danger-ink);
+}
+.retro .led-pill::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: var(--red);
+  box-shadow: 0 0 6px var(--red);
+}
+.retro .led-pill.on { color: var(--ok-ink); }
+.retro .led-pill.on::before { background: var(--green); box-shadow: 0 0 6px var(--green); }
+
+/* ---------- logo : le fronton bleu de la borne, avec sa bande aux cinq couleurs ---------- */
+
+.retro .marquee {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 14px 18px 24px;
+  border: var(--bw) solid var(--ink);
+  border-radius: var(--r-lg);
+  background: linear-gradient(180deg, #74aaff 0%, var(--blue) 55%, #2d78f0 100%);
+  box-shadow: 0 6px 0 var(--ink), inset 0 3px 0 rgba(255, 255, 255, 0.4);
+}
+.retro .marquee::after,
+.retro .stripes {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 10px;
+  background: var(--stripes);
+  border-top: var(--bw) solid var(--ink);
+}
+.retro .marquee h1,
+.retro .logo {
+  margin: 0;
+  font: 900 30px/1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  color: var(--white);
+  -webkit-text-stroke: 2px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 3px 3px 0 var(--ink);
+}
+
+/* Écran clair (score, messages) : verre cyan pâle à lignes fines, cerclé de bleu */
+.retro .lcd {
+  background:
+    repeating-linear-gradient(0deg, rgba(27, 18, 64, 0.045) 0 2px, transparent 2px 4px),
+    linear-gradient(180deg, #f6feff 0%, #d4f6ff 100%);
+  color: var(--ink);
+  border: var(--bw) solid var(--ink);
+  border-radius: 16px;
+  box-shadow: 0 0 0 5px var(--blue), 0 0 0 8px var(--ink), inset 0 0 0 2px #fff;
+}
+
+/* ---------- panneaux du bas et fenêtres ---------- */
+
+.retro .sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(27, 18, 64, 0.5);
+}
+.retro .sheet[hidden] { display: none; }
+.retro .sheet.center { align-items: center; padding: 16px; }
+.retro .sheetBody {
+  width: 100%;
+  max-width: 560px;
+  max-height: 85vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px 16px;
+  background: linear-gradient(180deg, var(--white), #f4f0ff);
+  border: var(--bw) solid var(--ink);
+  border-bottom: 0;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  box-shadow: 0 -4px 0 var(--blue);
+}
+.retro .sheet.center .sheetBody {
+  border-bottom: var(--bw) solid var(--ink);
+  border-radius: var(--r-lg);
+  box-shadow: 0 0 0 4px var(--blue), 0 0 0 7px var(--ink), 0 10px 0 7px var(--ink);
+  max-width: 420px;
+}
+.retro .sheetBody h2 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 -16px 4px;
+  padding: 14px 16px 12px;
+  font: 800 15px/1.25 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  background: var(--blue);
+  border-bottom: var(--bw) solid var(--ink);
+}
+
+.retro input {
+  font: inherit;
+  color: var(--text);
+  background: var(--white);
+  border: var(--bw) solid var(--ink);
+  border-radius: var(--r-sm);
+  min-height: 48px;
+  padding: 0 12px;
+  -webkit-user-select: text;
+  user-select: text;
+  box-shadow: inset 0 3px 0 rgba(27, 18, 64, 0.12);
+}
+
+/* ---------- bouton d'arcade : un capuchon qui s'enfonce dans son anneau noir ---------- */
+
+.retro .housing {
+  display: inline-flex;
+  border-radius: 50%;
+  background: var(--ink);
+  padding: 5px 5px 10px;
+  box-shadow: 0 0 0 5px var(--sunk), 0 0 0 8px var(--ink);
+}
+/* Anneau à la couleur du joueur (--me : J1 jaune, J2 rouge, J3 bleu, J4 vert) */
+.retro .housing.me { box-shadow: 0 0 0 5px var(--me, var(--sunk)), 0 0 0 8px var(--ink); }
+.retro .act {
+  --d: 110px;
+  /* Bleu par défaut ; .red .orange .yellow .green pour les autres boutons de la borne */
+  --c: var(--blue); --hi: #cfe2ff; --lo: #1f6ff0; --side: var(--blue-lo);
+  width: var(--d);
+  height: var(--d);
+  min-width: 76px;
+  min-height: 76px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--ink);
+  font: 900 calc(max(var(--d), 76px) * 0.115)/1.05 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  background: radial-gradient(circle at 50% 30%, var(--hi) 0 14%, var(--c) 52%, var(--lo) 100%);
+  box-shadow: 0 7px 0 var(--side), inset 0 -5px 0 rgba(0, 0, 0, 0.16), inset 0 3px 0 rgba(255, 255, 255, 0.55);
+  transition: transform 0.05s ease-out, box-shadow 0.05s ease-out, filter 0.05s;
+}
+.retro .act.big {
+  --d: 150px;
+  min-width: 100px;
+  min-height: 100px;
+  font-size: calc(max(var(--d), 100px) * 0.12);
+}
+.retro .act.red { --c: var(--red); --hi: #ffd0d0; --lo: #e8282e; --side: var(--red-lo); }
+.retro .act.orange { --c: var(--orange); --hi: #ffe0bd; --lo: #f27500; --side: var(--orange-lo); }
+.retro .act.yellow { --c: var(--yellow); --hi: #fff6c4; --lo: #f0b800; --side: var(--yellow-lo); }
+.retro .act.green { --c: var(--green); --hi: #c8f8d8; --lo: #15b552; --side: var(--green-lo); }
+.retro .act.on,
+.retro .act:active:not(:disabled) {
+  transform: translateY(6px);
+  box-shadow: 0 1px 0 var(--side), inset 0 4px 10px rgba(0, 0, 0, 0.25);
+  filter: brightness(1.08) saturate(1.1);
+}
+
+/* ---------- mouvement ---------- */
+
+@keyframes retro-blink { 50% { opacity: 0; } }
+@keyframes retro-bob { 50% { transform: translateY(-3px); } }
+.retro .blink { animation: retro-blink 1.1s steps(1) infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .retro *, .retro *::before, .retro *::after { animation: none !important; transition: none !important; }
+}

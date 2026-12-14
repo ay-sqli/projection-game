@@ -1,152 +1,255 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" class="retro">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#0b0b0d">
+<meta name="theme-color" content="#d9c9ff">
 <title>Manette du jeu</title>
+<link rel="stylesheet" href="theme.css">
 <style>
-  /* Interface sombre : le téléphone ne doit pas éclairer la pièce pendant le jeu. */
-  :root {
-    --bg: #0b0b0d; --panel: #17171c; --panel2: #23232b; --line: #2e2e38;
-    --text: #d4d4dc; --dim: #85858f; --amber: #f0a020; --teal: #2fbf98; --red: #e8505b; --gold: #f5c518;
-    --me: var(--amber); /* couleur du joueur, comme son repère sur le mur */
-  }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  /* Manette : le téléphone devient une borne d'arcade. En haut l'écran clair (vies, pièces, score,
+     messages), en bas le pupitre blanc avec le joystick rouge à gauche et les gros boutons ronds à droite. */
+  :root { --me: var(--yellow); /* couleur du joueur, comme son repère sur le mur */ }
   html, body {
-    margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
-    font: 16px/1.25 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none;
-    overscroll-behavior: none;
+    height: 100%; overflow: hidden;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; overscroll-behavior: none;
   }
   body {
-    display: flex; flex-direction: column; gap: 8px;
-    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
-             max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    display: flex; flex-direction: column; gap: 14px;
+    padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+             max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   }
-  button {
-    font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
-    border-radius: 12px; min-height: 42px; min-width: 46px; padding: 0 12px; touch-action: none;
-  }
-  button:active { background: var(--panel2); }
+  .retro button { touch-action: none; }
 
-  header { display: flex; align-items: center; gap: 8px; flex: none; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); flex: none; }
-  .dot.on { background: var(--teal); }
-  #hud { flex: 1; display: flex; align-items: center; gap: 14px; min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-  #hearts { color: var(--red); letter-spacing: 1px; font-size: 18px; }
-  #hearts .off { color: #4a2a2e; }
-  #coins::before { content: ""; display: inline-block; width: 13px; height: 13px; border-radius: 50%;
-    background: radial-gradient(circle at 35% 35%, #fff3a0, var(--gold) 55%, #b97c0a); margin-right: 6px; vertical-align: -1px; }
-  #level { color: var(--dim); font-weight: 500; }
-  #score { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  #player { flex: none; padding: 3px 9px; border-radius: 9px; background: var(--me); color: #111; font-weight: 800; }
+  /* ---------- haut de la borne : écran et petits boutons ---------- */
+  #cab { display: flex; align-items: center; gap: 16px; flex: none; padding: 8px 8px 0; }
+  #screen { flex: 1; min-width: 0; padding: 8px 14px 7px; }
+  #hudRow { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  #conn {
+    flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--ink); background: var(--danger);
+  }
+  #conn.on { background: var(--green); }
+  #player {
+    flex: none; padding: 4px 9px 3px; border: 2px solid var(--ink); border-radius: 8px; background: var(--me);
+    font: 900 13px/1 var(--font-display); color: var(--ink); box-shadow: 0 2px 0 var(--ink);
+  }
   #player[hidden] { display: none; }
-  #invite { font-size: 14px; }
-  #inviteBox {
-    position: fixed; inset: 0; background: rgba(0, 0, 0, .9); display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 12px; padding: 16px; text-align: center; z-index: 2;
+  #hud {
+    flex: 1; display: flex; align-items: center; gap: 16px; min-width: 0;
+    font: 800 14px/1.1 var(--font-display); text-transform: uppercase; letter-spacing: .01em; white-space: nowrap;
   }
-  #inviteBox[hidden] { display: none; }
-  #inviteBox p { margin: 0; max-width: 420px; }
-  #inviteQr { width: min(62vmin, 300px); height: min(62vmin, 300px); background: #fff; border-radius: 12px; padding: 8px; }
-  #restart.confirm { border-color: var(--red); color: var(--red); }
+  #hearts { color: #e0004d; font-size: 19px; letter-spacing: 2px; font-family: var(--font-body); }
+  #hearts .off { color: rgba(0, 0, 0, .2); }
+  /* Points contre les amis : une pastille à la couleur du joueur */
+  #hearts .pts {
+    display: inline-block; padding: 3px 8px 2px; border: 2px solid var(--ink); border-radius: 8px; background: var(--me);
+    color: var(--ink); font: 800 13px/1 var(--font-display); letter-spacing: 0;
+  }
+  #coins::before {
+    content: ''; display: inline-block; width: 13px; height: 13px; border-radius: 50%; margin-right: 6px; vertical-align: -1px;
+    background: radial-gradient(circle at 35% 35%, #fff6b0, #ffc21a 55%, #b77a00); border: 2px solid var(--ink);
+  }
+  #coins[hidden] { display: none; }
+  #score { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #level { margin-left: auto; opacity: .7; }
+  #status { margin: 3px 0 0; min-height: 1.25em; font-size: 13px; font-weight: 700; line-height: 1.25; }
+  #status:empty { display: none; }
+  #status.alert::before { content: '▶ '; animation: retro-blink 1s steps(1) infinite; }
 
-  #status { flex: none; min-height: 1.3em; margin: 0; text-align: center; color: var(--dim); font-size: 14px; }
-  #status.alert { color: var(--amber); }
+  #tools { flex: none; display: flex; gap: 8px; }
+  #tools button { min-height: 44px; min-width: 46px; padding: 0 11px; font-size: 14px; font-weight: 700; }
+  #tools button[hidden] { display: none; }
+  #restart.confirm { background: var(--danger); color: var(--ink); }
+  #gmBtn.on { background: var(--yellow); color: var(--ink); }
 
-  /* Les commandes occupent tout le bas : déplacement à gauche, actions à droite. */
-  main { flex: 1; display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; min-height: 0; }
+  #turn { display: none; margin: 0; text-align: center; color: var(--text-dim); font-size: 13px; font-weight: 600; }
+
+  /* ---------- pupitre blanc, flanc bleu ---------- */
+  .deck {
+    flex: 1; min-height: 0; position: relative; display: flex; gap: 16px;
+    margin: 0 4px 16px; padding: 14px 22px 18px;
+    background: linear-gradient(180deg, #ffffff 0%, #f1ecff 100%);
+    border: 4px solid var(--ink); border-radius: 28px;
+    box-shadow: inset 0 -8px 0 rgba(75, 37, 176, .07), 0 9px 0 var(--blue), 0 13px 0 var(--ink);
+  }
+  /* La bande aux cinq couleurs de la borne, en haut du pupitre */
+  main.deck::before {
+    content: ''; position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    width: min(24%, 150px); height: 12px; border: 3px solid var(--ink); border-radius: 6px; background: var(--stripes);
+    pointer-events: none;
+  }
+  .deck[hidden] { display: none; }
+  main.deck { align-items: center; justify-content: space-between; }
+
+  /* Fente à pièces : un clin d'œil à la borne */
+  .slot {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px;
+    pointer-events: none;
+  }
+  .slot i { width: 46px; height: 14px; border-radius: 7px; background: var(--ink); box-shadow: 0 0 0 3px var(--sunk), 0 0 0 5px var(--ink); }
+  .slot span { font: 800 8px/1 var(--font-display); letter-spacing: .14em; color: rgba(2, 2, 3, .55); text-transform: uppercase; }
+
+  /* Joystick à boule : toute la moitié gauche est la zone du pouce ; le levier penche du côté appuyé. */
   #move {
-    display: flex; width: min(46vw, 420px); height: min(62vh, 44vw, 300px); min-height: 150px;
-    border: 1px solid var(--line); border-radius: 22px; background: var(--panel); overflow: hidden; touch-action: none;
+    --s: min(52vh, 30vw, 270px);
+    position: relative; flex: none; width: min(44vw, 420px); align-self: stretch;
+    display: flex; touch-action: none; border-radius: 22px;
   }
-  #move .half { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 46px; color: var(--dim); }
-  #move .half + .half { border-left: 1px solid var(--line); }
-  #move .half.on, .act.on { background: #2a2010; color: var(--amber); }
-  #actions { display: flex; align-items: flex-end; gap: 14px; }
-  .act {
-    border-radius: 50%; font-weight: 700; display: flex; align-items: center; justify-content: center;
-    width: min(20vw, 30vh, 150px); height: min(20vw, 30vh, 150px); min-width: 84px; min-height: 84px;
+  #move .half { flex: 1; display: flex; align-items: center; font-size: calc(var(--s) * .16); color: rgba(2, 2, 3, .45); }
+  #move .half[data-k="1"] { justify-content: flex-start; padding-left: 4%; }
+  #move .half[data-k="2"] { justify-content: flex-end; padding-right: 4%; }
+  #move .half.on { color: var(--blue); text-shadow: 2px 2px 0 var(--ink); }
+  .stick { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+  .stick .base {
+    position: absolute; width: calc(var(--s) * .62); height: calc(var(--s) * .24); left: calc(var(--s) * -.31); top: calc(var(--s) * .18);
+    border-radius: 50%; background: radial-gradient(ellipse at 50% 40%, #2c2456, var(--ink) 70%);
+    box-shadow: 0 0 0 5px var(--blue), 0 0 0 8px var(--ink), 0 6px 0 8px rgba(27, 18, 64, .2);
   }
-  .act.big { width: min(27vw, 42vh, 190px); height: min(27vw, 42vh, 190px); min-width: 110px; min-height: 110px; font-size: 22px;
-    border: 3px solid var(--me); }
-  #fire { margin-bottom: 18%; }
-
-  /* Téléphone tenu droit : les commandes restent en bas, plus grandes. */
-  @media (orientation: portrait) {
-    #move { width: 48vw; height: 34vh; }
-    .act { width: 22vw; height: 22vw; }
-    .act.big { width: 30vw; height: 30vw; }
-    #turn { display: block; }
+  .stick .shaft {
+    position: absolute; width: calc(var(--s) * .085); height: calc(var(--s) * .5); left: calc(var(--s) * -.0425); bottom: calc(var(--s) * -.3);
+    border: 3px solid var(--ink); border-radius: 6px; background: linear-gradient(90deg, #8a8fa8, #f2eede 45%, #8a8fa8);
+    transform-origin: 50% 100%; transition: transform .07s ease-out;
   }
-  #turn { display: none; margin: 0; text-align: center; color: var(--dim); font-size: 13px; }
+  .stick .ball {
+    position: absolute; width: calc(var(--s) * .36); height: calc(var(--s) * .36); left: 50%; top: calc(var(--s) * -.3);
+    transform: translateX(-50%);
+    border: 4px solid var(--ink); border-radius: 50%;
+    background: radial-gradient(circle at 34% 28%, #fff0f0 0 10%, #ff9c9c 22%, var(--red) 50%, #c4161c 100%);
+    box-shadow: inset -6px -8px 0 rgba(120, 0, 10, .3);
+  }
+  #move.l .shaft { transform: rotate(-24deg); }
+  #move.r .shaft { transform: rotate(24deg); }
 
-  /* Maître du jeu : la carte du niveau et la palette des pièges. */
-  #gmPanel, #aimPanel { flex: 1; display: flex; gap: 12px; min-height: 0; }
-  #gmPanel[hidden], #aimPanel[hidden], main[hidden] { display: none; }
-  #gmMapBox { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; }
-  #gmMap { max-width: 100%; max-height: 100%; border: 1px solid var(--line); border-radius: 10px; background: #050507; touch-action: none; }
-  #gmSide { flex: none; width: min(34vw, 190px); display: flex; flex-direction: column; gap: 8px; }
-  #gmPalette { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  #gmPalette button { min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px; }
-  #gmPalette button small { color: var(--dim); font-size: 12px; }
-  #gmPalette button.sel { border-color: #b38cff; background: #221a33; color: #e4d6ff; }
-  #gmEnergy { height: 12px; border-radius: 6px; background: var(--panel2); overflow: hidden; }
-  #gmEnergy > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6b4fa0, #b38cff); }
-  #gmInfo { font-size: 14px; color: var(--dim); min-height: 2.5em; }
-  #gmInfo b { color: #e4d6ff; }
-  #gmBtn.on { border-color: #b38cff; color: #e4d6ff; background: #221a33; }
+  /* Boutons d'arcade (theme.css) : taille selon l'écran. */
+  #actions, #aimSide .btns { display: flex; align-items: flex-end; gap: clamp(16px, 4vw, 40px); }
+  .retro .act { --d: min(22vw, 28vh, 120px); }
+  .retro .act.big { --d: min(30vw, 38vh, 158px); }
+  #fire.act { margin-bottom: 16%; }
 
-  /* Petits jeux : un pavé tactile qui déplace le pointeur sur le mur. */
+  /* ---------- maître du jeu : la carte du niveau et les pièges ---------- */
+  #gmPanel { align-items: stretch; }
+  #gmMapBox {
+    flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 6px;
+    background: var(--screen); border: 4px solid var(--ink); border-radius: 16px; box-shadow: inset 0 0 0 3px var(--blue);
+  }
+  #gmMap { max-width: 100%; max-height: 100%; touch-action: none; border-radius: 8px; }
+  #gmSide { flex: none; width: min(34vw, 210px); display: flex; flex-direction: column; gap: 8px; }
+  #gmPalette { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+  #gmPalette button { min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px; font-weight: 700; }
+  #gmPalette button small { color: var(--text-dim); font-size: 12px; }
+  #gmPalette button.sel { background: var(--yellow); color: var(--ink); }
+  #gmPalette button.sel small { color: var(--ink); }
+  #gmEnergy {
+    height: 18px; border: 3px solid var(--ink); border-radius: 6px; overflow: hidden;
+    background: repeating-linear-gradient(90deg, transparent 0 14px, var(--ink) 14px 16px), var(--sunk);
+  }
+  #gmEnergy > i {
+    display: block; height: 100%; width: 0;
+    background: repeating-linear-gradient(90deg, var(--green) 0 14px, var(--ink) 14px 16px);
+  }
+  #gmInfo { font-size: 14px; font-weight: 700; color: var(--ink); min-height: 2.5em; }
+  #gmInfo b { color: var(--ink); font-family: var(--font-display); font-weight: 900; }
+
+  /* ---------- petits jeux : pavé de visée et boutons ---------- */
+  #aimPanel { align-items: stretch; }
   #aimPad {
-    flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 22px; background: var(--panel);
-    position: relative; touch-action: none; overflow: hidden;
+    flex: 1; min-width: 0; position: relative; touch-action: none; overflow: hidden;
+    background:
+      linear-gradient(rgba(168, 236, 255, .16) 1px, transparent 1px) 0 0 / 32px 32px,
+      linear-gradient(90deg, rgba(168, 236, 255, .16) 1px, transparent 1px) 0 0 / 32px 32px,
+      var(--screen);
+    border: 4px solid var(--ink); border-radius: 18px; box-shadow: inset 0 0 0 3px var(--blue);
   }
-  #aimPad::after { content: attr(data-hint); position: absolute; inset: auto 0 10px 0; text-align: center; color: var(--dim); font-size: 13px; pointer-events: none; }
-  #aimDot { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px solid var(--me); pointer-events: none; }
-  #aimSide { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 10px; }
+  #aimPad::after {
+    content: attr(data-hint); position: absolute; inset: auto 0 12px 0; text-align: center; pointer-events: none;
+    color: #b9b0e8; font: 700 11px/1 var(--font-display); text-transform: uppercase; letter-spacing: .06em;
+  }
+  #aimDot {
+    position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; pointer-events: none;
+    border: 3px solid var(--me); box-shadow: 0 0 12px var(--me);
+  }
+  #aimDot::before, #aimDot::after { content: ''; position: absolute; background: var(--me); }
+  #aimDot::before { left: 50%; top: -10px; bottom: -10px; width: 2px; margin-left: -1px; }
+  #aimDot::after { top: 50%; left: -10px; right: -10px; height: 2px; margin-top: -1px; }
+  #aimSide { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 12px; }
   #aimSide .row { display: flex; gap: 8px; }
-  #gyro.on { border-color: var(--teal); color: var(--teal); }
+  #aimSide .row button { min-height: 44px; font-weight: 700; }
+  #aimSide .row button[hidden] { display: none; }
+  #gyro.on { background: var(--blue); color: var(--ink); }
 
-  #banner {
-    position: fixed; inset: 0; background: rgba(0, 0, 0, .78); display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 14px; padding: 20px; text-align: center;
+  /* ---------- écrans par-dessus : partie pas lancée, invitation ---------- */
+  .overlay {
+    position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 16px; padding: 20px; text-align: center;
+    background: linear-gradient(180deg, rgba(217, 201, 255, .97), rgba(185, 200, 255, .97) 50%, rgba(168, 236, 255, .97));
   }
-  #banner[hidden] { display: none; }
-  #banner p { margin: 0; max-width: 420px; color: var(--text); }
-  #banner button { background: var(--amber); border-color: var(--amber); color: #1a1200; font-weight: 700; min-height: 52px; padding: 0 26px; }
+  .overlay[hidden] { display: none; }
+  .overlay p { margin: 0; max-width: 440px; font-weight: 600; color: var(--text); }
+  .overlay .logo { font-size: clamp(26px, 7vmin, 46px); }
+  .overlay .logo.green { color: var(--green); }
+  #banner .primary { min-height: 56px; padding: 0 30px; font-size: 16px; }
+  #inviteQr {
+    width: min(56vmin, 280px); height: min(56vmin, 280px); background: #fff; padding: 8px;
+    border: 4px solid var(--ink); border-radius: 14px; box-shadow: 0 0 0 5px var(--blue), 0 0 0 8px var(--ink);
+  }
+
+  /* ---------- téléphone tenu droit : l'écran en haut, le pupitre en bas, plus grand ---------- */
+  @media (orientation: portrait) {
+    #cab { flex-direction: column; align-items: stretch; gap: 14px; padding: 10px 8px 0; }
+    #tools { justify-content: flex-end; gap: 6px; }
+    #tools button { padding: 0 8px; min-width: 44px; }
+    #turn { display: block; }
+    #hud { gap: 10px; font-size: 12px; }
+    main.deck { flex: none; height: 54vh; margin-top: auto; padding: 12px 14px 16px; }
+    #move { --s: min(34vh, 44vw); width: 44vw; }
+    .retro .act { --d: 21vw; }
+    .retro .act.big { --d: 27vw; }
+    #actions { flex-direction: column-reverse; align-items: center; gap: 26px; }
+    #fire.act { margin-bottom: 0; }
+    .slot { display: none; }
+    #gmPanel, #aimPanel { flex-direction: column; }
+    #gmSide { width: auto; }
+    #aimSide { flex-direction: row; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <span id="conn" class="dot" role="status" aria-label="Déconnecté"></span>
-  <span id="player" hidden></span>
-  <div id="hud" aria-live="polite">
-    <span id="hearts" aria-label="Vies"></span>
-    <span id="coins" aria-label="Pièces">0</span>
-    <span id="score">0</span>
-    <span id="level"></span>
+<header id="cab">
+  <div id="screen" class="lcd">
+    <div id="hudRow">
+      <span id="conn" role="status" aria-label="Déconnecté"></span>
+      <span id="player" hidden></span>
+      <div id="hud" aria-live="polite">
+        <span id="hearts" aria-label="Vies"></span>
+        <span id="coins" aria-label="Pièces">0</span>
+        <span id="score">0</span>
+        <span id="level"></span>
+      </div>
+    </div>
+    <p id="status"></p>
   </div>
-  <button id="gmBtn" aria-label="Devenir maître du jeu" hidden>🎭 Maître</button>
-  <button id="invite" aria-label="Inviter un autre joueur">+ Joueur</button>
-  <button id="pause" aria-label="Pause">⏸</button>
-  <button id="restart" aria-label="Recommencer la partie">↻</button>
-  <button id="fs" aria-label="Plein écran">⛶</button>
+  <div id="tools">
+    <button id="gmBtn" aria-label="Devenir maître du jeu" hidden>🎭 Maître</button>
+    <button id="invite" class="c-blue" aria-label="Inviter un autre joueur">+ Joueur</button>
+    <button id="pause" class="c-orange" aria-label="Pause">⏸</button>
+    <button id="restart" class="c-orange" aria-label="Recommencer la partie">↻</button>
+    <button id="fs" aria-label="Plein écran">⛶</button>
+  </div>
 </header>
-<p id="status"></p>
 <p id="turn">Tourne le téléphone à l'horizontale pour jouer plus confortablement.</p>
-<main>
+<main class="deck">
   <div id="move" aria-label="Glisse le pouce à gauche ou à droite pour courir">
     <div class="half" data-k="1" aria-hidden="true">◀</div>
     <div class="half" data-k="2" aria-hidden="true">▶</div>
+    <div class="stick" aria-hidden="true"><i class="base"></i><i class="shaft"><i class="ball"></i></i></div>
   </div>
+  <div class="slot" aria-hidden="true"><i></i><span>Insert coin</span></div>
   <div id="actions">
-    <button id="fire" class="act" data-k="8">Tir</button>
-    <button id="jump" class="act big" data-k="4">Saut</button>
+    <span class="housing"><button id="fire" class="act orange" data-k="8">Tir</button></span>
+    <span class="housing me"><button id="jump" class="act big green" data-k="4">Saut</button></span>
   </div>
 </main>
-<section id="gmPanel" hidden aria-label="Maître du jeu">
+<section id="gmPanel" class="deck" hidden aria-label="Maître du jeu">
   <div id="gmMapBox"><canvas id="gmMap" aria-label="Le niveau en petit : touche pour poser"></canvas></div>
   <div id="gmSide">
     <div id="gmPalette">
@@ -159,25 +262,29 @@
     <div id="gmInfo"></div>
   </div>
 </section>
-<section id="aimPanel" hidden aria-label="Viseur">
+<section id="aimPanel" class="deck" hidden aria-label="Viseur">
   <div id="aimPad" data-hint="Glisse le doigt pour viser"><div id="aimDot"></div></div>
   <div id="aimSide">
     <div class="row">
       <button id="gyro" aria-label="Viser en bougeant le téléphone">📱 Gyro</button>
       <button id="recenter" aria-label="Recentrer le viseur">◎</button>
     </div>
-    <button id="aimB" class="act" data-k="4">Saut</button>
-    <button id="aimA" class="act big" data-k="8">Tir</button>
+    <div class="btns">
+      <span class="housing"><button id="aimB" class="act green" data-k="4">Saut</button></span>
+      <span class="housing me"><button id="aimA" class="act big orange" data-k="8">Tir</button></span>
+    </div>
   </div>
 </section>
-<div id="inviteBox" hidden>
+<div id="inviteBox" class="overlay" hidden>
+  <div class="logo green">Joueur suivant !</div>
   <p>Un ami scanne ce code avec son téléphone pour jouer avec toi. Jusqu'à 4 joueurs.</p>
   <img id="inviteQr" alt="QR code de la manette">
   <button id="inviteClose">Fermer</button>
 </div>
-<div id="banner" hidden>
+<div id="banner" class="overlay" hidden>
+  <div class="logo">Press start</div>
   <p id="bannerText">Le jeu n'est pas lancé sur le projecteur.</p>
-  <button id="startGame">Lancer le jeu</button>
+  <button id="startGame" class="primary">Lancer le jeu</button>
 </div>
 <script src="config.js"></script>
 <script src="vendor/peerjs.min.js"></script>

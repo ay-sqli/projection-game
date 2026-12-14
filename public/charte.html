@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="fr" class="retro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#d9c9ff">
+<title>Projection : audit UX/UI et charte graphique</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  /* Page de référence : l'audit de l'interface, puis la charte avec ses composants en vrai (theme.css). */
+  body { max-width: 1040px; margin: 0 auto; padding: 28px 20px 80px; display: flex; flex-direction: column; gap: 28px; }
+  a { color: var(--blue-lo); }
+  .hero { display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; padding-top: 10px; }
+  .hero .marquee { padding: 18px 34px 30px; }
+  .hero .marquee h1 { font-size: clamp(30px, 7vw, 58px); -webkit-text-stroke-width: 3px; text-shadow: 4px 4px 0 var(--ink); }
+  .hero p { margin: 0; max-width: 640px; color: var(--text-dim); font-size: 17px; }
+  .hero .kicker { font: 800 13px/1 var(--font-display); letter-spacing: .1em; text-transform: uppercase; color: var(--label); }
+  nav.toc { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  nav.toc a { text-decoration: none; }
+  nav.toc .btn { min-height: 40px; display: inline-flex; align-items: center; font-size: 13px; }
+
+  section.card {
+    background: rgba(255, 255, 255, .92); border: var(--bw) solid var(--ink); border-radius: var(--r-lg);
+    box-shadow: 0 6px 0 var(--ink); padding: 0 22px 24px; display: flex; flex-direction: column; gap: 14px;
+  }
+  section.card > h2 {
+    margin: 0 -22px 6px; padding: 14px 22px; border-bottom: var(--bw) solid var(--ink); border-radius: 17px 17px 0 0;
+    font: 900 20px/1.15 var(--font-display); text-transform: uppercase; color: var(--ink); background: var(--blue);
+  }
+  /* Une couleur de bouton par section, dans l'ordre de la bande de la borne */
+  section.card.red > h2 { background: var(--red); }
+  section.card.orange > h2 { background: var(--orange); }
+  section.card.yellow > h2 { background: var(--yellow); }
+  section.card.green > h2 { background: var(--green); }
+  h3 { margin: 10px 0 0; font: 800 15px/1.2 var(--font-display); text-transform: uppercase; color: var(--label); letter-spacing: .02em; }
+  p, li { color: var(--text); line-height: 1.5; }
+  p { margin: 0; }
+  ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+  .dim { color: var(--text-dim); }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: var(--blue-lo); }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .box { background: var(--surface-2); border: var(--bw) solid var(--ink); border-radius: var(--r); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .box h4 { margin: 0; font: 800 13px/1.2 var(--font-display); text-transform: uppercase; color: var(--text); }
+  .box p, .box li { font-size: 14px; color: var(--text-dim); }
+
+  /* Tableau de l'audit */
+  .issues { width: 100%; border-collapse: separate; border-spacing: 0; border: var(--bw) solid var(--ink); border-radius: var(--r); overflow: hidden; }
+  .issues th, .issues td { text-align: left; vertical-align: top; padding: 10px 12px; font-size: 14px; line-height: 1.45; }
+  .issues th { background: var(--text); font: 800 11px/1.2 var(--font-display); text-transform: uppercase; letter-spacing: .06em; color: var(--white); }
+  .issues tr + tr td { border-top: 2px solid rgba(2, 2, 3, .7); }
+  .issues td { background: var(--white); color: var(--text-dim); }
+  .issues td:first-child { width: 88px; }
+  .issues td.fix { color: var(--text); }
+  .issues td.fix::before { content: '→ '; color: var(--ok-ink); font-weight: 700; }
+  .sev { display: inline-block; padding: 4px 8px; border: 2px solid var(--ink); border-radius: 6px; font: 800 10px/1 var(--font-display); text-transform: uppercase; color: var(--ink); }
+  .sev.high { background: var(--red); } .sev.mid { background: var(--orange); } .sev.low { background: var(--yellow); }
+  @media (max-width: 720px) {
+    .issues, .issues tbody, .issues tr, .issues td { display: block; width: 100% !important; }
+    .issues thead { display: none; }
+    .issues tr + tr td:first-child { border-top: 3px solid var(--ink); }
+    .issues tr + tr td:not(:first-child) { border-top: 0; }
+  }
+
+  /* Couleurs */
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .sw { border: var(--bw) solid var(--ink); border-radius: var(--r); overflow: hidden; background: var(--white); box-shadow: 0 4px 0 var(--ink); }
+  .sw i { display: block; height: 70px; border-bottom: var(--bw) solid var(--ink); }
+  .sw div { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .sw b { font: 800 12px/1.2 var(--font-display); text-transform: uppercase; }
+  .sw code { font-size: 12px; }
+  .sw span { font-size: 12px; color: var(--text-dim); line-height: 1.35; }
+
+  /* Typographie */
+  .type { display: flex; flex-direction: column; gap: 10px; }
+  .type .row { display: grid; grid-template-columns: 150px 1fr; gap: 14px; align-items: baseline; padding: 10px 0; border-top: 2px solid rgba(2, 2, 3, .6); }
+  .type .row:first-child { border-top: 0; }
+  .type .meta { font-size: 12px; color: var(--text-dim); }
+  .specimen-d { font: 900 44px/1 var(--font-display); text-transform: uppercase; color: var(--yellow); -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; text-shadow: 3px 3px 0 var(--ink); }
+  .specimen-b { font: 500 28px/1.2 var(--font-body); }
+
+  /* Démo des composants : sur le fond de l'app */
+  .demo {
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 16px;
+    background: linear-gradient(180deg, var(--mauve), var(--peri) 55%, var(--cyan)); border: var(--bw) solid var(--ink); border-radius: var(--r);
+  }
+  .demo.stack { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+  .demo .seg { min-width: 280px; }
+  .demo .choices { width: 100%; }
+  .lcdDemo { padding: 10px 16px; display: flex; gap: 18px; align-items: center; font: 800 15px/1 var(--font-display); text-transform: uppercase; }
+  .lcdDemo .hearts { color: #e0004d; font-family: var(--font-body); font-size: 20px; letter-spacing: 2px; }
+  .padDemo {
+    position: relative; display: flex; align-items: flex-end; gap: 34px; padding: 40px 26px 30px; border: 4px solid var(--ink); border-radius: 26px;
+    background: linear-gradient(180deg, #ffffff 0%, #f1ecff 100%);
+    box-shadow: 0 9px 0 var(--blue), 0 13px 0 var(--ink);
+  }
+  .padDemo::before {
+    content: ''; position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: 110px; height: 12px;
+    border: 3px solid var(--ink); border-radius: 6px; background: var(--stripes);
+  }
+  .tabsDemo { display: flex; border-bottom: var(--bw) solid var(--ink); width: 280px; }
+  .tabsDemo span { flex: 1; text-align: center; padding: 12px 0 10px; font: 800 12px/1 var(--font-display); text-transform: uppercase; color: var(--text-dim); border-bottom: 4px solid transparent; margin-bottom: -3px; }
+  .tabsDemo span.on { color: var(--text); border-bottom-color: var(--blue); }
+  .dialogDemo { max-width: 360px; border: var(--bw) solid var(--ink); border-radius: var(--r-lg); overflow: hidden; background: var(--white);
+    box-shadow: 0 0 0 4px var(--blue), 0 0 0 7px var(--ink); margin: 8px; }
+  .dialogDemo h5 { margin: 0; padding: 12px 14px; background: var(--blue); color: var(--ink); font: 800 14px/1.2 var(--font-display); text-transform: uppercase; border-bottom: var(--bw) solid var(--ink); }
+  .dialogDemo div { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .dialogDemo .row { display: flex; gap: 10px; } .dialogDemo .row button { flex: 1; }
+  .iconRow { display: flex; gap: 14px; flex-wrap: wrap; }
+  .iconRow span { width: 68px; height: 68px; display: flex; align-items: center; justify-content: center; border: var(--bw) solid var(--ink); border-radius: 14px; box-shadow: inset 0 3px 0 rgba(255, 255, 255, .3); }
+  .iconRow svg { width: 48px; height: 48px; }
+  .roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+  .roles div { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text-dim); }
+  .roles button { flex: none; min-width: 108px; margin-bottom: 4px; pointer-events: none; }
+  .dodont { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .dodont .box.do { box-shadow: inset 6px 0 0 var(--green); }
+  .dodont .box.dont { box-shadow: inset 6px 0 0 var(--red); }
+  @media (max-width: 640px) { .dodont { grid-template-columns: 1fr; } .type .row { grid-template-columns: 1fr; } }
+  footer { text-align: center; color: var(--text-dim); font-size: 13px; }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="kicker">Audit UX/UI · Charte graphique · Décembre 2026</div>
+  <div class="marquee"><h1>Projection</h1></div>
+  <p>Le style « arcade moderne » : fond clair en dégradé mauve, bleu et cyan, grille blanche en perspective, boutons aux cinq couleurs des boutons de borne (rouge, orange, jaune, vert, bleu), texte très gras, contours noirs épais et ombres franches. Le téléphone devient la borne, le mur devient l'écran.</p>
+  <nav class="toc" aria-label="Sommaire">
+    <a class="btn" href="#audit">1. Audit</a>
+    <a class="btn" href="#principes">2. Principes</a>
+    <a class="btn" href="#couleurs">3. Couleurs</a>
+    <a class="btn" href="#typo">4. Typographie</a>
+    <a class="btn" href="#composants">5. Composants</a>
+    <a class="btn" href="#mur">6. Sur le mur</a>
+    <a class="btn" href="#regles">7. Règles</a>
+  </nav>
+</header>
+
+<section class="card red" id="audit">
+  <h2>1. Audit UX/UI de l'app (avant la refonte)</h2>
+  <p>L'app a trois écrans, utilisés dans trois situations très différentes. C'est le point de départ de toutes les décisions de la charte.</p>
+  <div class="cols">
+    <div class="box"><h4>Le mur (projecteur)</h4><p>Vu de loin, dans une pièce sombre, avec un projecteur peu lumineux et peu contrasté. Le noir ne projette rien : tout ce qui est dessiné éclaire la pièce. On le pilote au téléphone ou avec ← → et OK.</p></div>
+    <div class="box"><h4>La télécommande</h4><p>Un outil de réglage, tenu d'une main pendant qu'on regarde le mur. Beaucoup d'options (formes, matières, règles, scènes 3D) : la difficulté est de les ranger.</p></div>
+    <div class="box"><h4>La manette</h4><p>Tenue à deux pouces, téléphone à l'horizontale, les yeux sur le mur. On ne regarde presque jamais l'écran du téléphone : chaque appui doit se sentir et se voir du coin de l'œil.</p></div>
+  </div>
+
+  <h3>Ce qui marchait déjà (gardé)</h3>
+  <ul>
+    <li>Textes en français clairs, qui changent selon ce qu'on fait.</li>
+    <li>Vibration à chaque appui, cibles tactiles d'au moins 44 px, flèches au pixel près avec répétition quand on maintient, mode « Précis ».</li>
+    <li>Accueil du mur pilotable au clavier, libellés pour les lecteurs d'écran sur les boutons à icône.</li>
+  </ul>
+
+  <h3>Problèmes relevés, du plus grave au moins grave</h3>
+  <table class="issues">
+    <thead><tr><th>Gravité</th><th>Constat</th><th>Correction apportée</th></tr></thead>
+    <tbody>
+      <tr><td><span class="sev high">Élevée</span></td><td>Pas d'identité : polices du système, emoji qui changent d'un téléphone à l'autre, look de « réglages Android ». Tout le contraire du jeu, coloré et joyeux.</td><td class="fix">Charte « arcade moderne », deux polices embarquées (Unbounded, Space Grotesk), icônes dessinées pour l'app.</td></tr>
+      <tr><td><span class="sev high">Élevée</span></td><td>Mode Jeu : un seul panneau de deux écrans de haut, qui mélange les réglages de la forme choisie et ceux de la partie ; « Ouvrir la manette » tout en bas.</td><td class="fix">Deux onglets, Terrain et Partie. Barre d'actions fixée en bas, toujours sous le pouce.</td></tr>
+      <tr><td><span class="sev high">Élevée</span></td><td>Manette : l'appui se voyait à peine (fond légèrement teinté), boutons gris « Tir » et « Saut » difficiles à reconnaître au toucher et du coin de l'œil, score en 14 px.</td><td class="fix">Pupitre de borne : joystick à boule rouge qui penche du côté appuyé, gros boutons ronds qui s'enfoncent, Saut vert et Tir orange, écran de score clair en gros.</td></tr>
+      <tr><td><span class="sev mid">Moyenne</span></td><td>Un choix sélectionné, un interrupteur allumé et le bouton principal avaient le même style (bord ambre) : « Oiseaux » ou « Musique » ne se lisaient pas comme des interrupteurs.</td><td class="fix">Une couleur par rôle : jaune = choisi, bleu avec voyant vert = allumé, vert = action principale, orange = recommencer, rouge = effacer.</td></tr>
+      <tr><td><span class="sev mid">Moyenne</span></td><td>Sélecteurs de cinq options sur une seule ligne : « Loup touche-touche » ou « Le sol est de la lave » coupés sur deux ou trois lignes en 13 px.</td><td class="fix">Tuiles sur trois colonnes, texte en 14 px.</td></tr>
+      <tr><td><span class="sev mid">Moyenne</span></td><td>Renommer, Supprimer et Nouveau profil passaient par les fenêtres du navigateur : hors style, petites sur Android, et la suppression n'expliquait pas sa conséquence.</td><td class="fix">Fenêtre de l'app, qui dit ce qui sera effacé, avec un bouton rouge pour confirmer.</td></tr>
+      <tr><td><span class="sev mid">Moyenne</span></td><td>Accueil du mur : sous-titres trop petits pour être lus de loin, gris sur noir à peine visible au projecteur.</td><td class="fix">Écran d'attente de borne : logo aux cinq couleurs, quatre mini-bornes colorées avec leur écran animé, la carte choisie qui flotte dans un anneau jaune.</td></tr>
+      <tr><td><span class="sev mid">Moyenne</span></td><td>Petits jeux et Ambiance : la liste était poussée en bas, laissant un grand vide en haut de l'écran.</td><td class="fix">Contenu en haut, actions fixées en bas.</td></tr>
+      <tr><td><span class="sev low">Faible</span></td><td>Connexion signalée par un point rouge ou vert de 10 px : la couleur seule, illisible pour un daltonien.</td><td class="fix">Voyant avec le mot « En ligne » ou « Hors ligne ».</td></tr>
+      <tr><td><span class="sev low">Faible</span></td><td>La bascule « Calage | Jeu » changeait de nom (Jeu, Petits jeux, Vue 3D) et ressemblait à un réglage, pas à une navigation.</td><td class="fix">Barre d'onglets pleine largeur, avec une icône par mode.</td></tr>
+      <tr><td><span class="sev low">Faible</span></td><td>Couleurs de calage différentes sur le mur et sur la mini-vue (deux ambres, deux verts). Chaque page redéfinissait ses propres couleurs.</td><td class="fix">Un seul fichier <code>theme.css</code>, et les mêmes couleurs partout : vert acide = point en cours, rose = forme validée, cyan = cadre de jeu.</td></tr>
+      <tr><td><span class="sev low">Faible</span></td><td>Aucun contour de focus sur les boutons au clavier.</td><td class="fix">Contour bleu foncé visible au clavier.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Reste à faire</h3>
+  <ul>
+    <li>Essayer la refonte sur le vrai projecteur et le vrai téléphone : tout a été vérifié dans un navigateur d'ordinateur, aux tailles d'un téléphone.</li>
+    <li>Le fond clair des téléphones éclaire un peu la pièce dans le noir : à juger pendant une vraie partie.</li>
+    <li>L'accueil du mur est maintenant clair : il éclaire le mur entier tant qu'on n'a pas choisi de jeu.</li>
+    <li>Icône et écran de démarrage de l'app Android du projecteur, aux couleurs de la charte.</li>
+    <li>Les textes d'aide de la télécommande restent longs ; ils gagneraient à être raccourcis.</li>
+    <li>Les listes de petits jeux, d'ambiances et la palette du maître du jeu gardent leurs emoji, posés dans une tuile. Des icônes dessinées les remplaceraient.</li>
+    <li>Le zoom reste bloqué sur les téléphones (pour éviter les zooms par erreur pendant le jeu).</li>
+  </ul>
+</section>
+
+<section class="card orange" id="principes">
+  <h2>2. Principes</h2>
+  <div class="cols">
+    <div class="box"><h4>Un autocollant d'arcade</h4><p>Chaque élément a un contour encre épais et une ombre franche dessous, sans flou. Appuyer, c'est enfoncer : l'élément descend et l'ombre disparaît.</p></div>
+    <div class="box"><h4>Cinq boutons, cinq rôles</h4><p>Les couleurs des boutons de borne, chacune avec un sens : vert pour lancer, jaune pour ce qui est choisi, bleu pour ce qui est allumé, orange pour recommencer, rouge pour effacer. Jamais une couleur seule : toujours un mot ou un symbole avec.</p></div>
+    <div class="box"><h4>Clair et frais</h4><p>Les téléphones ont un fond clair, du mauve en haut au cyan en bas, avec des cartes blanches. Les écrans qui montrent le mur (mini-vue, aperçus des formes, viseur) restent sombres : sur le mur, le noir ne projette rien.</p></div>
+    <div class="box"><h4>Lisible de loin</h4><p>Sur le mur, des titres très gras cernés d'encre, jamais de texte gris fin. Sur la manette, des formes qu'on reconnaît sans les regarder.</p></div>
+  </div>
+</section>
+
+<section class="card yellow" id="couleurs">
+  <h2>3. Couleurs</h2>
+  <h3>Les cinq boutons de borne</h3>
+  <div class="swatches">
+    <div class="sw"><i style="background:#ff4a4a"></i><div><b>Rouge</b><code>#FF4A4A</code><span>Effacer, arrêter, boule du joystick</span></div></div>
+    <div class="sw"><i style="background:#ff9124"></i><div><b>Orange</b><code>#FF9124</code><span>Recommencer, pause, bouton Tir</span></div></div>
+    <div class="sw"><i style="background:#ffd426"></i><div><b>Jaune</b><code>#FFD426</code><span>Ce qui est choisi, alertes</span></div></div>
+    <div class="sw"><i style="background:#2fd16a"></i><div><b>Vert</b><code>#2FD16A</code><span>Lancer, valider, bouton Saut, voyants</span></div></div>
+    <div class="sw"><i style="background:#3d8bff"></i><div><b>Bleu</b><code>#3D8BFF</code><span>Interrupteur allumé, croix, titres de fenêtre, logo</span></div></div>
+  </div>
+  <h3>Fond et texte</h3>
+  <div class="swatches">
+    <div class="sw"><i style="background:#d9c9ff"></i><div><b>Mauve</b><code>#D9C9FF</code><span>Haut du fond</span></div></div>
+    <div class="sw"><i style="background:#b9c8ff"></i><div><b>Pervenche</b><code>#B9C8FF</code><span>Milieu du fond</span></div></div>
+    <div class="sw"><i style="background:#a8ecff"></i><div><b>Cyan</b><code>#A8ECFF</code><span>Bas du fond, barre d'actions</span></div></div>
+    <div class="sw"><i style="background:#ffffff"></i><div><b>Blanc</b><code>#FFFFFF</code><span>Cartes, boutons neutres, pupitre, grille</span></div></div>
+    <div class="sw"><i style="background:#140f2e"></i><div><b>Écran</b><code>#140F2E</code><span>Mini-vue du mur, aperçus, viseur</span></div></div>
+    <div class="sw"><i style="background:#020203"></i><div><b>Encre</b><code>#020203</code><span>Contours, ombres, texte sur les cinq couleurs</span></div></div>
+    <div class="sw"><i style="background:#1b1240"></i><div><b>Texte</b><code>#1B1240</code><span>Texte courant</span></div></div>
+    <div class="sw"><i style="background:#463d7a"></i><div><b>Texte doux</b><code>#463D7A</code><span>Aides, sous-titres</span></div></div>
+    <div class="sw"><i style="background:#4b25b0"></i><div><b>Étiquette</b><code>#4B25B0</code><span>Titres de section</span></div></div>
+  </div>
+  <h3>Couleurs de fonction et joueurs</h3>
+  <div class="swatches">
+    <div class="sw"><i style="background:#d8ef00"></i><div><b>Point en cours</b><code>#D8EF00</code><span>Calage, sur le mur et la mini-vue</span></div></div>
+    <div class="sw"><i style="background:#5ff2ff"></i><div><b>Cadre</b><code>#5FF2FF</code><span>Cadres de jeu ; en texte sur fond clair : <code>#00728C</code></span></div></div>
+    <div class="sw"><i style="background:#fb73ff"></i><div><b>Validée</b><code>#FB73FF</code><span>Forme validée (avec ✓) ; en texte : <code>#A0128F</code></span></div></div>
+    <div class="sw"><i style="background:#8f95c9"></i><div><b>Au repos</b><code>#8F95C9</code><span>Formes non choisies</span></div></div>
+    <div class="sw"><i style="background:#ffd23f"></i><div><b>J1</b><code>#FFD23F</code><span>Repère et anneau du joueur 1</span></div></div>
+    <div class="sw"><i style="background:#ff5a5f"></i><div><b>J2</b><code>#FF5A5F</code><span>Joueur 2</span></div></div>
+    <div class="sw"><i style="background:#4da3ff"></i><div><b>J3</b><code>#4DA3FF</code><span>Joueur 3</span></div></div>
+    <div class="sw"><i style="background:#5ee07a"></i><div><b>J4</b><code>#5EE07A</code><span>Joueur 4</span></div></div>
+  </div>
+  <p class="dim">Contrastes calculés : encre sur rouge ≈ 6,3:1, sur orange ≈ 9,2:1, sur jaune ≈ 14,5:1, sur vert ≈ 10,3:1, sur bleu ≈ 6,3:1 ; texte sur mauve ≈ 11,4:1, sur pervenche ≈ 10,6:1, sur cyan ≈ 13,3:1, sur blanc ≈ 17,4:1 ; texte doux sur pervenche ≈ 5,8:1. Le blanc sur une couleur de bouton est interdit (≈ 2:1 sur vert, 3,3:1 sur bleu).</p>
+</section>
+
+<section class="card green" id="typo">
+  <h2>4. Typographie</h2>
+  <p>Deux polices libres (licence OFL), embarquées dans <code>vendor/fonts/</code> pour marcher aussi sans internet.</p>
+  <div class="type">
+    <div class="row"><div><b>Unbounded</b><div class="meta">Titres, onglets, boutons principaux, score. Toujours en capitales, graisse 800 à 900.</div></div><div class="specimen-d">Game over</div></div>
+    <div class="row"><div><b>Space Grotesk</b><div class="meta">Textes, boutons, aides. Graisse 500 à 700, jamais en capitales.</div></div><div class="specimen-b">Touche une forme pour choisir sa matière.</div></div>
+  </div>
+  <h3>Échelle</h3>
+  <div class="cols">
+    <div class="box"><h4>Téléphones</h4><ul><li>Logo : Unbounded 900, 30 px, blanc cerné d'encre sur le fronton bleu</li><li>Titre de carte : Unbounded 800, 17 px</li><li>Étiquette de section : Unbounded 700, 11 px, espacement 8 %</li><li>Texte et boutons : Space Grotesk 500-600, 15-16 px</li><li>Aide : Space Grotesk 500, 14 px (jamais moins de 13 px)</li></ul></div>
+    <div class="box"><h4>Mur</h4><ul><li>Logo : Unbounded 900, 9 % de la hauteur, une couleur de borne par lettre, relief encre</li><li>Titre de niveau : Unbounded 900 cerné d'encre</li><li>Textes : Space Grotesk 600-700, au moins 2,4 % de la hauteur</li><li>Adresse : chasse fixe, bleu foncé</li></ul></div>
+  </div>
+</section>
+
+<section class="card" id="composants">
+  <h2>5. Composants</h2>
+  <p class="dim">Tous ces éléments sont les vrais composants de <code>theme.css</code>. Appuie dessus pour voir l'enfoncement.</p>
+
+  <h3>Boutons : une couleur, un rôle</h3>
+  <div class="demo stack">
+    <div class="roles">
+      <div><button class="primary">Lancer</button>Action principale, une seule par écran</div>
+      <div><button class="c-yellow">Choisi</button>L'option choisie dans une liste</div>
+      <div><button class="toggle on" aria-pressed="true">Allumé</button>Interrupteur allumé</div>
+      <div><button class="c-orange">Recommencer</button>Recommencer, pause</div>
+      <div><button class="danger">Supprimer</button>Effacer (toujours confirmé)</div>
+      <div><button>Bouton</button>Tout le reste</div>
+    </div>
+  </div>
+
+  <h3>Choix et interrupteurs</h3>
+  <div class="demo stack">
+    <div class="seg"><button>Petit</button><button class="on">Moyen</button><button>Grand</button></div>
+    <div class="choices"><button class="on">Aventure</button><button>Course au drapeau</button><button>Loup touche-touche</button><button>Le sol est de la lave</button><button>Roi de l'étagère</button></div>
+    <div class="grid"><button class="toggle on" aria-pressed="true">Oiseaux</button><button class="toggle on" aria-pressed="true">Musique</button><button class="toggle" aria-pressed="false">Sol en bas</button></div>
+  </div>
+
+  <h3>Navigation et état</h3>
+  <div class="demo">
+    <div class="seg" style="min-width:300px"><button>✥ Calage</button><button class="on">▶ Jeu</button></div>
+    <div class="tabsDemo"><span class="on">Terrain</span><span>Partie</span></div>
+    <span class="led-pill on">En ligne</span>
+    <span class="led-pill">Hors ligne</span>
+    <button class="chip on">Limite 1 ✓</button>
+    <button class="chip" style="border-style:dashed;color:var(--frame-ink)">▢ + Cadre</button>
+  </div>
+
+  <h3>Alerte, fenêtre et écran</h3>
+  <div class="demo">
+    <p class="warn" style="max-width:420px">Aucun écran de projecteur n'est connecté : ouvre la page du projecteur.</p>
+    <div class="dialogDemo"><h5>Supprimer « Étagère » ?</h5><div><p class="dim">La forme et ses réglages seront effacés de ce profil, sans retour possible.</p><div class="row"><button>Annuler</button><button class="danger-fill">Supprimer</button></div></div></div>
+    <div class="lcd lcdDemo"><span class="hearts">♥♥♥</span><span>Score 004250</span><span style="opacity:.7">Niveau 3</span></div>
+  </div>
+
+  <h3>Pupitre de la manette</h3>
+  <div class="demo" style="justify-content:center">
+    <div class="padDemo">
+      <span class="housing"><button class="act orange">Tir</button></span>
+      <span class="housing me"><button class="act big green">Saut</button></span>
+    </div>
+  </div>
+  <p class="dim">Pupitre blanc à flanc bleu, avec la bande aux cinq couleurs. Le grand bouton (Saut) porte l'anneau de la couleur du joueur. Le joystick à boule rouge penche du côté où le pouce appuie ; toute la moitié gauche du pupitre reste la zone du pouce.</p>
+
+  <h3>Icônes</h3>
+  <div class="iconRow">
+    <span style="background:var(--red)"><svg viewBox="0 0 48 48"><path d="M12 15h24a9 9 0 0 1 9 9v4a8 8 0 0 1-14 5.3L29 31H19l-2 2.3A8 8 0 0 1 3 28v-4a9 9 0 0 1 9-9z" fill="#ffffff" stroke="#020203" stroke-width="3" stroke-linejoin="round"/><path d="M14 20v9M9.5 24.5h9" stroke="#020203" stroke-width="3.2" stroke-linecap="round"/><circle cx="32" cy="22" r="3" fill="#ffd426" stroke="#020203" stroke-width="2.2"/><circle cx="37.5" cy="27.5" r="3" fill="#3d8bff" stroke="#020203" stroke-width="2.2"/></svg></span>
+    <span style="background:var(--orange)"><svg viewBox="0 0 48 48"><ellipse cx="24" cy="38" rx="17" ry="6" fill="#020203" stroke="#020203" stroke-width="3"/><rect x="21" y="17" width="6" height="21" rx="2" fill="#ffffff" stroke="#020203" stroke-width="3"/><circle cx="24" cy="14" r="10" fill="#ff4a4a" stroke="#020203" stroke-width="3"/><circle cx="20.5" cy="10.5" r="3" fill="#fff" opacity=".75"/></svg></span>
+    <span style="background:var(--blue)"><svg viewBox="0 0 48 48"><path d="M24 5 41 14 24 23 7 14z" fill="#ffffff"/><path d="M7 14 24 23v20L7 34z" fill="#a8ecff"/><path d="M41 14 24 23v20l17-9z" fill="#5ff2ff"/><path d="M24 5 41 14v20L24 43 7 34V14zM7 14l17 9 17-9M24 23v20" fill="none" stroke="#020203" stroke-width="3" stroke-linejoin="round"/></svg></span>
+    <span style="background:var(--green)"><svg viewBox="0 0 48 48"><path d="M21 4c2 11 6 15 17 17-11 2-15 6-17 17-2-11-6-15-17-17 11-2 15-6 17-17z" fill="#ffd426" stroke="#020203" stroke-width="3" stroke-linejoin="round"/><path d="M38 29c.9 4.2 2.6 5.9 6.8 6.8-4.2.9-5.9 2.6-6.8 6.8-.9-4.2-2.6-5.9-6.8-6.8 4.2-.9 5.9-2.6 6.8-6.8z" fill="#ffffff" stroke="#020203" stroke-width="2.6" stroke-linejoin="round"/></svg></span>
+  </div>
+  <p class="dim">Style autocollant : aplats de la palette, contour encre de 3 unités sur 48, coins arrondis, posées sur une tuile de couleur cernée d'encre. Jeu (rouge), Petits jeux (orange), Vue 3D (bleu), Ambiance (vert) : les mêmes couleurs sur la télécommande et sur le mur.</p>
+</section>
+
+<section class="card red" id="mur">
+  <h2>6. Sur le mur</h2>
+  <div class="cols">
+    <div class="box"><h4>Accueil = écran d'attente</h4><p>Fond clair mauve, bleu et cyan, grille blanche au sol qui avance, logo aux cinq couleurs. Chaque choix est une mini-borne de sa couleur avec son écran sombre animé ; la choisie flotte dans un anneau jaune. « ▶ Choisis ton jeu » clignote. Le QR code de la télécommande est sur une plaque blanche en bas.</p></div>
+    <div class="box"><h4>Calage</h4><p>Fond noir. Vert acide = le point en cours (avec son viseur blanc), rose = forme validée, lavande = au repos, cyan = cadres de jeu. Les mêmes couleurs sur la mini-vue du téléphone.</p></div>
+    <div class="box"><h4>Jeu</h4><p>Le jeu garde ses décors. Les titres (« Niveau 1 · Jour », « Pause ») passent en Unbounded cerné d'encre ; le score et les messages en Space Grotesk, plus étroite.</p></div>
+  </div>
+</section>
+
+<section class="card orange" id="regles">
+  <h2>7. Règles</h2>
+  <div class="dodont">
+    <div class="box do"><h4>À faire</h4><ul>
+      <li>Utiliser les variables de <code>theme.css</code>, jamais une couleur écrite à la main dans une page.</li>
+      <li>Une seule action principale verte par écran.</li>
+      <li>Texte encre sur les cinq couleurs de boutons.</li>
+      <li>Garder sombres les écrans qui montrent le mur.</li>
+      <li>Expliquer la conséquence avant une action qui efface.</li>
+      <li>Tutoyer, phrases courtes, un verbe d'action sur chaque bouton.</li>
+      <li>Ajouter un mot ou un symbole à chaque couleur d'état (✓, « En ligne »).</li>
+    </ul></div>
+    <div class="box dont"><h4>À éviter</h4><ul>
+      <li>Texte blanc sur une couleur de bouton.</li>
+      <li>Donner un autre sens à une couleur (du jaune pour lancer, du rouge pour valider).</li>
+      <li>Ombres floues : l'ombre est franche, décalée vers le bas.</li>
+      <li>Unbounded pour des phrases : elle est faite pour les titres courts.</li>
+      <li>Fenêtres du navigateur (prompt, confirm, alert).</li>
+      <li>Texte gris fin sur le mur.</li>
+    </ul></div>
+  </div>
+  <h3>Fichiers</h3>
+  <ul>
+    <li><code>public/theme.css</code> : couleurs, polices et composants (la charte elle-même).</li>
+    <li><code>public/remote.html</code>, <code>public/manette.html</code>, <code>public/index.html</code> : les trois écrans, qui chargent <code>theme.css</code>.</li>
+    <li><code>public/projector.js</code> : l'accueil du mur dessiné ; <code>public/game/game.js</code> : les textes du jeu.</li>
+    <li><code>public/vendor/fonts/</code> : Unbounded et Space Grotesk, avec leurs licences.</li>
+  </ul>
+</section>
+
+<footer>Inspiration : une borne d'arcade des années 80-90, revue en version claire et moderne. Polices : Unbounded et Space Grotesk, licence SIL Open Font License 1.1.</footer>
+</body>
+</html>

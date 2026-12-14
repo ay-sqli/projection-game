@@ -4,34 +4,48 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Projection : écran du projecteur</title>
+<link rel="stylesheet" href="theme.css">
 <style>
+  /* Écran du projecteur : tout ce qui n'est pas dessiné reste noir (le noir ne projette rien).
+     Couleurs et polices : theme.css (charte « arcade moderne »). */
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   body.idle { cursor: none; }
   canvas { display: block; width: 100vw; height: 100vh; }
   #qr {
     position: absolute; top: 0; left: 0; right: 0; bottom: 0;
     display: none; flex-direction: column; align-items: center; justify-content: center;
-    color: #d8d8d8; font: 22px system-ui, sans-serif; text-align: center;
+    color: #f2eede; font: 600 22px var(--font-body); text-align: center;
   }
   #qr.on { display: flex; }
-  #qr img { width: 38vmin; height: 38vmin; background: #fff; padding: 1.5vmin; border-radius: 1.5vmin; }
-  #qr p { margin: 2.5vmin 0 0; }
-  #qr .url { color: #f0a020; font-family: ui-monospace, Consolas, monospace; }
-  #qr .small { color: #888; font-size: 16px; }
-  #status { position: absolute; left: 16px; bottom: 12px; color: #777; font: 14px system-ui, sans-serif; }
+  #qr .title {
+    margin: 0 0 4vmin; font: 900 5.5vmin/1 var(--font-display); text-transform: uppercase; color: var(--white);
+    -webkit-text-stroke: .5vmin var(--ink); paint-order: stroke fill; text-shadow: .5vmin .6vmin 0 var(--blue);
+  }
+  #qr img {
+    width: 38vmin; height: 38vmin; background: #fff; padding: 1.5vmin; border-radius: 1.5vmin;
+    border: .5vmin solid var(--ink); box-shadow: 0 0 0 .8vmin var(--blue), 0 0 0 1.3vmin var(--ink);
+  }
+  #qr p { margin: 3vmin 0 0; }
+  #qr .url { color: var(--yellow); font-family: ui-monospace, Consolas, monospace; font-weight: 400; }
+  #qr .small { color: #c9c2f0; font-size: 16px; }
+  #status { position: absolute; left: 16px; bottom: 12px; color: var(--idle); font: 600 14px var(--font-body); }
   /* QR code de la manette, en haut au centre (dans le ciel) tant qu'aucun téléphone ne joue. */
   #padQr {
     position: absolute; left: 50%; top: 2vmin; transform: translateX(-50%); display: none;
-    align-items: center; gap: 1.4vmin; padding: 1.2vmin 1.6vmin 1.2vmin 1.2vmin; border-radius: 1.6vmin;
-    background: rgba(8, 20, 40, .72); color: #fff; font: 600 2.2vmin system-ui, sans-serif; text-align: left;
+    align-items: center; gap: 1.6vmin; padding: 1.2vmin 2vmin 1.2vmin 1.2vmin; border-radius: 1.8vmin;
+    background: var(--white); color: var(--text); text-align: left;
+    border: .4vmin solid var(--ink); box-shadow: 0 0 0 .5vmin var(--blue), 0 0 0 .9vmin var(--ink);
+    font: 600 1.9vmin/1.3 var(--font-body);
   }
   #padQr.on { display: flex; }
-  #padQr img { width: 14vmin; height: 14vmin; background: #fff; padding: .7vmin; border-radius: 1vmin; }
+  #padQr img { width: 14vmin; height: 14vmin; background: #fff; padding: .7vmin; border-radius: 1vmin; border: .3vmin solid var(--ink); }
+  #padQr strong { display: block; font: 900 2.6vmin/1.1 var(--font-display); text-transform: uppercase; color: var(--ink); }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="qr">
+  <p class="title">Télécommande</p>
   <img id="qrImg" alt="QR code de la télécommande">
   <p>Scanne ce code avec ton téléphone pour ouvrir la télécommande</p>
   <p class="url" id="qrUrl"></p>
@@ -39,7 +53,7 @@
 </div>
 <div id="padQr">
   <img id="padQrImg" alt="QR code de la manette">
-  <span>Manette<br>Scanne pour jouer</span>
+  <span><strong>Manette</strong>Scanne pour jouer</span>
 </div>
 <div id="status"></div>
 <script src="config.js"></script>

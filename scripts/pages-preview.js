@@ -19,7 +19,8 @@ const MIME = {
   '.png': 'image/png',
   '.mp3': 'audio/mpeg',
   '.ogg': 'audio/ogg',
-  '.wav': 'audio/wav'
+  '.wav': 'audio/wav',
+  '.woff2': 'font/woff2'
 };
 
 http

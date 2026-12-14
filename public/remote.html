@@ -1,200 +1,248 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" class="retro">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#0b0b0d">
+<meta name="theme-color" content="#d9c9ff">
 <title>Télécommande de projection</title>
+<link rel="stylesheet" href="theme.css">
 <style>
-  /* Interface sombre et peu lumineuse : le téléphone ne doit pas éclairer la pièce. */
-  :root {
-    --bg: #0b0b0d; --panel: #18181d; --panel2: #24242c; --line: #2c2c35;
-    --text: #cfcfd6; --dim: #8a8a96; --amber: #f0a020; --teal: #2fbf98; --red: #e06055;
-  }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  /* Télécommande : charte « arcade moderne », couleurs et composants dans theme.css. */
   html, body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 16px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     overscroll-behavior: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;
   }
   body {
-    min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; gap: 8px;
-    padding: 10px; padding-bottom: max(10px, env(safe-area-inset-bottom));
+    min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; gap: 10px;
+    padding: 10px 12px; padding-bottom: max(12px, env(safe-area-inset-bottom));
     max-width: 560px; margin: 0 auto;
   }
-  button {
-    font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
-    border-radius: 12px; min-height: 44px; padding: 0 14px;
-  }
-  button:active:not(:disabled) { background: var(--panel2); }
-  button:disabled { opacity: .35; }
-  button.primary { background: var(--amber); border-color: var(--amber); color: #1a1200; font-weight: 600; }
-  button.danger { color: var(--red); }
-  button.toggle.on, .seg button.on, .chip.on { border-color: var(--amber); color: var(--amber); background: #2a2010; }
 
-  header { display: flex; align-items: center; gap: 10px; }
+  /* ---------- en-tête ---------- */
+  header { display: flex; flex-direction: column; gap: 8px; }
+  .bar { display: flex; align-items: center; gap: 8px; }
+  #homeBtn { flex: none; width: 48px; padding: 0; display: flex; align-items: center; justify-content: center; }
+  #homeBtn svg { width: 24px; height: 24px; }
   #profileBtn { flex: 1; min-width: 0; text-align: left; display: flex; align-items: center; gap: 8px; }
-  #profileName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .caret { color: var(--dim); }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); flex: none; }
-  .dot.on { background: var(--teal); }
-  .seg { display: flex; flex: none; }
-  .seg button { border-radius: 0; min-width: 50px; padding: 0 8px; }
-  .seg button + button { border-left: none; }
-  .seg button:first-child { border-radius: 12px 0 0 12px; }
-  .seg button:last-child { border-radius: 0 12px 12px 0; }
-  .seg.wrap { width: 100%; }
-  .seg.wrap button { flex: 1; min-width: 0; padding: 0 4px; font-size: 14px; }
-  #timeHint { margin: 6px 0 10px; color: var(--dim); font-size: 13px; }
+  #profileBtn .tag { font: 700 9px/1 var(--font-display); letter-spacing: .08em; text-transform: uppercase; color: var(--label); }
+  #profileName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+  .caret { color: var(--blue-lo); }
+  .tabs button { font: 800 12px/1 var(--font-display); text-transform: uppercase; letter-spacing: .04em; min-height: 46px; }
+  .tabs button::before { margin-right: 8px; font-family: var(--font-body); }
+  #modeEdit::before { content: '✥'; }
+  #modeMain::before { content: '▶'; }
 
-  #warn { margin: 0; padding: 10px 12px; border-radius: 12px; background: #3a2608; border: 1px solid var(--amber); color: #ffd58a; font-size: 14px; }
   #warn[hidden] { display: none; }
-  #chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+
+  /* ---------- accueil ---------- */
+  #home { display: flex; flex-direction: column; gap: 14px; padding-top: 2vh; }
+  #home[hidden] { display: none; }
+  #home .marquee { margin: 0 6px 8px; }
+  #home .sub { margin: 4px 0 2px; text-align: center; color: var(--text-dim); font-weight: 600; }
+  .retro .appCard { display: flex; align-items: center; gap: 14px; text-align: left; min-height: 96px; padding: 12px 14px; border-radius: var(--r-lg); }
+  .appIcon {
+    flex: none; width: 64px; height: 64px; display: flex; align-items: center; justify-content: center;
+    border: var(--bw) solid var(--ink); border-radius: 14px; box-shadow: inset 0 3px 0 rgba(255, 255, 255, .3);
+  }
+  .appIcon svg { width: 46px; height: 46px; }
+  .t-red { background: var(--red); } .t-orange { background: var(--orange); }
+  .t-blue { background: var(--blue); } .t-green { background: var(--green); }
+  .appText { flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .appText strong { font: 800 17px/1.1 var(--font-display); text-transform: uppercase; }
+  .appText small { color: var(--text-dim); font-size: 14px; font-weight: 500; }
+  .go {
+    flex: none; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; padding-left: 2px;
+    font-size: 13px; color: var(--ink); background: var(--green); border: var(--bw) solid var(--ink); border-radius: 50%;
+  }
+  .retro .appCard.on { background: var(--yellow); color: var(--ink); }
+  body.atHome #chips, body.atHome #padWrap, body.atHome #hint, body.atHome #controls, body.atHome #world,
+  body.atHome #viewPanel, body.atHome #arcadePanel, body.atHome #ambiancePanel, body.atHome .tabs,
+  body.atHome #worldTabs, body.atHome #homeBtn { display: none !important; }
+  body.viewing #chips, body.arcading #chips { display: none; }
+  body.arcading #padWrap, body.arcading #hint { display: none; }
+  /* Onglet « Partie » du jeu : la mini-vue ne sert pas, les réglages montent. */
+  body.party #chips, body.party #padWrap, body.party #hint { display: none; }
+
+  /* ---------- formes et mini-vue ---------- */
+  #chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 0; margin: 0 -2px; }
   #chips::-webkit-scrollbar { display: none; }
-  #chips button { flex: none; min-height: 40px; white-space: nowrap; }
-  #addBtn { border-style: dashed; color: var(--amber); }
-  #frameBtn { border-style: dashed; border-color: #5fd3ff; color: #5fd3ff; font-weight: 600; }
-  .chip.locked { color: var(--teal); }
-  .chip.frame { color: #5fd3ff; }
-  .chip.frame.on { border-color: #5fd3ff; background: #0f2530; }
+  #chips button { flex: none; min-height: 42px; white-space: nowrap; }
+  #addBtn { border-style: dashed; color: var(--ok-ink); font-weight: 700; }
+  #frameBtn { border-style: dashed; color: var(--frame-ink); font-weight: 700; }
+  .chip.locked { color: var(--done-ink); }
+  .chip.frame { color: var(--frame-ink); }
+  .chip.on, .chip.frame.on, .chip.locked.on { color: var(--ink); }
+  .chip.frame.on { background: var(--frame); }
 
   #padWrap { display: flex; justify-content: center; }
-  #pad { display: block; border: 1px solid var(--line); border-radius: 10px; touch-action: none; background: #101014; }
-  #hint { margin: 0; min-height: 2.4em; color: var(--dim); font-size: 14px; text-align: center; }
+  #pad {
+    /* Écran sombre : il montre le mur, où le noir veut dire « rien de projeté ». */
+    display: block; touch-action: none; background: var(--screen);
+    border: var(--bw) solid var(--ink); border-radius: 14px;
+    box-shadow: 0 0 0 4px var(--white), 0 0 0 7px var(--ink), 0 9px 0 7px var(--ink);
+    margin: 7px 0;
+  }
+  #hint { min-height: 2.6em; text-align: center; }
 
+  /* ---------- calage ---------- */
   #controls { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
   #controls[hidden] { display: none; }
   .row { display: flex; gap: 10px; align-items: center; }
   .row > button { flex: 1; }
   .row[hidden] { display: none; }
-  #prev, #next { flex: none; width: 64px; font-size: 26px; }
-  #ptLabel { flex: 1; text-align: center; font-variant-numeric: tabular-nums; }
+  #prev, #next { flex: none; width: 60px; font-size: 24px; padding: 0; }
+  #ptLabel { flex: 1; text-align: center; font: 700 13px/1.2 var(--font-display); text-transform: uppercase; letter-spacing: .03em; }
   .mid { align-items: stretch; }
-  .dpad { display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); gap: 4px; flex: none; }
-  .dpad button { padding: 0; min-height: 0; font-size: 22px; touch-action: none; }
-  .dpad .up { grid-area: 1 / 2; } .dpad .left { grid-area: 2 / 1; }
-  .dpad .right { grid-area: 2 / 3; } .dpad .down { grid-area: 3 / 2; }
-  .toggles { flex: 1; display: flex; flex-direction: column; gap: 8px; }
-  .toggles button { flex: 1; min-height: 40px; }
 
-  .sheet {
-    position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, .6);
-    display: flex; align-items: flex-end; justify-content: center;
+  /* Croix de direction bleue : quatre flèches soudées autour d'un moyeu, comme sur une manette. */
+  .dpad {
+    --k: 50px;
+    display: grid; grid-template-columns: repeat(3, var(--k)); grid-template-rows: repeat(3, var(--k)); flex: none;
+    position: relative;
   }
-  .sheet[hidden] { display: none; }
-  .sheetBody {
-    width: 100%; max-width: 560px; background: var(--panel); border-radius: 16px 16px 0 0;
-    padding: 16px; display: flex; flex-direction: column; gap: 10px; max-height: 85vh; overflow-y: auto;
+  .dpad::before {
+    /* Le moyeu : la couleur des flèches, et un point d'encre dans chaque coin pour fermer le contour. */
+    content: ''; grid-area: 2 / 2; z-index: 1; pointer-events: none;
+    background:
+      linear-gradient(var(--ink), var(--ink)) left top / var(--bw) var(--bw) no-repeat,
+      linear-gradient(var(--ink), var(--ink)) right top / var(--bw) var(--bw) no-repeat,
+      linear-gradient(var(--ink), var(--ink)) left bottom / var(--bw) var(--bw) no-repeat,
+      linear-gradient(var(--ink), var(--ink)) right bottom / var(--bw) var(--bw) no-repeat,
+      var(--blue);
   }
-  .sheetBody h2 { margin: 0 0 4px; font-size: 18px; font-weight: 600; }
-  #sheetList { display: flex; flex-direction: column; gap: 8px; }
-  .item { display: flex; align-items: center; gap: 12px; text-align: left; background: var(--bg); padding: 10px 14px; min-height: 60px; }
-  .item.on { border-color: var(--amber); }
-  .item svg { width: 44px; height: 44px; flex: none; }
-  .itemText { display: flex; flex-direction: column; }
-  .itemText small { color: var(--dim); font-size: 13px; }
-  .sheetBody p { margin: 0; color: var(--dim); font-size: 14px; }
-  .sheetBody p.error { color: var(--red); min-height: 1.3em; }
-  .field { display: flex; align-items: center; gap: 10px; }
-  .field label { flex: 1; }
-  input {
-    font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
-    border-radius: 10px; min-height: 48px; width: 120px; padding: 0 12px;
-    -webkit-user-select: text; user-select: text;
+  .dpad::after {
+    content: ''; grid-area: 2 / 2; align-self: center; justify-self: center; width: 18px; height: 18px; border-radius: 50%;
+    background: var(--white); border: var(--bw) solid var(--ink); z-index: 2; pointer-events: none;
   }
-  input:focus { outline: 2px solid var(--amber); outline-offset: 1px; }
+  .dpad button {
+    padding: 0; min-height: 0; margin: 0; font-size: 20px; touch-action: none; color: var(--ink);
+    background: var(--blue); border-radius: 0; box-shadow: none;
+  }
+  .dpad button:active:not(:disabled) { transform: none; box-shadow: none; background: var(--yellow); filter: none; }
+  .dpad .up { grid-area: 1 / 2; border-bottom: 0; border-radius: 10px 10px 0 0; }
+  .dpad .down { grid-area: 3 / 2; border-top: 0; border-radius: 0 0 10px 10px; box-shadow: 0 var(--lift) 0 var(--ink); }
+  .dpad .left { grid-area: 2 / 1; border-right: 0; border-radius: 10px 0 0 10px; box-shadow: 0 var(--lift) 0 var(--ink); }
+  .dpad .right { grid-area: 2 / 3; border-left: 0; border-radius: 0 10px 10px 0; box-shadow: 0 var(--lift) 0 var(--ink); }
+  .dpad button:disabled { opacity: 1; color: rgba(2, 2, 3, .28); }
+  .toggles { flex: 1; display: flex; flex-direction: column; gap: 4px; justify-content: space-between; }
+  .toggles button { flex: 1; min-height: 42px; }
 
-  /* Mode jeu : matière et décor de la forme choisie, réglages du jeu. */
-  #world { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
-  #world[hidden] { display: none; }
-  .label { color: var(--dim); font-size: 13px; margin-top: 2px; }
-  .label strong { color: var(--text); font-weight: 600; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
-  .grid button { min-height: 42px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 8px; }
-  .grid button.on { border-color: var(--amber); color: var(--amber); background: #2a2010; }
-  .swatch { width: 14px; height: 14px; border-radius: 50%; flex: none; border: 1px solid rgba(255, 255, 255, .25); }
+  /* ---------- panneaux des modes ---------- */
+  #worldTabs[hidden] { display: none; }
+  /* Sous-onglets du mode Jeu : soulignés, pour ne pas se confondre avec Calage / Jeu au-dessus. */
+  #worldTabs { display: flex; border-bottom: var(--bw) solid var(--ink); box-shadow: 0 1px 0 rgba(255, 255, 255, .6); }
+  #worldTabs button {
+    flex: 1; margin: 0; min-height: 42px; border: 0; border-radius: 0; box-shadow: none; background: transparent;
+    font: 800 12px/1 var(--font-display); text-transform: uppercase; letter-spacing: .05em; color: var(--text-dim);
+    border-bottom: 4px solid transparent; margin-bottom: -3px;
+  }
+  #worldTabs button:active { transform: none; box-shadow: none; filter: none; }
+  #worldTabs button.on { color: var(--text); border-bottom-color: var(--blue); background: transparent; }
+  #world, #arcadePanel, #ambiancePanel, #viewPanel { display: flex; flex-direction: column; gap: 8px; }
+  #world[hidden], #arcadePanel[hidden], #ambiancePanel[hidden], #viewPanel[hidden], .pane[hidden] { display: none; }
+  .pane { display: flex; flex-direction: column; gap: 8px; }
+  .swatch { width: 14px; height: 14px; border-radius: 4px; flex: none; border: 2px solid var(--ink); }
   .grow { flex: 1; }
-  /* Accueil : le jeu ou la vue 3D. */
-  #home { display: flex; flex-direction: column; gap: 12px; padding-top: 3vh; }
-  #home[hidden] { display: none; }
-  #home h1 { margin: 0; font-size: 26px; font-weight: 600; text-align: center; }
-  #home .sub { margin: 0 0 6px; text-align: center; color: var(--dim); }
-  .appCard { display: flex; align-items: center; gap: 16px; text-align: left; min-height: 92px; padding: 14px 16px; border-radius: 16px; }
-  .appCard.on { border-color: var(--amber); background: #2a2010; }
-  .appIcon { font-size: 44px; flex: none; width: 56px; text-align: center; }
-  .appText { display: flex; flex-direction: column; gap: 4px; }
-  .appText strong { font-size: 20px; }
-  .appText small { color: var(--dim); font-size: 14px; }
-  #homeBtn { flex: none; width: 44px; padding: 0; font-size: 20px; }
-  body.atHome #chips, body.atHome #padWrap, body.atHome #hint, body.atHome #controls, body.atHome #world,
-  body.atHome #viewPanel, body.atHome #arcadePanel, body.atHome #ambiancePanel, body.atHome .seg,
-  body.atHome #homeBtn { display: none !important; }
-  body.viewing #chips, body.arcading #chips { display: none; }
-  body.arcading #padWrap { display: none; }
+  .rowLabel { font-weight: 600; }
+  #sizeSeg { flex: none; width: 210px; }
 
-  /* Petits jeux et ambiances : une liste de cartes. */
-  #arcadePanel, #ambiancePanel { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
-  #arcadePanel[hidden], #ambiancePanel[hidden] { display: none; }
-  .list { display: flex; flex-direction: column; gap: 8px; }
-  .list button { display: flex; align-items: center; gap: 12px; text-align: left; min-height: 58px; padding: 8px 12px; }
-  .list button .ico { font-size: 28px; flex: none; width: 36px; text-align: center; }
-  .list button small { display: block; color: var(--dim); font-size: 13px; font-weight: 400; }
-  .list button.on { border-color: var(--amber); background: #2a2010; }
-  .list button.on strong { color: var(--amber); }
-  .hint { margin: 0; color: var(--dim); font-size: 13px; }
-  .hint:empty { display: none; }
-
-  /* Vue 3D : scène, place de l'œil du spectateur. */
-  #viewPanel { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
-  #viewPanel[hidden], #eyeBox[hidden] { display: none; }
-  #eyeBox { display: flex; flex-direction: column; gap: 8px; }
-  #eyeText { margin: 0; color: var(--dim); font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
-  #angleRow button { flex: none; width: 52px; font-size: 22px; padding: 0; }
-
-  .btnlink {
-    flex: 1; display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 12px;
-    text-decoration: none; font-weight: 600; background: var(--amber); color: #1a1200;
+  /* Barre d'actions : toujours à portée du pouce en bas de l'écran. */
+  .actions {
+    position: sticky; bottom: 0; z-index: 2; margin: 4px -12px 0; padding: 12px 12px max(6px, env(safe-area-inset-bottom));
+    display: flex; gap: 10px;
+    background: linear-gradient(to bottom, rgba(168, 236, 255, 0), var(--cyan) 30%);
   }
+  .actions > * { flex: 1; }
+  .btnlink { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+
+  /* Listes : petits jeux, ambiances, et le contenu des panneaux du bas */
+  .list { display: flex; flex-direction: column; gap: 6px; }
+  .retro .list button, .retro .item { display: flex; align-items: center; gap: 12px; text-align: left; min-height: 64px; padding: 8px 12px; }
+  .ico {
+    flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; font-size: 24px;
+    background: var(--sunk); border: var(--bw) solid var(--ink); border-radius: 10px;
+  }
+  .list button strong, .itemText strong { display: block; font-weight: 700; }
+  .list button small, .itemText small { display: block; color: var(--text-dim); font-size: 13px; font-weight: 500; }
+  .list button.on strong { color: var(--ink); }
+  #sheetList { display: flex; flex-direction: column; gap: 6px; }
+  .item svg { width: 44px; height: 44px; flex: none; background: var(--screen); border: var(--bw) solid var(--ink); border-radius: 10px; padding: 3px; }
+  .itemText { display: flex; flex-direction: column; }
+  .sheetBody p { margin: 0; color: var(--text-dim); font-size: 14px; }
+  .sheetBody p.error { color: var(--danger-ink); min-height: 1.3em; font-weight: 600; }
+  .field { display: flex; align-items: center; gap: 10px; }
+  .field label { flex: 1; font-weight: 600; }
+  .field input { width: 120px; }
+  #dlgInput { width: 100%; }
+  #dlgError:empty { display: none; }
+  #dialog .row { margin-top: 4px; }
+
+  /* Vue 3D : scène, place de l'œil du spectateur */
+  #eyeBox { display: flex; flex-direction: column; gap: 8px; }
+  #eyeBox[hidden] { display: none; }
+  #eyeText { margin: 0; color: var(--text-dim); font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
+  #angleRow button { flex: none; width: 52px; font-size: 22px; padding: 0; }
+  #replay[hidden] { display: none; }
 </style>
 </head>
 <body>
 <header>
-  <button id="homeBtn" aria-label="Accueil : choisir le jeu ou la vue 3D">⌂</button>
-  <button id="profileBtn" aria-label="Changer de profil"><span id="profileName">…</span><span class="caret">▾</span></button>
-  <span id="conn" class="dot" role="status" aria-label="Déconnecté"></span>
-  <div class="seg" role="group" aria-label="Mode">
+  <div class="bar">
+    <button id="homeBtn" class="c-blue" aria-label="Accueil : choisir le jeu ou la vue 3D">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z" fill="#ffffff" stroke="#020203" stroke-width="2" stroke-linejoin="round"/></svg>
+    </button>
+    <button id="profileBtn" aria-label="Changer de profil"><span class="tag">Profil</span><span id="profileName">…</span><span class="caret">▾</span></button>
+    <span id="conn" class="led-pill" role="status" aria-label="Déconnecté"><span id="connText">Hors ligne</span></span>
+  </div>
+  <div class="seg tabs" role="group" aria-label="Mode">
     <button id="modeEdit">Calage</button>
     <button id="modeMain">Jeu</button>
   </div>
 </header>
 
-<p id="warn" role="alert" hidden></p>
+<p id="warn" class="warn" role="alert" hidden></p>
 
 <section id="home" hidden>
-  <h1>Projection</h1>
+  <div class="marquee"><h1>Projection</h1></div>
   <p class="sub">Que veux-tu lancer sur le projecteur ?</p>
   <button class="appCard" id="appGame">
-    <span class="appIcon" aria-hidden="true">🎮</span>
+    <span class="appIcon t-red" aria-hidden="true">
+      <svg viewBox="0 0 48 48"><path d="M12 15h24a9 9 0 0 1 9 9v4a8 8 0 0 1-14 5.3L29 31H19l-2 2.3A8 8 0 0 1 3 28v-4a9 9 0 0 1 9-9z" fill="#ffffff" stroke="#020203" stroke-width="3" stroke-linejoin="round"/><path d="M14 20v9M9.5 24.5h9" stroke="#020203" stroke-width="3.2" stroke-linecap="round"/><circle cx="32" cy="22" r="3" fill="#ffd426" stroke="#020203" stroke-width="2.2"/><circle cx="37.5" cy="27.5" r="3" fill="#3d8bff" stroke="#020203" stroke-width="2.2"/></svg>
+    </span>
     <span class="appText"><strong>Jeu</strong><small>Un jeu de plateformes sur tes murs, joué avec la manette</small></span>
+    <span class="go" aria-hidden="true">▶</span>
   </button>
   <button class="appCard" id="appArcade">
-    <span class="appIcon" aria-hidden="true">🕹️</span>
+    <span class="appIcon t-orange" aria-hidden="true">
+      <svg viewBox="0 0 48 48"><ellipse cx="24" cy="38" rx="17" ry="6" fill="#020203" stroke="#020203" stroke-width="3"/><rect x="21" y="17" width="6" height="21" rx="2" fill="#ffffff" stroke="#020203" stroke-width="3"/><circle cx="24" cy="14" r="10" fill="#ff4a4a" stroke="#020203" stroke-width="3"/><circle cx="20.5" cy="10.5" r="3" fill="#fff" opacity=".75"/></svg>
+    </span>
     <span class="appText"><strong>Petits jeux</strong><small>Lampe torche, tir sur cibles, bille, défense, casse-briques</small></span>
+    <span class="go" aria-hidden="true">▶</span>
   </button>
   <button class="appCard" id="appView">
-    <span class="appIcon" aria-hidden="true">🧊</span>
-    <span class="appText"><strong>Vue 3D immersive</strong><small>Des objets en relief qui sortent du coin, vus depuis ta place</small></span>
+    <span class="appIcon t-blue" aria-hidden="true">
+      <svg viewBox="0 0 48 48"><path d="M24 5 41 14 24 23 7 14z" fill="#ffffff"/><path d="M7 14 24 23v20L7 34z" fill="#a8ecff"/><path d="M41 14 24 23v20l17-9z" fill="#5ff2ff"/><path d="M24 5 41 14v20L24 43 7 34V14zM7 14l17 9 17-9M24 23v20" fill="none" stroke="#020203" stroke-width="3" stroke-linejoin="round"/></svg>
+    </span>
+    <span class="appText"><strong>Vue 3D</strong><small>Des objets en relief qui sortent du coin, vus depuis ta place</small></span>
+    <span class="go" aria-hidden="true">▶</span>
   </button>
   <button class="appCard" id="appAmbiance">
-    <span class="appIcon" aria-hidden="true">✨</span>
+    <span class="appIcon t-green" aria-hidden="true">
+      <svg viewBox="0 0 48 48"><path d="M21 4c2 11 6 15 17 17-11 2-15 6-17 17-2-11-6-15-17-17 11-2 15-6 17-17z" fill="#ffd426" stroke="#020203" stroke-width="3" stroke-linejoin="round"/><path d="M38 29c.9 4.2 2.6 5.9 6.8 6.8-4.2.9-5.9 2.6-6.8 6.8-.9-4.2-2.6-5.9-6.8-6.8 4.2-.9 5.9-2.6 6.8-6.8z" fill="#ffffff" stroke="#020203" stroke-width="2.6" stroke-linejoin="round"/></svg>
+    </span>
     <span class="appText"><strong>Ambiance</strong><small>Néons, feu de cheminée, aurore, meubles qui dansent sur la musique</small></span>
+    <span class="go" aria-hidden="true">▶</span>
   </button>
 </section>
+
+<div id="worldTabs" role="group" aria-label="Réglages du jeu" hidden>
+  <button data-tab="shape">Terrain</button>
+  <button data-tab="party">Partie</button>
+</div>
 
 <div id="chips"></div>
 
 <div id="padWrap"><canvas id="pad" aria-label="Mini-vue de la projection : touche un point et fais-le glisser"></canvas></div>
-<p id="hint"></p>
+<p id="hint" class="hint"></p>
 
 <section id="controls">
   <div class="row">
@@ -204,10 +252,10 @@
   </div>
   <div class="row mid">
     <div class="dpad">
-      <button class="up" data-dx="0" data-dy="-1" aria-label="Un pixel vers le haut">↑</button>
-      <button class="left" data-dx="-1" data-dy="0" aria-label="Un pixel vers la gauche">←</button>
-      <button class="right" data-dx="1" data-dy="0" aria-label="Un pixel vers la droite">→</button>
-      <button class="down" data-dx="0" data-dy="1" aria-label="Un pixel vers le bas">↓</button>
+      <button class="up" data-dx="0" data-dy="-1" aria-label="Un pixel vers le haut">▲</button>
+      <button class="left" data-dx="-1" data-dy="0" aria-label="Un pixel vers la gauche">◀</button>
+      <button class="right" data-dx="1" data-dy="0" aria-label="Un pixel vers la droite">▶</button>
+      <button class="down" data-dx="0" data-dy="1" aria-label="Un pixel vers le bas">▼</button>
     </div>
     <div class="toggles">
       <button id="fine" class="toggle" aria-pressed="false">Précis</button>
@@ -224,50 +272,52 @@
   </div>
   <div class="row">
     <button id="lock" class="primary">Valider</button>
-    <button id="rename">Renommer</button>
+    <button id="rename" class="c-blue">Renommer</button>
     <button id="del" class="danger">Supprimer</button>
   </div>
 </section>
 
 <section id="world" hidden>
-  <div class="label">Matière de <strong id="worldShape"></strong></div>
-  <div id="mats" class="grid"></div>
-  <div class="label">Décor posé sur le dessus</div>
-  <div id="decos" class="grid"></div>
-  <div class="label">Réglages du jeu</div>
-  <div class="row">
-    <span class="grow">Taille du héros</span>
-    <div class="seg" id="sizeSeg" role="group" aria-label="Taille du héros">
-      <button data-size="s">Petit</button>
-      <button data-size="m">Moyen</button>
-      <button data-size="l">Grand</button>
+  <div class="pane" data-pane="shape">
+    <div class="label">Matière de <strong id="worldShape"></strong></div>
+    <div id="mats" class="grid"></div>
+    <div class="label">Décor posé sur le dessus</div>
+    <div id="decos" class="grid"></div>
+    <div class="label">Passage secret</div>
+    <div class="row">
+      <button id="linkBtn" class="grow">Passage vers…</button>
     </div>
+    <p class="hint" id="linkHint"></p>
   </div>
-  <div class="row">
-    <span class="grow">Moment de la journée</span>
+  <div class="pane" data-pane="party" hidden>
+    <div class="label">Règles de la partie</div>
+    <div class="choices" id="gameModeSeg" role="group" aria-label="Règles de la partie"></div>
+    <p class="hint" id="gameModeHint"></p>
+    <div class="label">Météo</div>
+    <div class="choices" id="weatherSeg" role="group" aria-label="Météo"></div>
+    <div class="label">Moment de la journée</div>
+    <div class="choices" id="timeSeg" role="group" aria-label="Moment de la journée">
+      <button data-time="auto">Auto</button>
+      <button data-time="day">Jour</button>
+      <button data-time="afternoon">Après-midi</button>
+      <button data-time="sunset">Fin de journée</button>
+      <button data-time="night">Nuit</button>
+    </div>
+    <p class="hint" id="timeHint">Auto : chaque niveau change de moment, du jour à la nuit.</p>
+    <div class="row">
+      <span class="grow rowLabel">Taille du héros</span>
+      <div class="seg" id="sizeSeg" role="group" aria-label="Taille du héros">
+        <button data-size="s">Petit</button>
+        <button data-size="m">Moyen</button>
+        <button data-size="l">Grand</button>
+      </div>
+    </div>
+    <div class="label">Options</div>
+    <div id="gameToggles" class="grid"></div>
   </div>
-  <div class="seg wrap" id="timeSeg" role="group" aria-label="Moment de la journée">
-    <button data-time="auto">Auto</button>
-    <button data-time="day">Jour</button>
-    <button data-time="afternoon">Après-midi</button>
-    <button data-time="sunset">Fin de journée</button>
-    <button data-time="night">Nuit</button>
-  </div>
-  <p class="hint" id="timeHint">Auto : chaque niveau change de moment, du jour à la nuit.</p>
-  <div id="gameToggles" class="grid"></div>
-  <div class="label">Passage secret</div>
-  <div class="row">
-    <button id="linkBtn" class="grow">Passage vers…</button>
-  </div>
-  <p class="hint" id="linkHint"></p>
-  <div class="label">Règles de la partie</div>
-  <div class="seg wrap" id="gameModeSeg" role="group" aria-label="Règles de la partie"></div>
-  <p class="hint" id="gameModeHint"></p>
-  <div class="label">Météo</div>
-  <div class="seg wrap" id="weatherSeg" role="group" aria-label="Météo"></div>
-  <div class="row">
-    <a id="openPad" class="btnlink" href="manette">Ouvrir la manette</a>
-    <button id="restartGame">Recommencer</button>
+  <div class="actions">
+    <a id="openPad" class="btn primary btnlink" href="manette">Manette ▶</a>
+    <button id="restartGame" class="c-orange">Recommencer</button>
   </div>
 </section>
 
@@ -275,10 +325,10 @@
   <div class="label">Petit jeu</div>
   <div id="arcadeGames" class="list"></div>
   <p class="hint" id="arcadeHint"></p>
-  <div class="row">
-    <a id="openPadArcade" class="btnlink" href="manette">Manette</a>
-    <button id="arcadeRestart">Recommencer</button>
-    <button id="arcadePause">Pause</button>
+  <div class="actions">
+    <a id="openPadArcade" class="btn primary btnlink" href="manette">Manette ▶</a>
+    <button id="arcadeRestart" class="c-orange">Recommencer</button>
+    <button id="arcadePause" class="c-blue">Pause</button>
   </div>
 </section>
 
@@ -286,7 +336,7 @@
   <div class="label">Ambiance</div>
   <div id="ambianceEffects" class="list"></div>
   <div class="label">Couleurs</div>
-  <div class="seg wrap" id="paletteSeg" role="group" aria-label="Couleurs"></div>
+  <div class="choices" id="paletteSeg" role="group" aria-label="Couleurs"></div>
   <div class="row" id="micRow">
     <button id="micBtn" class="toggle grow" aria-pressed="false">🎤 Écouter la musique</button>
   </div>
@@ -296,24 +346,24 @@
 <section id="viewPanel" hidden>
   <div class="label">Scène</div>
   <div id="scenes" class="grid"></div>
-  <button id="replay" hidden>↻ Rouvrir le coin</button>
+  <button id="replay" class="c-orange" hidden>↻ Rouvrir le coin</button>
   <div id="eyeBox">
     <button id="tune" class="toggle" aria-pressed="false">Régler mon point de vue</button>
     <div class="row mid">
       <div class="dpad" id="eyePad">
-        <button class="up" data-k="up" data-v="1" aria-label="Œil plus haut">↑</button>
-        <button class="left" data-k="side" data-v="-1" aria-label="Œil plus à gauche">←</button>
-        <button class="right" data-k="side" data-v="1" aria-label="Œil plus à droite">→</button>
-        <button class="down" data-k="up" data-v="-1" aria-label="Œil plus bas">↓</button>
+        <button class="up" data-k="up" data-v="1" aria-label="Œil plus haut">▲</button>
+        <button class="left" data-k="side" data-v="-1" aria-label="Œil plus à gauche">◀</button>
+        <button class="right" data-k="side" data-v="1" aria-label="Œil plus à droite">▶</button>
+        <button class="down" data-k="up" data-v="-1" aria-label="Œil plus bas">▼</button>
       </div>
       <div class="toggles">
         <button class="hold" data-k="dist" data-v="-1">Plus près</button>
         <button class="hold" data-k="dist" data-v="1">Plus loin</button>
-        <button id="eyeReset">Réinitialiser</button>
+        <button id="eyeReset" class="c-orange">Réinitialiser</button>
       </div>
     </div>
     <div class="row" id="angleRow">
-      <span class="grow" id="angleLabel">Angle du coin</span>
+      <span class="grow rowLabel" id="angleLabel">Angle du coin</span>
       <button data-turn="-5" aria-label="Angle du coin plus fermé">−</button>
       <button data-turn="5" aria-label="Angle du coin plus ouvert">+</button>
     </div>
@@ -327,6 +377,20 @@
     <div id="sheetList"></div>
     <button id="sheetClose">Fermer</button>
   </div>
+</div>
+
+<!-- Fenêtre de question : remplace les fenêtres du navigateur (nom d'une forme, suppression, nouveau profil). -->
+<div id="dialog" class="sheet center" hidden>
+  <form class="sheetBody" id="dlgForm" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <h2 id="dlgTitle"></h2>
+    <p id="dlgText"></p>
+    <input id="dlgInput" type="text" autocomplete="off" maxlength="40">
+    <p id="dlgError" class="error" role="alert"></p>
+    <div class="row">
+      <button type="button" id="dlgCancel">Annuler</button>
+      <button type="submit" id="dlgOk" class="primary">OK</button>
+    </div>
+  </form>
 </div>
 
 <script src="config.js"></script>

@@ -13,7 +13,23 @@
   var padQr = document.getElementById('padQr');
   var padQrImg = document.getElementById('padQrImg');
 
-  var COLORS = { selected: '#ffb020', locked: '#35d0a5', idle: '#7f8a99' };
+  // Mêmes couleurs que la mini-vue de la télécommande (remote.js) : vert acide = en cours, rose = validée.
+  var COLORS = { selected: '#d8ef00', locked: '#fb73ff', idle: '#8f95c9' };
+  // Charte « arcade moderne » (theme.css) : couleurs et polices des écrans dessinés ici.
+  var RETRO = {
+    ink: '#020203', white: '#ffffff', text: '#1b1240', dim: '#463d7a', screen: '#140f2e',
+    mauve: '#d9c9ff', peri: '#b9c8ff', cyan: '#a8ecff',
+    red: '#ff4a4a', orange: '#ff9124', yellow: '#ffd426', green: '#2fd16a', blue: '#3d8bff', blueLo: '#1450c0'
+  };
+  var DISPLAY = 'Unbounded, "Arial Black", Impact, sans-serif';
+  var BODY = '"Space Grotesk", system-ui, sans-serif';
+  // Le canevas ne charge pas seul les polices de theme.css : on les demande tout de suite.
+  if (document.fonts && document.fonts.load) {
+    try {
+      document.fonts.load('900 40px Unbounded');
+      document.fonts.load('700 20px "Space Grotesk"');
+    } catch (e) { /* sans elles, les polices du système prennent le relais */ }
+  }
 
   // Dans l'app Android du projecteur, la page est déjà en plein écran : c'est l'app qui s'en charge.
   var inApp = !!window.ReactNativeWebView;
@@ -223,7 +239,7 @@
     if (!fr) return;
     var n = fr.faces.length;
     ctx.save();
-    ctx.strokeStyle = 'rgba(95,211,255,0.45)';
+    ctx.strokeStyle = 'rgba(95,242,255,0.45)';
     ctx.lineWidth = 1;
     for (var k = 0; k < n; k++) {
       var f = fr.faces[k];
@@ -231,8 +247,8 @@
       for (var i = 0; i < segs.length; i++) line(segs[i][0], segs[i][1]);
       var c = FRAME.apply(f.H, f.gx + f.gw / 2, fr.GH / 2);
       var label = n === 1 ? 'Cadre de jeu' : 'Cadre ' + (k + 1) + ' / ' + n;
-      ctx.fillStyle = 'rgba(95,211,255,0.9)';
-      ctx.font = 'bold 22px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(95,242,255,0.95)';
+      ctx.font = '700 22px ' + BODY;
       ctx.textAlign = 'center';
       ctx.fillText(label, c[0], c[1]);
       ctx.textAlign = 'left';
@@ -280,7 +296,7 @@
       }
 
       ctx.fillStyle = color;
-      ctx.font = '14px system-ui, sans-serif';
+      ctx.font = '600 14px ' + BODY;
       for (i = 0; i < s.points.length; i++) {
         var p = pt(s, i);
         var active = isSel && !s.locked && i === state.sel.point;
@@ -292,7 +308,7 @@
       }
 
       var first = pt(s, 0);
-      ctx.font = '16px system-ui, sans-serif';
+      ctx.font = '600 16px ' + BODY;
       ctx.fillText(s.name + (s.locked ? ' ✓' : ''), first[0] + 12, first[1] + 22);
 
       if (isSel && tpl.axes) drawAxisLetters(s, tpl);
@@ -306,7 +322,7 @@
   // Lettres L, H, P sur les trois arêtes à mesurer au mètre.
   function drawAxisLetters(s, tpl) {
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.font = '700 20px ' + BODY;
     for (var i = 0; i < tpl.axes.length; i++) {
       var a = pt(s, tpl.axes[i][0]);
       var b = pt(s, tpl.axes[i][1]);
@@ -932,7 +948,7 @@
     }
     if (!scenes.length && !corners.length && !surfaces.length) {
       ctx.fillStyle = '#bbbbbb';
-      ctx.font = '20px system-ui, sans-serif';
+      ctx.font = '600 20px ' + BODY;
       ctx.textAlign = 'center';
       ctx.fillText('3D indisponible : pose un Coin, ou une Boîte ou une Surface mesurée, depuis le téléphone.', W / 2, H / 2);
       ctx.textAlign = 'start';
@@ -1190,57 +1206,219 @@
     });
   }
 
+  // Fond clair de borne : ciel mauve, bleu puis cyan, horizon blanc et grille blanche qui avance vers nous.
+  function drawRetroBackdrop(t) {
+    var hz = H * 0.62;
+    var sky = ctx.createLinearGradient(0, 0, 0, hz);
+    sky.addColorStop(0, RETRO.mauve);
+    sky.addColorStop(0.6, RETRO.peri);
+    sky.addColorStop(1, RETRO.cyan);
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, hz);
+    var floor = ctx.createLinearGradient(0, hz, 0, H);
+    floor.addColorStop(0, '#c4f4ff');
+    floor.addColorStop(1, RETRO.mauve);
+    ctx.fillStyle = floor;
+    ctx.fillRect(0, hz, W, H - hz);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = Math.max(1, H * 0.0028);
+    for (var i = -14; i <= 14; i++) {
+      ctx.beginPath();
+      ctx.moveTo(W / 2 + i * W * 0.022, hz);
+      ctx.lineTo(W / 2 + i * W * 0.17, H);
+      ctx.stroke();
+    }
+    var scroll = (t * 0.3) % 1;
+    for (var k = 0; k < 12; k++) {
+      var z = (k + scroll) / 12;
+      var y = hz + (H - hz) * z * z;
+      ctx.globalAlpha = Math.min(1, z * 2);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+    var glow = ctx.createLinearGradient(0, hz - H * 0.05, 0, hz + H * 0.015);
+    glow.addColorStop(0, 'rgba(255,255,255,0)');
+    glow.addColorStop(0.75, 'rgba(255,255,255,0.85)');
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, hz - H * 0.05, W, H * 0.065);
+  }
+
+  // Le logo : chaque lettre prend une des cinq couleurs des boutons, cernée d'encre, avec un relief encre.
+  function drawLogo(text, x, y, size) {
+    ctx.save();
+    ctx.font = '900 ' + Math.round(size) + 'px ' + DISPLAY;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    var depth = Math.max(3, Math.round(size * 0.09));
+    var lw = Math.max(3, size * 0.08);
+    var gap = size * 0.03;
+    var cols = [RETRO.red, RETRO.orange, RETRO.yellow, RETRO.green, RETRO.blue];
+    var widths = [];
+    var total = 0;
+    for (var i = 0; i < text.length; i++) {
+      widths.push(ctx.measureText(text.charAt(i)).width);
+      total += widths[i] + (i ? gap : 0);
+    }
+    var lx = x - total / 2;
+    var xs = [];
+    for (var j = 0; j < text.length; j++) {
+      xs.push(lx);
+      lx += widths[j] + gap;
+    }
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = RETRO.ink;
+    ctx.fillStyle = RETRO.ink;
+    for (var a = 0; a < text.length; a++) {
+      ctx.strokeText(text.charAt(a), xs[a] + depth * 0.5, y + depth);
+      for (var d = depth; d > 0; d--) ctx.fillText(text.charAt(a), xs[a] + d * 0.5, y + d);
+    }
+    for (var b = 0; b < text.length; b++) {
+      ctx.strokeText(text.charAt(b), xs[b], y);
+      ctx.fillStyle = cols[b % cols.length];
+      ctx.fillText(text.charAt(b), xs[b], y);
+    }
+    ctx.restore();
+  }
+
+  // Une couleur de borne par application, comme sur la télécommande : [haut, bas] du dégradé.
+  var APP_COLORS = {
+    game: ['#ff8c8c', '#ff4a4a'],
+    arcade: ['#ffbd73', '#ff9124'],
+    view: ['#8fbcff', '#3d8bff'],
+    ambiance: ['#86eaa8', '#2fd16a']
+  };
+
+  // Accueil : l'écran d'attente d'une borne. Chaque choix est une mini-borne colorée avec son écran animé.
   function drawHome(t) {
+    drawRetroBackdrop(t);
+    drawLogo('PROJECTION', W / 2, H * 0.12, Math.min(H * 0.09, W * 0.078));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#e8e8ee';
-    ctx.font = '600 ' + Math.round(H * 0.065) + 'px system-ui, sans-serif';
-    ctx.fillText('Projection', W / 2, H * 0.11);
-    ctx.fillStyle = '#8a8a96';
-    ctx.font = Math.round(H * 0.03) + 'px system-ui, sans-serif';
-    ctx.fillText('Choisis sur ton téléphone, ou avec ← → puis OK', W / 2, H * 0.18);
+    ctx.fillStyle = RETRO.text;
+    ctx.font = '800 ' + Math.round(H * 0.028) + 'px ' + DISPLAY;
+    var blink = Math.floor(t * 1.6) % 2 === 0;
+    ctx.fillText((blink ? '▶ ' : '   ') + 'CHOISIS TON JEU', W / 2, H * 0.215);
+    ctx.fillStyle = RETRO.dim;
+    ctx.font = '600 ' + Math.round(H * 0.024) + 'px ' + BODY;
+    ctx.fillText('Sur ton téléphone, ou avec ← → puis OK', W / 2, H * 0.258);
     homeCards().forEach(function (cd, i) {
       var on = i === homeSel;
-      roundRect(cd.x, cd.y, cd.w, cd.h, cd.h * 0.08);
-      ctx.fillStyle = on ? '#1d1608' : '#111116';
+      var lift = on ? cd.h * (0.025 + 0.02 * (Math.sin(t * 4) * 0.5 + 0.5)) : 0;
+      var x = cd.x;
+      var y = cd.y - lift;
+      var w = cd.w;
+      var h = cd.h;
+      var bw = Math.max(3, h * 0.028);
+      var r = h * 0.09;
+      var col = APP_COLORS[cd.app.app] || APP_COLORS.view;
+      // Ombre franche ; la carte choisie a un anneau jaune qui brille.
+      roundRect(x, y + bw * 2.4 + lift, w, h, r);
+      ctx.fillStyle = RETRO.ink;
       ctx.fill();
-      ctx.lineWidth = on ? 4 : 2;
-      ctx.strokeStyle = on ? '#f0a020' : '#34343e';
+      if (on) {
+        var ring = bw * 2.2;
+        ctx.save();
+        ctx.shadowColor = RETRO.yellow;
+        ctx.shadowBlur = h * 0.18;
+        roundRect(x - ring, y - ring, w + ring * 2, h + ring * 2, r + ring);
+        ctx.fillStyle = RETRO.yellow;
+        ctx.fill();
+        ctx.restore();
+        roundRect(x - ring, y - ring, w + ring * 2, h + ring * 2, r + ring);
+        ctx.lineWidth = bw;
+        ctx.strokeStyle = RETRO.ink;
+        ctx.stroke();
+      }
+      roundRect(x, y, w, h, r);
+      var g = ctx.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, col[0]);
+      g.addColorStop(0.45, col[1]);
+      g.addColorStop(1, col[1]);
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.lineWidth = bw;
+      ctx.strokeStyle = RETRO.ink;
       ctx.stroke();
-      var ix = cd.x + cd.w / 2;
-      if (cd.app.app === 'game') drawGameIcon(ix, cd.y + cd.h * 0.36, cd.h * 0.4, t);
-      else if (cd.app.app === 'arcade') drawArcadeIcon(ix, cd.y + cd.h * 0.36, cd.h * 0.5, t);
-      else if (cd.app.app === 'ambiance') drawAmbianceIcon(ix, cd.y + cd.h * 0.36, cd.h * 0.5, t);
-      else drawCubeIcon(ix, cd.y + cd.h * 0.36, cd.h * 0.42, t);
+      // L'écran de la mini-borne reste sombre, pour que l'animation ressorte.
+      var sx = x + w * 0.07;
+      var sy = y + w * 0.07;
+      var sw = w * 0.86;
+      var sh = h * 0.54;
+      roundRect(sx, sy, sw, sh, h * 0.06);
+      ctx.fillStyle = RETRO.screen;
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      var ix = sx + sw / 2;
+      var iy = sy + sh / 2;
+      if (cd.app.app === 'game') drawGameIcon(ix, iy, h * 0.4, t);
+      else if (cd.app.app === 'arcade') drawArcadeIcon(ix, iy, h * 0.48, t);
+      else if (cd.app.app === 'ambiance') drawAmbianceIcon(ix, iy, h * 0.48, t);
+      else drawCubeIcon(ix, iy, h * 0.42, t);
+      ctx.restore();
+      roundRect(sx, sy, sw, sh, h * 0.06);
+      ctx.lineWidth = bw;
+      ctx.strokeStyle = RETRO.ink;
+      ctx.stroke();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = on ? '#ffd27a' : '#e0e0e6';
-      ctx.font = '600 ' + Math.round(cd.h * 0.11) + 'px system-ui, sans-serif';
-      ctx.fillText(cd.app.title, ix, cd.y + cd.h * 0.75);
-      ctx.fillStyle = '#8a8a96';
-      ctx.font = Math.round(cd.h * 0.065) + 'px system-ui, sans-serif';
-      ctx.fillText(cd.app.sub, ix, cd.y + cd.h * 0.87);
+      ctx.fillStyle = RETRO.ink;
+      ctx.font = '800 ' + Math.round(h * 0.1) + 'px ' + DISPLAY;
+      ctx.fillText(cd.app.title.toUpperCase(), x + w / 2, y + h * 0.75);
+      ctx.fillStyle = RETRO.text;
+      ctx.font = '600 ' + Math.round(h * 0.068) + 'px ' + BODY;
+      ctx.fillText(cd.app.sub, x + w / 2, y + h * 0.88);
     });
-    // QR code de la télécommande, sous les deux choix.
+    // QR code de la télécommande, sur une plaque blanche en bas.
     if (qrImg.complete && qrImg.naturalWidth) {
       var q = Math.round(H * 0.15);
       var pad = Math.round(q * 0.07);
-      ctx.font = Math.round(H * 0.028) + 'px system-ui, sans-serif';
-      var line1 = 'Télécommande : scanne avec ton téléphone';
-      var line2 = qrUrl.textContent;
-      var tw = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width);
-      var gx = W / 2 - (q + pad * 2 + q * 0.2 + tw) / 2;
+      var bw2 = Math.max(3, H * 0.004);
+      var line1 = 'TÉLÉCOMMANDE';
+      var line2 = 'Scanne avec ton téléphone';
+      var line3 = qrUrl.textContent;
+      ctx.font = '800 ' + Math.round(H * 0.03) + 'px ' + DISPLAY;
+      var tw = ctx.measureText(line1).width;
+      ctx.font = '600 ' + Math.round(H * 0.024) + 'px ' + BODY;
+      tw = Math.max(tw, ctx.measureText(line2).width);
+      ctx.font = Math.round(H * 0.022) + 'px ui-monospace, Consolas, monospace';
+      tw = Math.max(tw, ctx.measureText(line3).width);
+      var total = q + pad * 2 + q * 0.2 + tw;
+      var gx = W / 2 - total / 2;
       var gy = H * 0.85 - q / 2;
+      roundRect(gx - pad * 2, gy - pad * 2.5 + bw2 * 2, total + pad * 4, q + pad * 5, pad * 2);
+      ctx.fillStyle = RETRO.ink;
+      ctx.fill();
+      roundRect(gx - pad * 2, gy - pad * 2.5, total + pad * 4, q + pad * 5, pad * 2);
+      ctx.fillStyle = RETRO.white;
+      ctx.fill();
+      ctx.lineWidth = bw2;
+      ctx.strokeStyle = RETRO.ink;
+      ctx.stroke();
       roundRect(gx, gy - pad, q + pad * 2, q + pad * 2, pad);
       ctx.fillStyle = '#ffffff';
       ctx.fill();
+      ctx.lineWidth = bw2 * 2;
+      ctx.strokeStyle = RETRO.blue;
+      ctx.stroke();
       ctx.drawImage(qrImg, gx + pad, gy, q, q);
+      var tx = gx + q + pad * 2 + q * 0.2;
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#c8c8d0';
-      ctx.fillText(line1, gx + q + pad * 2 + q * 0.2, gy + q * 0.35);
-      ctx.fillStyle = '#f0a020';
-      ctx.font = Math.round(H * 0.026) + 'px ui-monospace, Consolas, monospace';
-      ctx.fillText(line2, gx + q + pad * 2 + q * 0.2, gy + q * 0.68);
+      ctx.fillStyle = RETRO.ink;
+      ctx.font = '800 ' + Math.round(H * 0.03) + 'px ' + DISPLAY;
+      ctx.fillText(line1, tx, gy + q * 0.22);
+      ctx.fillStyle = RETRO.dim;
+      ctx.font = '600 ' + Math.round(H * 0.024) + 'px ' + BODY;
+      ctx.fillText(line2, tx, gy + q * 0.5);
+      ctx.fillStyle = RETRO.blueLo;
+      ctx.font = Math.round(H * 0.022) + 'px ui-monospace, Consolas, monospace';
+      ctx.fillText(line3, tx, gy + q * 0.78);
     }
   }
 

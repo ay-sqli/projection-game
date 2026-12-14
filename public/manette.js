@@ -130,7 +130,9 @@
     if (layout === 'aim') placeDot();
     const me = h.player || 0;
     $('player').hidden = !me;
-    $('player').textContent = 'Joueur ' + me;
+    // Même repère que sur le mur (J1 à J4).
+    $('player').textContent = 'J' + me;
+    $('player').setAttribute('aria-label', 'Joueur ' + me);
     document.documentElement.style.setProperty('--me', me ? COLORS[me - 1] : '');
     const hearts = $('hearts');
     hearts.textContent = '';
@@ -147,13 +149,14 @@
     if (versus && me) {
       const s = document.createElement('span');
       s.textContent = (inArcade ? '' : '★ ') + (h.pts || 0) + (inArcade ? ' pts' : '') + (h.tag ? ' · LOUP' : '');
-      s.style.color = 'var(--me)';
+      s.className = 'pts';
       hearts.appendChild(s);
     }
     $('coins').hidden = versus;
     $('coins').textContent = h.coins;
     // Petits jeux : le nom du jeu (sa consigne est plus bas) ; contre les amis : qui mène.
-    $('score').textContent = inArcade ? (arcade ? arcade.icon + ' ' + arcade.label : '') : versus ? h.msg || '' : 'Score ' + h.score;
+    // Score sur six chiffres, comme sur une borne d'arcade.
+    $('score').textContent = inArcade ? (arcade ? arcade.icon + ' ' + arcade.label : '') : versus ? h.msg || '' : 'Score ' + String(h.score || 0).padStart(6, '0');
     $('level').textContent = inArcade ? '' : (versus ? 'Manche ' : 'Niveau ') + h.level;
     $('pause').textContent = h.status === 'pause' ? '▶' : '⏸';
     $('pause').setAttribute('aria-label', h.status === 'pause' ? 'Reprendre' : 'Pause');
@@ -178,6 +181,9 @@
     for (const bit of touches.values()) m |= bit;
     mask = m;
     document.querySelectorAll('#move .half').forEach((el) => el.classList.toggle('on', !!(mask & Number(el.dataset.k))));
+    // Le levier du joystick penche du côté appuyé.
+    $('move').classList.toggle('l', !!(mask & KEY.LEFT) && !(mask & KEY.RIGHT));
+    $('move').classList.toggle('r', !!(mask & KEY.RIGHT) && !(mask & KEY.LEFT));
     document.querySelectorAll('.act').forEach((el) => el.classList.toggle('on', !!(mask & Number(el.dataset.k))));
     flush();
   }

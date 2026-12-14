@@ -2794,13 +2794,17 @@
     }
   }
 
-  function text(c, str, x, y, size, align, color) {
-    c.font = '700 ' + Math.round(size) + 'px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  // Textes sur le mur, aux polices de la charte (theme.css). display : les grands titres, en Unbounded
+  // cerné d'encre ; sinon Space Grotesk, plus étroite, pour le score et les messages.
+  function text(c, str, x, y, size, align, color, display) {
+    c.font = display
+      ? '900 ' + Math.round(size) + 'px Unbounded, "Arial Black", Impact, sans-serif'
+      : '700 ' + Math.round(size) + 'px "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
     c.textAlign = align;
     c.textBaseline = 'middle';
     c.lineJoin = 'round';
-    c.lineWidth = Math.max(2, size * 0.2);
-    c.strokeStyle = 'rgba(10,30,60,0.75)';
+    c.lineWidth = Math.max(2, size * (display ? 0.24 : 0.2));
+    c.strokeStyle = display ? '#020203' : 'rgba(10,30,60,0.75)';
     c.strokeText(str, x, y);
     c.fillStyle = color || '#ffffff';
     c.fillText(str, x, y);
@@ -2875,7 +2879,7 @@
     if (!big) return;
     c.save();
     c.globalAlpha = alpha;
-    text(c, big, G.W / 2, G.H * 0.4, Math.min(1.1 * u, G.W / (big.length * 0.6)), 'center');
+    text(c, big, G.W / 2, G.H * 0.4, Math.min(1.0 * u, G.W / (big.length * 0.85)), 'center', null, true);
     if (small) text(c, small, G.W / 2, G.H * 0.4 + 1.1 * u, Math.min(0.45 * u, G.W / (small.length * 0.58)), 'center', '#fff4c2');
     c.restore();
   }

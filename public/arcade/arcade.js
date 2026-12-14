@@ -234,8 +234,8 @@
     if (A.toasts.length > 3) A.toasts.shift();
   }
 
-  function text(c, str, x, y, size, align, color) {
-    if (K) K.text(c, str, x, y, size, align, color);
+  function text(c, str, x, y, size, align, color, display) {
+    if (K) K.text(c, str, x, y, size, align, color, display);
   }
 
   // Les formes du monde, dessinées avec le style demandé ; le dessin le plus courant est mis en cache.
@@ -384,7 +384,7 @@
     c.save();
     c.fillStyle = 'rgba(0,0,0,0.45)';
     c.fillRect(0, A.H * 0.4 - 1.2 * u, A.W, 2.9 * u);
-    text(c, big, A.W / 2, A.H * 0.4, Math.min(1.0 * u, A.W / (big.length * 0.6)), 'center');
+    text(c, big, A.W / 2, A.H * 0.4, Math.min(0.95 * u, A.W / (big.length * 0.85)), 'center', null, true);
     if (small) text(c, small, A.W / 2, A.H * 0.4 + 1.1 * u, Math.min(0.42 * u, A.W / (small.length * 0.55)), 'center', '#fff4c2');
     c.restore();
   }
