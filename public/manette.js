@@ -6,7 +6,7 @@
   'use strict';
 
   const $ = (id) => document.getElementById(id);
-  const KEY = { LEFT: 1, RIGHT: 2, JUMP: 4, FIRE: 8 };
+  const KEY = { LEFT: 1, RIGHT: 2, JUMP: 4, FIRE: 8, UP: 16, DOWN: 32 };
   // Couleurs des joueurs 1 à 4, les mêmes que leurs repères sur le mur.
   const COLORS = ['#ffd23f', '#ff5a5f', '#4da3ff', '#5ee07a'];
 
@@ -198,7 +198,7 @@
 
     let msg = '';
     if (!connected) msg = NET.problem('pad') || 'Connexion au projecteur…';
-    else if (atHome) msg = 'Menu : ◀ ▶ pour choisir, Tir pour lancer.';
+    else if (atHome) msg = 'Menu : le stick pour choisir, Tir pour lancer.';
     else if (layout === 'gm') msg = 'Maître du jeu : choisis un piège, puis touche la carte pour le poser.';
     else if ((inArcade || inGame) && h.status === 'intro') msg = 'Tu es le joueur ' + badge + ' ! ' + (h.msg || (arcade ? arcade.hint : '')) + (layout === 'cards' ? '' : ' Appuie sur Tir pour passer.');
     else if (inArcade && arcade && h.status === 'over' && h.won) msg = '🏆 Tu as gagné ! Bravo ! ' + (layout === 'cards' ? 'Touche « Rejouer ».' : 'Appuie sur Tir pour rejouer.');
@@ -275,10 +275,12 @@
     let m = layout === 'gm' ? 0 : keyMask;
     for (const bit of touches.values()) m |= bit;
     mask = m;
-    document.querySelectorAll('#move .half').forEach((el) => el.classList.toggle('on', !!(mask & Number(el.dataset.k))));
-    // Le levier du joystick penche du côté appuyé.
+    document.querySelectorAll('#move .dir').forEach((el) => el.classList.toggle('on', !!(mask & Number(el.dataset.k))));
+    // Le levier du joystick penche du côté appuyé, diagonales comprises.
     $('move').classList.toggle('l', !!(mask & KEY.LEFT) && !(mask & KEY.RIGHT));
     $('move').classList.toggle('r', !!(mask & KEY.RIGHT) && !(mask & KEY.LEFT));
+    $('move').classList.toggle('u', !!(mask & KEY.UP) && !(mask & KEY.DOWN));
+    $('move').classList.toggle('d', !!(mask & KEY.DOWN) && !(mask & KEY.UP));
     document.querySelectorAll('.act').forEach((el) => el.classList.toggle('on', !!(mask & Number(el.dataset.k))));
     flush();
   }
@@ -289,12 +291,21 @@
     if (connected) sentMask = mask;
   }
 
-  // Zone de déplacement : la moitié gauche court à gauche, la droite à droite ;
-  // on peut glisser d'une moitié à l'autre sans lever le pouce.
+  // Zone du joystick : la direction se lit depuis son milieu, dans tous les sens (◀ ▶ ▲ ▼ et les
+  // diagonales) ; on peut glisser d'un sens à l'autre sans lever le pouce. Au tout milieu, rien.
+  // Les côtés sont un peu plus larges que les diagonales : on court sans sauter par mégarde.
   const move = $('move');
   function moveBit(e) {
     const r = move.getBoundingClientRect();
-    return e.clientX < r.left + r.width / 2 ? KEY.LEFT : KEY.RIGHT;
+    const dx = e.clientX - (r.left + r.width / 2);
+    const dy = e.clientY - (r.top + r.height / 2);
+    const ax = Math.abs(dx);
+    const ay = Math.abs(dy);
+    if (Math.hypot(dx, dy) < Math.min(r.width, r.height) * 0.1) return 0;
+    let bits = 0;
+    if (ay < ax * 1.8) bits |= dx < 0 ? KEY.LEFT : KEY.RIGHT; // à moins de 61° de l'horizontale
+    if (ay > ax * 0.6) bits |= dy < 0 ? KEY.UP : KEY.DOWN; // à plus de 31° de l'horizontale
+    return bits;
   }
   move.addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -337,7 +348,7 @@
   });
   document.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  const KEYS = { ArrowLeft: KEY.LEFT, ArrowRight: KEY.RIGHT, ArrowUp: KEY.JUMP, ' ': KEY.JUMP, x: KEY.FIRE, X: KEY.FIRE };
+  const KEYS = { ArrowLeft: KEY.LEFT, ArrowRight: KEY.RIGHT, ArrowUp: KEY.UP, ArrowDown: KEY.DOWN, ' ': KEY.JUMP, x: KEY.FIRE, X: KEY.FIRE };
   const AIM_KEYS = { ArrowLeft: [-0.04, 0], ArrowRight: [0.04, 0], ArrowUp: [0, -0.05], ArrowDown: [0, 0.05] };
   document.addEventListener('keydown', (e) => {
     if (layout === 'aim' && AIM_KEYS[e.key]) {

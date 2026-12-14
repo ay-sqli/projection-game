@@ -106,28 +106,56 @@
     s.hop = Math.max(0, s.hop - dt);
     s.hopCd = Math.max(0, s.hopCd - dt);
     var m = p.mask;
-    var turn = ((m & X.KEY.RIGHT) ? 1 : 0) - ((m & X.KEY.LEFT) ? 1 : 0);
-    s.dir += turn * 3.3 * dt;
+    // Le serpent part dans le sens où l'on pousse le stick (haut, bas, côtés, diagonales).
+    var want = X.stickAngle(m);
+    if (want !== null) s.dir = X.turnToward(s.dir, want, 3.3 * dt);
     var turbo = (m & X.KEY.FIRE) && s.len > BASE * u * 1.2;
     var speed = (turbo ? 7.5 : 4.2) * u;
     if (turbo) s.len -= 0.5 * u * dt;
     var h = s.pts[0];
     var nx = h[0] + Math.cos(s.dir) * speed * dt;
     var ny = h[1] + Math.sin(s.dir) * speed * dt;
-    // Rebond sur les bords du cadre.
-    if (nx < 0.3 * u || nx > A.W - 0.3 * u) {
-      s.dir = Math.PI - s.dir;
-      nx = Math.max(0.3 * u, Math.min(A.W - 0.3 * u, nx));
+    // Bords du cadre : sans stick, on rebondit. Stick poussé vers le bord, le serpent longe le bord
+    // du côté où penche le stick (sinon il reviendrait sur son propre corps) ; dans un coin, il repart.
+    var m0 = 0.3 * u;
+    if (nx < m0 || nx > A.W - m0) {
+      if (want === null) s.dir = Math.PI - s.dir;
+      else {
+        var sy = Math.abs(Math.sin(want)) > 0.3 ? Math.sin(want) : Math.sin(s.dir);
+        if ((sy >= 0 && ny >= A.H - m0) || (sy < 0 && ny <= m0)) sy = -sy;
+        s.dir = sy < 0 ? -Math.PI / 2 : Math.PI / 2;
+      }
+      nx = Math.max(m0, Math.min(A.W - m0, nx));
     }
-    if (ny < 0.3 * u || ny > A.H - 0.3 * u) {
-      s.dir = -s.dir;
-      ny = Math.max(0.3 * u, Math.min(A.H - 0.3 * u, ny));
+    if (ny < m0 || ny > A.H - m0) {
+      if (want === null) s.dir = -s.dir;
+      else {
+        var sx = Math.abs(Math.cos(want)) > 0.3 ? Math.cos(want) : Math.cos(s.dir);
+        if ((sx >= 0 && nx >= A.W - m0) || (sx < 0 && nx <= m0)) sx = -sx;
+        s.dir = sx < 0 ? Math.PI : 0;
+      }
+      ny = Math.max(m0, Math.min(A.H - m0, ny));
     }
-    // Rebond sur les meubles : on repart en tournant.
+    // Un meuble devant : stick tenu, le serpent le longe du côté où pousse le stick ; sinon il rebondit.
     if (WORLD.insideSolid(A.world, nx, ny) && !s.hop) {
-      s.dir += Math.PI * (0.55 + Math.random() * 0.3) * (turn || 1);
-      X.Sound.tone('triangle', 500, 300, 0.05, 0.05);
-      return;
+      var side = want !== null && Math.sin(want - s.dir) < 0 ? -1 : 1;
+      var slid = false;
+      for (var k = 1; want !== null && k <= 8 && !slid; k++) {
+        var a = s.dir + (side * k * Math.PI) / 8;
+        var tx = h[0] + Math.cos(a) * speed * dt;
+        var ty = h[1] + Math.sin(a) * speed * dt;
+        if (tx > m0 && tx < A.W - m0 && ty > m0 && ty < A.H - m0 && !WORLD.insideSolid(A.world, tx, ty)) {
+          s.dir = a;
+          nx = tx;
+          ny = ty;
+          slid = true;
+        }
+      }
+      if (!slid) {
+        s.dir += Math.PI * (0.55 + Math.random() * 0.3) * side;
+        X.Sound.tone('triangle', 500, 300, 0.05, 0.05);
+        return;
+      }
     }
     if (WORLD.inHazard(A.world, nx, ny) && !s.hop && !s.inv) {
       crash(p, s, null, 'J' + p.n + ' tombe dans un piège !');
@@ -196,6 +224,8 @@
     leave: function (A, p) {
       delete S.snakes[p.src];
     },
+    state: S, // pour les tests
+    dirs: true, // ▲ ▼ dirigent le serpent (ils ne font pas sauter)
     press: function (A, p, bit) {
       var s = snakeOf(p);
       if (bit === X.KEY.JUMP && !s.dead && s.hopCd <= 0) {

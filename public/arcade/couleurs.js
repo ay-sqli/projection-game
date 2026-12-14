@@ -98,7 +98,7 @@
       var f = b.floor;
       var s = (f.by - f.ay) / Math.max(1e-6, f.bx - f.ax);
       b.vx += 32 * u * (5 / 7) * (s / (1 + s * s)) * dt;
-      var fric = f.piece && f.piece.mat === 'glace' ? 0.05 : (m & X.KEY.FIRE) ? 5 : 0.7;
+      var fric = f.piece && f.piece.mat === 'glace' ? 0.05 : (m & (X.KEY.FIRE | X.KEY.DOWN)) ? 5 : 0.7; // Frein, ou stick vers le bas
       b.vx -= b.vx * Math.min(1, fric * dt);
     }
     b.vx = Math.max(-13 * u, Math.min(13 * u, b.vx));

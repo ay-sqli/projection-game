@@ -622,7 +622,7 @@
         case 'input':
           // Boutons de la manette : relayés tout de suite au projecteur, sans renvoyer l'état.
           if (ws.role === 'projector') return null;
-          ws.keys = Math.floor(num(m.k)) & 15;
+          ws.keys = Math.floor(num(m.k)) & 63; // ◀ ▶ Saut Tir ▲ ▼
           forwardInput(ws, false);
           return null;
         case 'gameCmd':

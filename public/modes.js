@@ -17,7 +17,7 @@
       hint: 'Des cibles sortent de derrière les meubles : vise avec le téléphone et tire. Attention aux bombes !'
     },
     bille: {
-      label: 'Bille à guider', icon: '🔵', pad: 'move', a: 'Frein', b: 'Saut',
+      label: 'Bille à guider', icon: '🔵', pad: 'move', a: 'Frein', b: 'Saut', stick: '🕹️ ◀ ▶ pousser · ▲ bond · ▼ frein',
       hint: 'Fais rouler ta bille le long des formes jusqu\'au panier. ◀ ▶ pour pousser, Saut pour un petit bond.'
     },
     defense: {
@@ -29,8 +29,8 @@
       hint: 'La balle rebondit sur les vrais meubles. Déplace ta raquette avec le téléphone, tire pour lancer la balle.'
     },
     serpent: {
-      label: 'Serpent de lumière', icon: '🐍', pad: 'move', sub: 'On tourne avec ◀ ▶', a: 'Turbo', b: 'Saut',
-      hint: 'Ton serpent glisse autour des meubles : ◀ ▶ pour tourner. Mange les étincelles pour grandir, ne touche pas les autres serpents.'
+      label: 'Serpent de lumière', icon: '🐍', pad: 'move', sub: 'Il va où tu pousses le stick', a: 'Turbo', b: 'Saut', stick: '🕹️ Pousse le stick là où il doit aller',
+      hint: 'Ton serpent glisse autour des meubles : pousse le stick dans le sens où il doit aller. Mange les étincelles pour grandir, ne touche pas les autres serpents.'
     },
     quiz: {
       label: 'Quiz des meubles', icon: '❓', pad: 'aim', a: 'Répondre', b: 'Joker',
@@ -41,11 +41,11 @@
       hint: 'Les meubles s\'allument un par un : regarde bien, puis touche-les dans le même ordre. La suite s\'allonge à chaque tour.'
     },
     couleurs: {
-      label: 'Guerre des couleurs', icon: '🎨', pad: 'move', a: 'Frein', b: 'Saut',
+      label: 'Guerre des couleurs', icon: '🎨', pad: 'move', a: 'Frein', b: 'Saut', stick: '🕹️ ◀ ▶ rouler · ▲ bond · ▼ frein',
       hint: 'Ta bille peint tout ce qu\'elle touche. À la fin, la couleur qui couvre le plus de meubles gagne.'
     },
     tour: {
-      label: 'Tour en équilibre', icon: '🗼', pad: 'move', sub: 'Chacun son tour, avec ◀ ▶', a: 'Lâcher', b: 'Tourner',
+      label: 'Tour en équilibre', icon: '🗼', pad: 'move', sub: 'Chacun son tour, avec le stick', a: 'Lâcher', b: 'Tourner', stick: '🕹️ ◀ ▶ la grue · ▲ tourner · ▼ lâcher',
       hint: 'Empile les blocs sur ton étagère, chacun son tour. Lâche au bon moment : un bloc trop au bord fait tout tomber.'
     },
     chaine: {
@@ -53,8 +53,8 @@
       hint: 'Des billes tombent : pose des planches pour les guider jusqu\'à la cloche. Vise une planche et Poser pour l\'enlever.'
     },
     course: {
-      label: 'Course autour des meubles', icon: '🏎️', pad: 'move', sub: 'On conduit avec ◀ ▶', a: 'Turbo', b: 'Saut',
-      hint: 'Trois tours de circuit entre les meubles, en passant les portes dans l\'ordre. ◀ ▶ pour tourner, Saut pour sauter.'
+      label: 'Course autour des meubles', icon: '🏎️', pad: 'move', sub: 'La voiture va où tu pousses le stick', a: 'Turbo', b: 'Saut', stick: '🕹️ Pousse le stick là où tu veux aller',
+      hint: 'Trois tours de circuit entre les meubles, en passant les portes dans l\'ordre. Pousse le stick là où tu veux aller, Saut pour sauter.'
     },
     peche: {
       label: 'Pêche au mur', icon: '🎣', pad: 'aim', a: 'Pêcher', b: 'Remonter',
@@ -69,23 +69,23 @@
       hint: 'Le mur s\'ouvre sur un autre monde. Lance à chaque créature ce qu\'elle demande. Changer choisit fruit, poisson ou étoile.'
     },
     piegeur: {
-      label: 'Le piégeur', icon: '🪤', pad: 'move', sub: 'Un joueur piège, les autres courent', a: 'Sprint', b: 'Saut',
+      label: 'Le piégeur', icon: '🪤', pad: 'move', sub: 'Un joueur piège, les autres courent', a: 'Sprint', b: 'Saut', stick: '🕹️ ◀ ▶ bouger · ▲ sauter · ▼ descendre',
       hint: 'Un joueur pose des pièges avec le viseur, les autres courent jusqu\'au drapeau. On change de piégeur à chaque manche.'
     },
     combat: {
-      label: 'Combat', icon: '🥊', pad: 'move', a: 'Frapper', b: 'Saut', sub: '31 combattants, contre l\'ordinateur ou à deux',
+      label: 'Combat', icon: '🥊', pad: 'move', a: 'Frapper', b: 'Saut', stick: '🕹️ ◀ ▶ bouger · ▲ sauter · ▼ descendre', sub: '31 combattants, contre l\'ordinateur ou à deux',
       hint: 'Contre l\'ordinateur ou contre un joueur 2, avec 31 combattants au choix. Les meubles deviennent une arène. Frapper (garde appuyé pour tirer), Saut deux fois en l\'air, recule pour te protéger. Deux manches pour gagner.'
     },
     colline: {
-      label: 'Roi de la colline', icon: '👑', pad: 'move', a: 'Frapper', b: 'Saut', sub: 'Reste seul sous la couronne',
+      label: 'Roi de la colline', icon: '👑', pad: 'move', a: 'Frapper', b: 'Saut', stick: '🕹️ ◀ ▶ bouger · ▲ sauter · ▼ descendre', sub: 'Reste seul sous la couronne',
       hint: 'Une couronne se pose sur un meuble : reste seul dessous pour marquer, et pousse les autres. Elle change de meuble de temps en temps. 25 points pour gagner.'
     },
     survie: {
-      label: 'Survie', icon: '🛡️', pad: 'move', a: 'Frapper', b: 'Saut', sub: 'Tous ensemble contre les vagues',
+      label: 'Survie', icon: '🛡️', pad: 'move', a: 'Frapper', b: 'Saut', stick: '🕹️ ◀ ▶ bouger · ▲ sauter · ▼ descendre', sub: 'Tous ensemble contre les vagues',
       hint: 'Tous dans la même équipe contre des vagues d\'ennemis de plus en plus forts. Trois vies chacun : tenez le plus de vagues possible.'
     },
     tournoi: {
-      label: 'Tournoi', icon: '🏆', pad: 'move', a: 'Frapper', b: 'Saut', sub: 'Six combats jusqu\'au champion',
+      label: 'Tournoi', icon: '🏆', pad: 'move', a: 'Frapper', b: 'Saut', stick: '🕹️ ◀ ▶ bouger · ▲ sauter · ▼ descendre', sub: 'Six combats jusqu\'au champion',
       hint: 'Six adversaires de plus en plus forts, et un champion géant à la fin. À plusieurs, vous êtes dans la même équipe.'
     },
     cartes: {
@@ -97,7 +97,7 @@
       hint: 'Lance le dé sur ton téléphone. Un 6 fait sortir un pion et fait rejouer. Fais le tour du plateau, puis monte dans ta colonne jusqu\'au centre (au chiffre exact). Tomber sur un pion adverse le renvoie à la maison, sauf sur les étoiles. Le premier avec ses quatre pions au centre gagne.'
     },
     ejection: {
-      label: 'Éjection', icon: '💥', pad: 'move', a: 'Frapper', b: 'Saut', sub: 'Sors ton adversaire du mur',
+      label: 'Éjection', icon: '💥', pad: 'move', a: 'Frapper', b: 'Saut', stick: '🕹️ ◀ ▶ bouger · ▲ sauter · ▼ descendre', sub: 'Sors ton adversaire du mur',
       hint: 'Les coups font monter un pourcentage : plus il est haut, plus on vole loin. Sors l\'autre du mur ! Trois vies chacun.'
     }
   };

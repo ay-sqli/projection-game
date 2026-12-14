@@ -70,7 +70,7 @@ function play(S, id, shapes, seconds, seed) {
   const dt = 1 / 30;
   for (let t = 0; t < seconds; t += dt) {
     for (const src of ['p1', 'p2', 'p3']) {
-      if (rnd() < 0.3) S.ARCADE.setInput(src, Math.floor(rnd() * 16));
+      if (rnd() < 0.3) S.ARCADE.setInput(src, Math.floor(rnd() * 64)); // ◀ ▶ Saut Tir ▲ ▼
       if (rnd() < 0.5) S.ARCADE.aim(src, rnd(), rnd());
     }
     S.ARCADE.frame(ctx, 1280, 720, dt, state, 1);
@@ -261,6 +261,125 @@ test('manettes branchées : chacune a son joueur tout de suite, sans appuyer', (
   assert.strictEqual(A.players.map((p) => p.src + ':' + p.n).join(' '), 'pad1:1 pad2:2 pad3:3');
   S.ARCADE.connect('pad2');
   assert.strictEqual(A.players.length, 3, 'une manette déjà là ne compte qu\'une fois');
+});
+
+test('stick dans tous les sens : ▲ saute ou monte dans la grille, ▼ plonge, le serpent va où l\'on pousse', () => {
+  const S = load();
+  const K = S.ARCADE.KEY;
+  const X = S.ARCADE.kit;
+  assert.strictEqual(X.stickAngle(0), null, 'stick au milieu : pas de sens');
+  assert.ok(Math.abs(X.stickAngle(K.UP) + Math.PI / 2) < 1e-9, '▲ : vers le haut');
+  assert.ok(Math.abs(X.stickAngle(K.DOWN | K.LEFT) - (3 * Math.PI) / 4) < 1e-9, '▼◀ : en bas à gauche');
+  assert.ok(Math.abs(X.turnToward(0, Math.PI / 2, 0.1) - 0.1) < 1e-9, 'on tourne petit à petit');
+  assert.ok(Math.abs(X.turnToward(3, -3, 1) - (3 + 2 * Math.PI - 6)) < 1e-9, 'par le plus court chemin');
+
+  const ctx = fakeContext();
+  const room = (id) => ({ shapes: ROOM, arcade: { game: id }, game: { floor: true }, pads: 1 });
+  // ▲ fait comme Saut dans les jeux où l'on saute, pas dans ceux où le stick dirige.
+  S.ARCADE.enter();
+  S.ARCADE.frame(ctx, 1280, 720, 1 / 30, room('bille'), 1);
+  S.ARCADE.setInput('p1', K.UP);
+  assert.ok(S.ARCADE.debug().players[0].mask & K.JUMP, 'bille : ▲ fait un bond');
+  S.ARCADE.frame(ctx, 1280, 720, 1 / 30, room('serpent'), 1);
+  S.ARCADE.setInput('p1', 0);
+  S.ARCADE.setInput('p1', K.UP);
+  assert.ok(!(S.ARCADE.debug().players[0].mask & K.JUMP), 'serpent : ▲ dirige, il ne fait pas sauter');
+  // Le serpent finit par aller dans le sens du stick : vers le haut, puis en bas à gauche
+  // (dans une pièce vide, pour qu'il ne rebondisse pas sur un meuble).
+  const empty = { shapes: [], arcade: { game: 'serpent' }, game: { floor: true }, pads: 1 };
+  // Le serpent apparaît au hasard : on le remet au milieu avant de mesurer, pour qu'il ne touche
+  // pas un bord (il le longerait) pendant qu'il tourne.
+  const heading = (mask) => {
+    for (let i = 0; i < 300 && S.ARCADE.debug().status !== 'play'; i++) {
+      const A = S.ARCADE.debug();
+      if (A.intro > 0) A.intro = 0;
+      S.ARCADE.frame(ctx, 1280, 720, 1 / 30, empty, 1);
+    }
+    const A = S.ARCADE.debug();
+    A.game.state.snakes.p1.pts = [[A.W / 2, A.H / 2]];
+    for (let i = 0; i < 45; i++) {
+      S.ARCADE.setInput('p1', mask);
+      S.ARCADE.frame(ctx, 1280, 720, 1 / 30, empty, 1);
+    }
+    const sn = S.ARCADE.debug().game.state.snakes.p1;
+    return Math.atan2(Math.sin(sn.dir), Math.cos(sn.dir));
+  };
+  assert.ok(Math.abs(heading(K.UP) + Math.PI / 2) < 0.3, '▲ : le serpent monte');
+  assert.ok(Math.abs(heading(K.DOWN | K.LEFT) - (3 * Math.PI) / 4) < 0.3, '▼◀ : il descend vers la gauche');
+
+  // Combat : ▼ puis ▲ dans la grille des combattants, puis ▲ saute et ▼ plonge en l'air.
+  const state = room('combat');
+  let A;
+  const step = (m) => {
+    S.ARCADE.setInput('p1', m);
+    A = S.ARCADE.debug();
+    if (A.intro > 0) A.intro = 0;
+    S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
+    A = S.ARCADE.debug();
+    return A.game.state;
+  };
+  let st = step(0);
+  for (let i = 0; i < 90 && A.status !== 'play'; i++) st = step(0);
+  assert.strictEqual(A.status, 'play');
+  step(K.FIRE); // contre l'ordinateur
+  st = step(0);
+  assert.strictEqual(st.step, 'pick');
+  const p = A.players[0];
+  const start = p.pick;
+  step(K.DOWN); step(0);
+  assert.notStrictEqual(p.pick, start, '▼ descend d\'une ligne');
+  step(K.UP); step(0);
+  assert.strictEqual(p.pick, start, '▲ remonte d\'une ligne');
+  step(K.FIRE); step(0);
+  for (let i = 0; i < 200 && st.phase !== 'fight'; i++) st = step(0);
+  assert.strictEqual(st.phase, 'fight');
+  const me = () => st.fighters.find((f) => !f.bot);
+  for (let i = 0; i < 60 && !me().onGround; i++) st = step(0);
+  assert.ok(me().onGround, 'posé avant de sauter');
+  st = step(K.UP);
+  assert.ok(!me().onGround && me().vy < 0, '▲ : il saute');
+  st = step(0);
+  const vy = me().vy;
+  st = step(K.DOWN);
+  assert.ok(me().vy > vy + 1, '▼ en l\'air : il plonge');
+  S.ARCADE.leave();
+});
+
+test('course : en poussant le stick vers la porte suivante, la voiture fait ses 3 tours sans rester collée à un meuble', () => {
+  const S = load();
+  const K = S.ARCADE.KEY;
+  const ctx = fakeContext();
+  const state = { shapes: ROOM, arcade: { game: 'course' }, game: { floor: true }, pads: 1 };
+  S.ARCADE.enter();
+  S.ARCADE.connect('p1');
+  let car = null;
+  let still = 0;
+  let longest = 0;
+  for (let i = 0; i < 180 * 30; i++) {
+    const A = S.ARCADE.debug();
+    if (A.intro > 0) A.intro = 0;
+    if (A.status === 'end' || (car && car.done)) break;
+    const G = A.game ? A.game.state : null;
+    car = G ? G.cars.p1 : null;
+    let m = 0;
+    if (car && A.status === 'play') {
+      // Comme sur le téléphone : le stick dans une des 8 directions, vers la porte suivante.
+      const g = G.gates[car.next];
+      const k = Math.round(Math.atan2(g.y - car.y, g.x - car.x) / (Math.PI / 4));
+      const dx = Math.round(Math.cos((k * Math.PI) / 4));
+      const dy = Math.round(Math.sin((k * Math.PI) / 4));
+      m = (dx > 0 ? K.RIGHT : dx < 0 ? K.LEFT : 0) | (dy > 0 ? K.DOWN : dy < 0 ? K.UP : 0);
+    }
+    const before = car ? [car.x, car.y] : null;
+    S.ARCADE.setInput('p1', m);
+    S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
+    if (car && before && A.status === 'play') {
+      still = Math.hypot(car.x - before[0], car.y - before[1]) < 0.5 ? still + 1 : 0;
+      longest = Math.max(longest, still);
+    }
+  }
+  assert.ok(car && car.done, 'la voiture a fini la course (tours : ' + (car && car.lap) + ')');
+  assert.ok(longest < 30, 'jamais bloquée plus d\'une seconde (' + longest + ' images)');
 });
 
 test('seules les manettes ouvertes sont des joueurs : pas de fantôme, ni de joueur souris avec un téléphone', () => {

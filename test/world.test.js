@@ -105,6 +105,18 @@ test('une ligne se traverse par en dessous et porte par au-dessus', () => {
   assert.ok(b.onGround && Math.abs(b.y - 0.62 * H) < 0.5, 'retombé sur la planche : ' + b.y);
 });
 
+test('stick vers le bas : on descend à travers une planche, pas à travers un meuble plein', () => {
+  const world = WORLD.buildWorld([rect('sol', 0.05, 0.8, 0.95, 0.95), line('pont', 0.3, 0.62, 0.7, 0.62)], W, H);
+  const b = run(world, hero(0.5 * W, 0.55 * H), 0.6, 0);
+  assert.ok(b.onGround && Math.abs(b.y - 0.62 * H) < 0.5, 'posé sur la planche');
+  assert.ok(WORLD.dropThrough(b), 'la planche se traverse');
+  run(world, b, 1, 0);
+  assert.ok(b.onGround && Math.abs(b.y - 0.8 * H) < 0.5, 'retombé sur le sol en dessous : ' + b.y);
+  assert.strictEqual(WORLD.dropThrough(b), false, 'le sol plein porte toujours');
+  run(world, b, 0.5, 0);
+  assert.ok(b.onGround && Math.abs(b.y - 0.8 * H) < 0.5);
+});
+
 test('un saut sous un bloc plein se cogne la tête', () => {
   const world = WORLD.buildWorld([rect('sol', 0.05, 0.8, 0.95, 0.95), rect('plafond', 0.4, 0.55, 0.6, 0.62)], W, H);
   const b = run(world, hero(0.5 * W, 0.8 * H), 0.2, 0);

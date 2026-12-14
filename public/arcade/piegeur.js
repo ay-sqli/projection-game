@@ -238,6 +238,12 @@
         X.Sound.play('jump');
       }
     },
+    // Stick vers le bas : le coureur descend à travers l'étagère sous ses pieds.
+    down: function (A, p) {
+      if (S.between > 0 || p === S.trapper) return;
+      var r = runnerOf(p);
+      if (r && !r.dead && !r.safe) WORLD.dropThrough(r);
+    },
     update: function (A, dt) {
       if (!dt) return;
       var u = A.u;

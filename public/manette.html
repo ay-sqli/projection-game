@@ -91,17 +91,23 @@
   .slot i { width: 46px; height: 14px; border-radius: 7px; background: var(--ink); box-shadow: 0 0 0 3px var(--sunk), 0 0 0 5px var(--ink); }
   .slot span { font: 800 8px/1 var(--font-display); letter-spacing: .14em; color: rgba(2, 2, 3, .55); text-transform: uppercase; }
 
-  /* Joystick à boule : toute la moitié gauche est la zone du pouce ; le levier penche du côté appuyé. */
+  /* Joystick à boule, dans tous les sens : toute la moitié gauche est la zone du pouce. La direction
+     se lit depuis le milieu de la zone (◀ ▶ ▲ ▼ et les diagonales), le levier penche de ce côté. */
   #move {
-    --s: min(52vh, 30vw, 270px);
+    /* Le levier laisse de la place au-dessus et au-dessous pour ▲ et ▼. */
+    --s: min(40vh, 26vw, 230px);
     position: relative; flex: none; width: min(44vw, 420px); align-self: stretch;
-    display: flex; touch-action: none; border-radius: 22px;
+    touch-action: none; border-radius: 22px;
   }
-  #move .half { flex: 1; display: flex; align-items: center; font-size: calc(var(--s) * .16); color: rgba(2, 2, 3, .45); }
-  #move .half[data-k="1"] { justify-content: flex-start; padding-left: 4%; }
-  #move .half[data-k="2"] { justify-content: flex-end; padding-right: 4%; }
-  #move .half.on { color: var(--blue); text-shadow: 2px 2px 0 var(--ink); }
-  .stick { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+  #move .dir {
+    position: absolute; line-height: 1; font-size: calc(var(--s) * .15); color: rgba(2, 2, 3, .45); pointer-events: none;
+  }
+  #move .dir[data-k="1"] { left: 3%; top: 50%; transform: translateY(-50%); }
+  #move .dir[data-k="2"] { right: 3%; top: 50%; transform: translateY(-50%); }
+  #move .dir[data-k="16"] { left: 50%; top: 1%; transform: translateX(-50%); }
+  #move .dir[data-k="32"] { left: 50%; bottom: 1%; transform: translateX(-50%); }
+  #move .dir.on { color: var(--blue); text-shadow: 2px 2px 0 var(--ink); }
+  .stick { position: absolute; left: 50%; top: calc(50% + var(--s) * .06); width: 0; height: 0; pointer-events: none; }
   .stick .base {
     position: absolute; width: calc(var(--s) * .62); height: calc(var(--s) * .24); left: calc(var(--s) * -.31); top: calc(var(--s) * .18);
     border-radius: 50%; background: radial-gradient(ellipse at 50% 40%, #2c2456, var(--ink) 70%);
@@ -111,16 +117,23 @@
     position: absolute; width: calc(var(--s) * .085); height: calc(var(--s) * .5); left: calc(var(--s) * -.0425); bottom: calc(var(--s) * -.3);
     border: 3px solid var(--ink); border-radius: 6px; background: linear-gradient(90deg, #8a8fa8, #f2eede 45%, #8a8fa8);
     transform-origin: 50% 100%; transition: transform .07s ease-out;
+    /* Penché à gauche ou à droite (--rot), poussé vers le haut ou tiré vers le bas (--sy). */
+    --rot: 0deg; --sy: 1;
+    transform: rotate(var(--rot)) scaleY(var(--sy));
   }
   .stick .ball {
     position: absolute; width: calc(var(--s) * .36); height: calc(var(--s) * .36); left: 50%; top: calc(var(--s) * -.3);
-    transform: translateX(-50%);
+    transform: translateX(-50%) scaleY(calc(1 / var(--sy))); transition: transform .07s ease-out;
     border: 4px solid var(--ink); border-radius: 50%;
     background: radial-gradient(circle at 34% 28%, #fff0f0 0 10%, #ff9c9c 22%, var(--red) 50%, #c4161c 100%);
     box-shadow: inset -6px -8px 0 rgba(120, 0, 10, .3);
   }
-  #move.l .shaft { transform: rotate(-24deg); }
-  #move.r .shaft { transform: rotate(24deg); }
+  #move.l .shaft { --rot: -24deg; }
+  #move.r .shaft { --rot: 24deg; }
+  #move.u .shaft { --sy: 1.2; }
+  #move.d .shaft { --sy: .62; }
+  #move.l.u .shaft, #move.l.d .shaft { --rot: -17deg; }
+  #move.r.u .shaft, #move.r.d .shaft { --rot: 17deg; }
 
   /* Boutons d'arcade (theme.css) : taille selon l'écran. */
   #actions, #aimSide .btns { display: flex; align-items: flex-end; gap: clamp(16px, 4vw, 40px); }
@@ -284,9 +297,11 @@
 <div id="flash" aria-hidden="true"><span id="flashName"></span></div>
 <p id="turn">Tourne le téléphone à l'horizontale pour jouer plus confortablement.</p>
 <main class="deck">
-  <div id="move" aria-label="Glisse le pouce à gauche ou à droite pour courir">
-    <div class="half" data-k="1" aria-hidden="true">◀</div>
-    <div class="half" data-k="2" aria-hidden="true">▶</div>
+  <div id="move" aria-label="Joystick : pousse le pouce dans tous les sens, à gauche, à droite, en haut ou en bas">
+    <span class="dir" data-k="1" aria-hidden="true">◀</span>
+    <span class="dir" data-k="2" aria-hidden="true">▶</span>
+    <span class="dir" data-k="16" aria-hidden="true">▲</span>
+    <span class="dir" data-k="32" aria-hidden="true">▼</span>
     <div class="stick" aria-hidden="true"><i class="base"></i><i class="shaft"><i class="ball"></i></i></div>
   </div>
   <div class="slot" aria-hidden="true"><i></i><span>Insert coin</span></div>

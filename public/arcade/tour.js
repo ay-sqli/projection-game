@@ -180,6 +180,10 @@
         X.Sound.play('pop');
       }
     },
+    // Stick vers le bas : on lâche le bloc, comme avec Lâcher (▲ le tourne, comme Tourner).
+    down: function (A, p) {
+      this.press(A, p, X.KEY.FIRE);
+    },
     update: function (A, dt) {
       if (!dt) return;
       var u = A.u;

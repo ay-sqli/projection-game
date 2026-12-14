@@ -195,7 +195,7 @@
       // Dans une pente, la bille prend de la vitesse (5/7 de la gravité pour une bille qui roule).
       b.vx += 32 * u * (5 / 7) * (s / (1 + s * s)) * dt;
       var mat = f.piece ? f.piece.mat : '';
-      var fric = mat === 'glace' ? 0.05 : (m & X.KEY.FIRE) ? 4 : 0.6;
+      var fric = mat === 'glace' ? 0.05 : (m & (X.KEY.FIRE | X.KEY.DOWN)) ? 4 : 0.6; // Frein, ou stick vers le bas
       b.vx -= b.vx * Math.min(1, fric * dt);
     }
     var max = 14 * u;

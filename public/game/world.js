@@ -299,11 +299,12 @@
   // ---------- requêtes physiques ----------
 
   // Sol le plus haut sous x dont la hauteur est entre yTop et yBottom : { y, floor } ou null.
-  function floorAt(world, x, yTop, yBottom) {
+  // through : on ignore les sols qu'on peut traverser (étagères, nuages), pour descendre à travers.
+  function floorAt(world, x, yTop, yBottom, through) {
     var best = null;
     for (var i = 0; i < world.floors.length; i++) {
       var f = world.floors[i];
-      if (x < f.ax || x > f.bx || f.piece.gone) continue;
+      if (x < f.ax || x > f.bx || f.piece.gone || (through && f.oneWay)) continue;
       var y = f.bx > f.ax ? f.ay + ((f.by - f.ay) * (x - f.ax)) / (f.bx - f.ax) : Math.min(f.ay, f.by);
       if (y < yTop || y > yBottom) continue;
       if (!best || y < best.y) best = { y: y, floor: f };
@@ -347,10 +348,11 @@
 
   // Sol sous un personnage : au milieu de ses pieds, sinon sur un bord (on tient au bord d'un rebord).
   function findFloor(world, b, yTop, yBottom) {
-    var f = floorAt(world, b.x, yTop, yBottom);
+    var through = b.drop > 0;
+    var f = floorAt(world, b.x, yTop, yBottom, through);
     if (f) return f;
-    var l = floorAt(world, b.x - b.w * 0.42, yTop, yBottom);
-    var r = floorAt(world, b.x + b.w * 0.42, yTop, yBottom);
+    var l = floorAt(world, b.x - b.w * 0.42, yTop, yBottom, through);
+    var r = floorAt(world, b.x + b.w * 0.42, yTop, yBottom, through);
     if (l && r) return l.y < r.y ? l : r;
     return l || r;
   }
@@ -375,6 +377,7 @@
   function moveBody(world, b, dt, gravity) {
     var u = world.u;
     var ev = { landed: false, head: false, wall: false, edge: false };
+    if (b.drop > 0) b.drop = Math.max(0, b.drop - dt);
 
     // Horizontal, borné aux bords de l'image. Un tapis roulant emporte ce qui est posé dessus.
     var belt = b.onGround && b.floor && b.floor.piece ? (BELT[b.floor.piece.mat] || 0) * u : 0;
@@ -463,6 +466,17 @@
       }
     }
     return ev;
+  }
+
+  // Stick vers le bas : posé sur un sol qu'on peut traverser (étagère, nuage), on passe à travers et on
+  // tombe en dessous. Renvoie true si c'est le cas (le sol de secours et les meubles pleins portent).
+  function dropThrough(b) {
+    if (!b.onGround || !b.floor || !b.floor.oneWay) return false;
+    b.drop = 0.22;
+    b.onGround = false;
+    b.floor = null;
+    b.vy = Math.max(b.vy || 0, 0);
+    return true;
   }
 
   // ---------- placement d'un niveau ----------
@@ -729,6 +743,7 @@
     hazardAt: hazardAt,
     solidAt: solidAt,
     moveBody: moveBody,
+    dropThrough: dropThrough,
     spots: spots,
     layout: layout,
     rng: rng,

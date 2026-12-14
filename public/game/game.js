@@ -5,7 +5,7 @@
   'use strict';
 
   var WORLD = root.WORLD;
-  var KEY = { LEFT: 1, RIGHT: 2, JUMP: 4, FIRE: 8 };
+  var KEY = { LEFT: 1, RIGHT: 2, JUMP: 4, FIRE: 8, UP: 16, DOWN: 32 };
 
   // Réglages, en unités (u = taille du héros) et en secondes.
   var RUN = 5.2;
@@ -544,7 +544,9 @@
 
   function setInput(src, mask) {
     src = String(src);
-    mask = mask & 15;
+    mask = mask & 63;
+    // Stick vers le haut : on saute, comme avec Saut (et la croix d'une manette USB).
+    if (mask & KEY.UP) mask |= KEY.JUMP;
     var old = input.sources[src] || 0;
     input.sources[src] = mask;
     // Un appui bref (appuyé puis relâché entre deux images) compte quand même.
@@ -881,6 +883,8 @@
         if (p.hero.stun > 0) return;
         if (k & KEY.JUMP) p.hero.buf = BUFFER;
         if (k & KEY.FIRE) shoot(p.hero, p);
+        // Stick vers le bas : on descend à travers l'étagère ou le nuage sous ses pieds.
+        if (k & KEY.DOWN) WORLD.dropThrough(p.hero);
       });
     }
     var n = Math.max(1, Math.ceil(dt / STEP));

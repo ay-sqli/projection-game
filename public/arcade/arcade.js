@@ -11,7 +11,9 @@
   var K = GAME && GAME.kit;
   var Sound = K ? K.Sound : null;
   var MODES = root.MODES;
-  var KEY = { LEFT: 1, RIGHT: 2, JUMP: 4, FIRE: 8 };
+  // ▲ ▼ : le stick de la manette va dans tous les sens. Sauf pour un jeu qui s'en sert lui-même
+  // (dirs), ▲ fait comme Saut ; un jeu peut aussi réagir à ▼ (down).
+  var KEY = { LEFT: 1, RIGHT: 2, JUMP: 4, FIRE: 8, UP: 16, DOWN: 32 };
   var COLORS = ['#ffd23f', '#ff5a5f', '#4da3ff', '#5ee07a'];
   var MAX = 4;
 
@@ -187,7 +189,8 @@
       p = join(src);
       if (!p) return;
     }
-    mask &= 15;
+    mask &= 63;
+    if ((mask & KEY.UP) && !(A.game && A.game.dirs)) mask |= KEY.JUMP;
     p.latch |= mask & ~p.mask;
     p.mask = mask;
     p.seen = A.t;
@@ -219,9 +222,11 @@
         if (A.timer <= 0 && (pressed & (KEY.FIRE | KEY.JUMP))) restart();
         continue;
       }
-      if (A.status === 'play' && !A.paused && A.game && A.game.press) {
-        if (pressed & KEY.FIRE) A.game.press(A, p, KEY.FIRE);
-        if (pressed & KEY.JUMP) A.game.press(A, p, KEY.JUMP);
+      if (A.status === 'play' && !A.paused && A.game) {
+        if (A.game.press && (pressed & KEY.FIRE)) A.game.press(A, p, KEY.FIRE);
+        if (A.game.press && (pressed & KEY.JUMP)) A.game.press(A, p, KEY.JUMP);
+        if (A.game.up && (pressed & KEY.UP)) A.game.up(A, p);
+        if (A.game.down && (pressed & KEY.DOWN)) A.game.down(A, p);
       }
     }
     if (A.status === 'ready' && A.intro > 0) {
@@ -605,7 +610,7 @@
 
   function drawIntro(c, u, info) {
     if (!K || !K.intro) return;
-    var moves = info.pad === 'aim' ? '🎯 Vise en glissant le doigt' : '◀ ▶ pour bouger';
+    var moves = info.pad === 'aim' ? '🎯 Vise en glissant le doigt' : info.stick || '🕹️ Stick dans tous les sens';
     var controls = info.pad === 'cards' ? '📱 Tout se joue sur ton téléphone : touche une carte ou un bouton'
       : moves + '   ·   Tir : ' + (info.a || 'Tir') + '   ·   Saut : ' + (info.b || 'Saut');
     K.intro(c, {
@@ -798,8 +803,22 @@
     debug: function () { return A; }
   };
 
+  // Le sens où pousse le stick, en angle (0 : vers la droite, y vers le bas), ou null s'il est au milieu.
+  function stickAngle(mask) {
+    var x = ((mask & KEY.RIGHT) ? 1 : 0) - ((mask & KEY.LEFT) ? 1 : 0);
+    var y = ((mask & KEY.DOWN) ? 1 : 0) - ((mask & KEY.UP) ? 1 : 0);
+    return x || y ? Math.atan2(y, x) : null;
+  }
+
+  // Tourne l'angle dir vers target, d'au plus step, par le plus court chemin.
+  function turnToward(dir, target, step) {
+    var d = Math.atan2(Math.sin(target - dir), Math.cos(target - dir));
+    return dir + Math.max(-step, Math.min(step, d));
+  }
+
   // Ce dont les petits jeux ont besoin.
   ARCADE.kit = {
+    stickAngle: stickAngle, turnToward: turnToward,
     A: A, WORLD: WORLD, Sound: Sound, KEY: KEY, K: K,
     particle: particle, sparks: sparks, toast: toast, text: text, finish: finish, restart: restart,
     drawShapes: drawShapes, spots: spots, crosshair: crosshair, playerOf: playerOf,

@@ -1,7 +1,8 @@
 // Petit jeu « Course autour des meubles » : des petites voitures vues du dessus font trois tours
 // d'un circuit tracé entre les meubles, en passant les portes dans l'ordre. Elles accélèrent
-// toutes seules : ◀ ▶ pour tourner, Turbo (la jauge se recharge), Saut pour passer par-dessus un
-// meuble. Les meubles font rebondir, la lave et l'eau ralentissent. Seul, on court contre un robot.
+// toutes seules : la voiture va où l'on pousse le stick, Turbo (la jauge se recharge), Saut pour passer
+// par-dessus un meuble. On glisse le long des meubles et des bords (de face, on rebondit), la lave et
+// l'eau ralentissent. Seul, on court contre un robot.
 // Écrit en ES5.
 (function (root) {
   'use strict';
@@ -81,6 +82,10 @@
     car.bump = Math.max(0, car.bump - dt);
     if (car.done) {
       car.v *= Math.max(0, 1 - 2 * dt);
+    } else if (car.bump > 0) {
+      // Juste après un choc de face : la voiture recule un peu avant de repartir (avant, elle
+      // repartait aussitôt vers le meuble et restait collée contre lui).
+      car.v += (0 - car.v) * Math.min(1, dt * 2.5);
     } else {
       var top = turbo && car.boost > 0 ? 9 * u : 6 * u;
       if (turbo && car.boost > 0) car.boost = Math.max(0, car.boost - dt * 0.5);
@@ -94,21 +99,61 @@
     var ny = car.y + Math.sin(car.dir) * car.v * dt;
     // Retombée d'un saut sur un meuble : on peut en sortir en roulant.
     if (!car.hop && blocked(nx, ny) && !blocked(car.x, car.y)) {
-      // Choc : on rebondit en arrière et on perd sa vitesse.
-      car.v = -0.25 * Math.abs(car.v);
-      car.bump = 0.3;
-      if (who) X.Sound.play('slam');
-      return;
+      if (car.v <= 0) {
+        car.v = 0; // en reculant contre un autre meuble : on s'arrête là
+        return;
+      }
+      // De biais : la voiture glisse le long du meuble, du côté où l'on veut aller, en freinant un peu.
+      var pref = car.want != null && Math.sin(car.want - car.dir) < 0 ? -1 : 1;
+      var step = car.v * dt;
+      var slid = false;
+      for (var k = 1; k <= 4 && !slid; k++) {
+        for (var side = 0; side < 2 && !slid; side++) {
+          var a = car.dir + (side ? -pref : pref) * (k * Math.PI) / 8;
+          var sx = car.x + Math.cos(a) * step;
+          var sy = car.y + Math.sin(a) * step;
+          if (!blocked(sx, sy) && !blocked(car.x + Math.cos(a) * 0.3 * u, car.y + Math.sin(a) * 0.3 * u)) {
+            car.dir = a;
+            car.v *= 1 - 0.06 * k;
+            nx = sx;
+            ny = sy;
+            slid = true;
+          }
+        }
+      }
+      if (!slid) {
+        // De face : on rebondit en arrière et on perd sa vitesse.
+        car.v = -Math.max(1.2 * u, 0.3 * Math.abs(car.v));
+        car.bump = 0.35;
+        if (who) X.Sound.play('slam');
+        return;
+      }
     }
-    if (nx < 0.3 * u || nx > A.W - 0.3 * u) {
-      car.dir = Math.PI - car.dir;
-      car.v *= 0.6;
-      nx = Math.max(0.3 * u, Math.min(A.W - 0.3 * u, nx));
+    // Bords de l'image. Stick poussé : on longe le bord du côté où l'on veut aller. Sans stick, on
+    // rebondit (sinon la voiture resterait coincée dans un coin).
+    var m0 = 0.3 * u;
+    var held = car.want != null;
+    if (nx < m0 || nx > A.W - m0) {
+      if (!held) {
+        car.dir = Math.PI - car.dir;
+        car.v *= 0.7;
+      } else {
+        var wy = Math.abs(Math.sin(car.want)) > 0.3 ? Math.sin(car.want) : Math.sin(car.dir);
+        if (Math.abs(Math.cos(car.dir)) > 0.35) car.dir = wy < 0 ? -Math.PI / 2 : Math.PI / 2;
+        car.v *= 1 - 1.5 * dt;
+      }
+      nx = Math.max(m0, Math.min(A.W - m0, nx));
     }
-    if (ny < 0.3 * u || ny > A.H - 0.3 * u) {
-      car.dir = -car.dir;
-      car.v *= 0.6;
-      ny = Math.max(0.3 * u, Math.min(A.H - 0.3 * u, ny));
+    if (ny < m0 || ny > A.H - m0) {
+      if (!held) {
+        car.dir = -car.dir;
+        car.v *= 0.7;
+      } else {
+        var wx = Math.abs(Math.cos(car.want)) > 0.3 ? Math.cos(car.want) : Math.cos(car.dir);
+        if (Math.abs(Math.sin(car.dir)) > 0.35) car.dir = wx < 0 ? Math.PI : 0;
+        car.v *= 1 - 1.5 * dt;
+      }
+      ny = Math.max(m0, Math.min(A.H - m0, ny));
     }
     car.x = nx;
     car.y = ny;
@@ -210,6 +255,8 @@
     leave: function (A, p) {
       delete S.cars[p.src];
     },
+    state: S, // pour les tests
+    dirs: true, // ▲ ▼ dirigent la voiture (ils ne font pas sauter)
     press: function (A, p, bit) {
       var car = carOf(p);
       if (bit === X.KEY.JUMP && car.hopCd <= 0 && !car.done) {
@@ -225,12 +272,22 @@
         var p = A.players[i];
         var car = carOf(p);
         var m = p.mask;
-        var steer = ((m & X.KEY.RIGHT) ? 1 : 0) - ((m & X.KEY.LEFT) ? 1 : 0);
+        // La voiture tourne vers le sens où l'on pousse le stick (haut, bas, côtés, diagonales),
+        // de moins en moins fort en approchant, pour ne pas zigzaguer.
+        var want = X.stickAngle(m);
+        var steer = 0;
+        if (want !== null) {
+          var gap = Math.atan2(Math.sin(want - car.dir), Math.cos(want - car.dir));
+          steer = Math.max(-1, Math.min(1, gap / 0.3));
+        }
+        car.want = want;
         drive(car, steer, !!(m & X.KEY.FIRE), dt, p);
-        if (steer && car.v > 5 * A.u && Math.random() < 0.5) S.skid.push({ x: car.x, y: car.y, t: 1.2 });
+        if (Math.abs(steer) > 0.6 && car.v > 5 * A.u && Math.random() < 0.5) S.skid.push({ x: car.x, y: car.y, t: 1.2 });
         list.push(car);
       }
       if (S.bot) {
+        var bg = S.gates[S.bot.next];
+        S.bot.want = Math.atan2(bg.y - S.bot.y, bg.x - S.bot.x);
         drive(S.bot, botSteer(S.bot), false, dt * 0.9, null);
         list.push(S.bot);
       }
@@ -319,7 +376,7 @@
       return S.bot ? 'Contre le robot' : '';
     },
     padMsg: function () {
-      return '◀ ▶ pour tourner, Turbo pour foncer, Saut pour passer au-dessus d\'un meuble. 3 tours !';
+      return 'Pousse le stick là où tu veux aller, Turbo pour foncer, Saut pour passer au-dessus d\'un meuble. 3 tours !';
     }
   });
 

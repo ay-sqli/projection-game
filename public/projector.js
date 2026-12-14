@@ -130,8 +130,11 @@
     homePrev[src] = mask;
     var hit = mask & ~was;
     var n = HOME_APPS.length;
+    // ▲ ▼ changent de rangée quand les cartes sont sur deux rangées (écran étroit).
+    var cols = W / H > 1.2 ? n : 2;
     if (hit & GAME.KEY.LEFT) homeSel = (homeSel + n - 1) % n;
     if (hit & GAME.KEY.RIGHT) homeSel = (homeSel + 1) % n;
+    if (cols < n && (hit & (GAME.KEY.UP | GAME.KEY.DOWN))) homeSel = (homeSel + cols) % n;
     if (hit & (GAME.KEY.FIRE | GAME.KEY.JUMP)) chooseApp(homeSel);
   }
 
@@ -1488,7 +1491,10 @@
       var mask = 0;
       if (on(14) || ax[0] < -0.45) mask |= GAME.KEY.LEFT;
       if (on(15) || ax[0] > 0.45) mask |= GAME.KEY.RIGHT;
-      if (on(0) || on(1) || on(12)) mask |= GAME.KEY.JUMP;
+      // Haut et bas, comme le stick du téléphone (haut fait sauter dans les jeux où l'on saute).
+      if (on(12) || ax[1] < -0.6) mask |= GAME.KEY.UP;
+      if (on(13) || ax[1] > 0.6) mask |= GAME.KEY.DOWN;
+      if (on(0) || on(1)) mask |= GAME.KEY.JUMP;
       if (on(2) || on(3) || on(5) || on(7)) mask |= GAME.KEY.FIRE;
       if (on(9)) start = true;
       var id = 'gp' + gp.index;
@@ -1506,9 +1512,10 @@
     padStartWas = start;
   }
 
-  // Clavier en jeu : flèches pour courir, flèche du haut, espace ou OK pour sauter, X pour tirer.
+  // Clavier en jeu : flèches pour courir, flèche du haut, espace ou OK pour sauter, flèche du bas pour
+  // descendre d'une étagère, X pour tirer.
   var GAME_KEYS = {
-    ArrowLeft: 1, ArrowRight: 2, ArrowUp: 4, ' ': 4, Enter: 4, x: 8, X: 8, Control: 8
+    ArrowLeft: 1, ArrowRight: 2, ArrowUp: 16, ArrowDown: 32, ' ': 4, Enter: 4, x: 8, X: 8, Control: 8
   };
   var keysDown = 0;
 

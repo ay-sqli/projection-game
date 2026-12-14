@@ -273,11 +273,16 @@
       var cols = gridCols();
       var n = ORDER.length;
       A.players.forEach(function (p) {
-        if (!p.ready && p.pressed & KEY.JUMP) {
-          // Saut : une ligne plus bas dans la grille.
+        if (!p.ready && p.pressed & (KEY.JUMP | KEY.DOWN)) {
+          // Saut ou ▼ : une ligne plus bas dans la grille.
           p.pick = (p.pick + cols) % n;
           X.Sound.play('tick');
           p.pressed &= ~KEY.JUMP;
+        }
+        if (!p.ready && p.pressed & KEY.UP) {
+          // ▲ : une ligne plus haut.
+          p.pick = (p.pick + n - cols % n) % n;
+          X.Sound.play('tick');
         }
         if (!p.ready && p.tapL) {
           p.pick = (p.pick + n - 1) % n;
@@ -433,6 +438,13 @@
       X.Sound.play('jump');
     }
 
+    // Stick vers le bas : on traverse la plateforme fine sous ses pieds ; en l'air, on plonge.
+    function dive(f) {
+      if (f.state === 'hurt' || f.state === 'ko' || f.state === 'win') return;
+      if (WORLD.dropThrough(f)) return;
+      if (!f.onGround) f.vy = Math.max(f.vy, 0.75 * X.K.JUMP_V * A.u);
+    }
+
     // Sorti de l'arène (tombé en bas, ou envoyé dans un bord du mur en Éjection).
     function fall(f) {
       X.Sound.play('splash');
@@ -477,7 +489,8 @@
         f.vx *= Math.max(0, 1 - (f.onGround ? 6 : 1.5) * dt);
         if (f.st <= 0) f.state = 'idle';
       } else {
-        if (pressed & KEY.JUMP) jump(f);
+        if (pressed & (KEY.JUMP | KEY.UP)) jump(f);
+        if (pressed & KEY.DOWN) dive(f);
         if (pressed & KEY.FIRE) startAttack(f);
         // Garder Frapper : on charge un tir, lâcher le lance.
         if (mask & KEY.FIRE) {
@@ -1045,6 +1058,15 @@
         },
         press: function (A, p, bit) {
           p.pressed = (p.pressed || 0) | bit;
+        },
+        // Le stick dans tous les sens : ▲ saute (ou monte d'une ligne dans la grille des combattants),
+        // ▼ descend à travers une plateforme fine, ou plonge en l'air.
+        dirs: true,
+        up: function (A, p) {
+          p.pressed = (p.pressed || 0) | KEY.UP;
+        },
+        down: function (A, p) {
+          p.pressed = (p.pressed || 0) | KEY.DOWN;
         },
         update: update,
         draw: function (c, A, u) {
