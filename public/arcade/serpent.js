@@ -217,27 +217,18 @@
       for (i = 0; i < S.food.length; i++) S.food[i].t += dt;
     },
     draw: function (c, A, u) {
-      c.fillStyle = '#05060f';
-      c.fillRect(0, 0, A.W, A.H);
-      // Grille discrète, façon écran d'arcade.
-      c.strokeStyle = 'rgba(80,110,200,0.12)';
-      c.lineWidth = 1;
-      c.beginPath();
-      for (var gx = 0; gx < A.W; gx += u) {
-        c.moveTo(gx, 0);
-        c.lineTo(gx, A.H);
+      if (root.ART) {
+        root.ART.backdrop(c, A, 'arcade', { key: 'serpent', horizon: 0.55, grid: 'rgba(255,63,159,0.35)' });
+      } else {
+        c.fillStyle = '#05060f';
+        c.fillRect(0, 0, A.W, A.H);
       }
-      for (var gy = 0; gy < A.H; gy += u) {
-        c.moveTo(0, gy);
-        c.lineTo(A.W, gy);
-      }
-      c.stroke();
-      // Les meubles : contours néon qui changent doucement de couleur.
+      // Les meubles : panneaux de métal sombre, contours néon qui changent doucement de couleur.
       var hue = Math.round((A.t * 25) % 360);
+      var neon = function (pc) { return WORLD.HAZARD[pc.mat] ? '#ff8a3d' : 'hsl(' + hue + ',90%,62%)'; };
       X.drawShapes(c, {
-        fill: '#0d1024',
-        stroke: function (pc) { return WORLD.HAZARD[pc.mat] ? '#ff8a3d' : 'hsl(' + hue + ',90%,62%)'; },
-        width: 0.08 * u, glow: 14
+        art: 'verre', over: { stroke: neon, width: 0.07 * u, glow: 14 },
+        fill: '#0d1024', stroke: neon, width: 0.08 * u, glow: 14
       });
       for (var i = 0; i < S.food.length; i++) {
         var fd = S.food[i];

@@ -73,8 +73,8 @@
       hint: 'Un joueur pose des pièges avec le viseur, les autres courent jusqu\'au drapeau. On change de piégeur à chaque manche.'
     },
     combat: {
-      label: 'Combat', icon: '🥊', pad: 'move', a: 'Frapper', b: 'Saut', sub: '30 combattants, contre l\'ordinateur ou à deux',
-      hint: 'Contre l\'ordinateur ou contre un joueur 2, avec 30 combattants au choix. Les meubles deviennent une arène. Frapper (garde appuyé pour tirer), Saut deux fois en l\'air, recule pour te protéger. Deux manches pour gagner.'
+      label: 'Combat', icon: '🥊', pad: 'move', a: 'Frapper', b: 'Saut', sub: '31 combattants, contre l\'ordinateur ou à deux',
+      hint: 'Contre l\'ordinateur ou contre un joueur 2, avec 31 combattants au choix. Les meubles deviennent une arène. Frapper (garde appuyé pour tirer), Saut deux fois en l\'air, recule pour te protéger. Deux manches pour gagner.'
     },
     colline: {
       label: 'Roi de la colline', icon: '👑', pad: 'move', a: 'Frapper', b: 'Saut', sub: 'Reste seul sous la couronne',
@@ -88,6 +88,14 @@
       label: 'Tournoi', icon: '🏆', pad: 'move', a: 'Frapper', b: 'Saut', sub: 'Six combats jusqu\'au champion',
       hint: 'Six adversaires de plus en plus forts, et un champion géant à la fin. À plusieurs, vous êtes dans la même équipe.'
     },
+    cartes: {
+      label: 'Dernière carte', icon: '🃏', pad: 'cards', flat: true, a: 'Jouer', b: 'Piocher', sub: 'Jeu de cartes, ta main sur ton téléphone',
+      hint: 'Pose une carte de la même couleur ou du même signe que celle du dessus. ⊘ fait passer le suivant, ⇄ change le sens, +2 et +4 font piocher, ★ choisit la couleur. Quand il te reste une carte, touche vite « Dernière carte ! », sinon tu en pioches deux. Le premier qui n\'a plus de carte gagne.'
+    },
+    chevaux: {
+      label: 'Petits chevaux', icon: '🎲', pad: 'cards', flat: true, a: 'Choisir', b: 'Lancer', sub: 'Le jeu de plateau, de 2 à 4',
+      hint: 'Lance le dé sur ton téléphone. Un 6 fait sortir un pion et fait rejouer. Fais le tour du plateau, puis monte dans ta colonne jusqu\'au centre (au chiffre exact). Tomber sur un pion adverse le renvoie à la maison, sauf sur les étoiles. Le premier avec ses quatre pions au centre gagne.'
+    },
     ejection: {
       label: 'Éjection', icon: '💥', pad: 'move', a: 'Frapper', b: 'Saut', sub: 'Sors ton adversaire du mur',
       hint: 'Les coups font monter un pourcentage : plus il est haut, plus on vole loin. Sors l\'autre du mur ! Trois vies chacun.'
@@ -95,7 +103,7 @@
   };
   var ARCADE_ORDER = ['lampe', 'cibles', 'bille', 'defense', 'briques', 'serpent', 'quiz', 'memoire', 'couleurs', 'tour',
     'chaine', 'course', 'peche', 'enigme', 'fenetre', 'piegeur', 'combat', 'colline',
-    'survie', 'tournoi', 'ejection'];
+    'survie', 'tournoi', 'ejection', 'cartes', 'chevaux'];
 
   // Ambiances : rien à gagner, des animations qui suivent les formes calées.
   var AMBIANCE = {

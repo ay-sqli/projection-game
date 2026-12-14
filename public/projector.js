@@ -90,6 +90,9 @@
       } else if (m.t === 'gameCmd') {
         if (effMode() === 'arcade') ARCADE.command(m.cmd);
         else GAME.command(m.cmd);
+      } else if (m.t === 'choice') {
+        // Jeux de table : une carte ou un bouton touché sur une manette.
+        if (window.ARCADE && effMode() === 'arcade') ARCADE.choice(m.src || 'tel', m.i);
       } else if (m.t === 'aim') {
         // Pointeur d'un téléphone (lampe, viseur, raquette).
         if (window.ARCADE) ARCADE.aim(m.src || 'tel', m.x, m.y);
@@ -1107,7 +1110,7 @@
 
   var HOME_APPS = [
     { app: 'game', title: 'Jeu', sub: 'Plateformes sur tes murs' },
-    { app: 'arcade', title: 'Petits jeux', sub: '21 jeux : combat, tournoi, quiz…' },
+    { app: 'arcade', title: 'Petits jeux', sub: '23 jeux : cartes, combat, quiz…' },
     { app: 'view', title: 'Vue 3D', sub: 'Des objets en relief' },
     { app: 'ambiance', title: 'Ambiance', sub: 'Néon, feu, aurore, musique' }
   ];

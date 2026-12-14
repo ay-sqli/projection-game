@@ -77,6 +77,7 @@
           else if (ev === 'win') vibrate([60, 50, 60, 50, 120]);
           else if (ev === 'heart') vibrate([30, 40, 30]);
           else if (ev === 'lose') vibrate(350);
+          else if (ev === 'turn') vibrate([40, 60, 40]);
         }
         render();
       }
@@ -118,7 +119,7 @@
     // Disposition : maître du jeu, viseur des petits jeux, ou manette du jeu de plateforme.
     // Certains petits jeux donnent à un joueur une autre manette que celle du jeu (h.pad).
     const padKind = arcade ? h.pad || arcade.pad : '';
-    const next = gmOn ? 'gm' : padKind === 'aim' ? 'aim' : 'play';
+    const next = gmOn ? 'gm' : padKind === 'aim' ? 'aim' : padKind === 'cards' ? 'cards' : 'play';
     if (next !== layout) {
       layout = next;
       touches.clear();
@@ -127,6 +128,8 @@
     document.querySelector('main').hidden = layout !== 'play';
     $('gmPanel').hidden = layout !== 'gm';
     $('aimPanel').hidden = layout !== 'aim';
+    $('cardPanel').hidden = layout !== 'cards';
+    if (layout === 'cards') renderCards(h);
     $('gmBtn').hidden = !connected || !inGame || (!!h.gmTaken && !gmOn);
     $('gmBtn').classList.toggle('on', gmOn);
     $('gmBtn').textContent = gmOn ? '🎮 Jouer' : '🎭 Maître';
@@ -197,8 +200,8 @@
     if (!connected) msg = NET.problem('pad') || 'Connexion au projecteur…';
     else if (atHome) msg = 'Menu : ◀ ▶ pour choisir, Tir pour lancer.';
     else if (layout === 'gm') msg = 'Maître du jeu : choisis un piège, puis touche la carte pour le poser.';
-    else if ((inArcade || inGame) && h.status === 'intro') msg = 'Tu es le joueur ' + badge + ' ! ' + (h.msg || (arcade ? arcade.hint : '')) + ' Appuie sur Tir pour passer.';
-    else if (inArcade && arcade && h.status === 'over' && h.won) msg = '🏆 Tu as gagné ! Bravo ! Appuie sur Tir pour rejouer.';
+    else if ((inArcade || inGame) && h.status === 'intro') msg = 'Tu es le joueur ' + badge + ' ! ' + (h.msg || (arcade ? arcade.hint : '')) + (layout === 'cards' ? '' : ' Appuie sur Tir pour passer.');
+    else if (inArcade && arcade && h.status === 'over' && h.won) msg = '🏆 Tu as gagné ! Bravo ! ' + (layout === 'cards' ? 'Touche « Rejouer ».' : 'Appuie sur Tir pour rejouer.');
     else if (inArcade && arcade) msg = h.msg || arcade.label + ' : ' + arcade.hint;
     else if (inGame && h.full) msg = 'La partie est complète : 4 joueurs jouent déjà.';
     else if (inGame && !me && h.status !== 'empty') msg = 'Appuie sur Saut pour rejoindre la partie.';
@@ -207,6 +210,63 @@
     $('status').textContent = msg;
     $('status').classList.toggle('alert', h.status === 'over' || h.status === 'empty' || (inGame && !me));
     $('invite').hidden = !connected || (h.count || 0) >= 4;
+  }
+
+  // ---------- jeux de table : la main et les choix ----------
+
+  const CARD_SYMBOL = { S: '⊘', R: '⇄', D: '+2', J: '★', Q: '+4' };
+  const CARD_NAME = { r: 'rouge', y: 'jaune', g: 'verte', b: 'bleue', w: 'joker' };
+  const OPT_CLASS = [[/rouge/i, 'c-red'], [/jaune/i, 'c-yellow'], [/vert/i, 'c-green'], [/bleu/i, 'c-blue'], [/dé|lancer/i, 'c-green'],
+    [/dernière/i, 'c-orange'], [/pioch|passe/i, 'c-blue']];
+  let handKey = '';
+  let optsKey = '';
+
+  function renderCards(h) {
+    const say = h.say || '';
+    $('cardSay').textContent = say;
+    $('cardSay').classList.toggle('mine', /^à toi/i.test(say));
+    const hand = h.hand || [];
+    const opts = h.opts || [];
+    const sel = typeof h.sel === 'number' ? h.sel : -1;
+    const hk = hand.join(',') + '|' + sel;
+    if (hk !== handKey) {
+      handKey = hk;
+      const box = $('hand');
+      box.textContent = '';
+      hand.forEach((code, i) => {
+        const ok = code.endsWith('*');
+        const color = code[0];
+        const v = code[1];
+        const b = document.createElement('button');
+        b.className = 'card ' + color + (ok ? ' ok' : hand.some((c) => c.endsWith('*')) ? ' no' : '') + (i === sel ? ' sel' : '');
+        const sym = document.createElement('i');
+        sym.textContent = CARD_SYMBOL[v] || v;
+        b.appendChild(sym);
+        b.setAttribute('aria-label', 'Carte ' + CARD_NAME[color] + ' ' + (CARD_SYMBOL[v] || v) + (ok ? ', jouable' : ''));
+        b.onclick = () => {
+          send({ t: 'choice', i });
+          vibrate(20);
+        };
+        box.appendChild(b);
+      });
+    }
+    const ok = opts.join('|') + '|' + sel;
+    if (ok !== optsKey) {
+      optsKey = ok;
+      const box = $('opts');
+      box.textContent = '';
+      opts.forEach((label, k) => {
+        const b = document.createElement('button');
+        const cls = OPT_CLASS.find((x) => x[0].test(label));
+        b.className = (cls ? cls[1] : 'c-blue') + (sel === 100 + k ? ' sel' : '');
+        b.textContent = label;
+        b.onclick = () => {
+          send({ t: 'choice', i: 100 + k });
+          vibrate(20);
+        };
+        box.appendChild(b);
+      });
+    }
   }
 
   // ---------- appuis ----------

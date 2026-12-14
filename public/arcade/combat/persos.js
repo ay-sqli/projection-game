@@ -2,98 +2,121 @@
 // Chaque image est une bande de poses (fw × fh) ; roles dit quelle pose sert à quoi.
 (function (root) {
   root.COMBAT_PERSOS = {
-    "chaperon": {
-      "label": "Chaperon",
+    "mage": {
+      "label": "Mage rouge",
       "color": "#ff4a4a",
-      "fw": 127,
-      "fh": 161,
+      "fw": 158,
+      "fh": 141,
       "n": 10,
-      "footX": 77.0,
-      "footY": 161,
-      "height": 120,
+      "footX": 51.5,
+      "footY": 139,
+      "height": 110,
       "roles": {
         "idle": 0,
         "walk": [
           1,
-          2
+          2,
+          3,
+          4
         ],
-        "jump": 4,
-        "hit": 3,
-        "heavy": 7,
-        "cast": 6,
-        "hurt": 8,
-        "win": 9
-      }
+        "jump": 5,
+        "hit": 7,
+        "heavy": 8,
+        "cast": 9,
+        "hurt": 6,
+        "win": 5
+      },
+      "shot": [
+        56,
+        40
+      ]
     },
     "chevaliere": {
       "label": "Chevalière",
       "color": "#c77dff",
-      "fw": 127,
-      "fh": 167,
+      "fw": 146,
+      "fh": 157,
       "n": 10,
-      "footX": 81.5,
-      "footY": 167,
-      "height": 127,
+      "footX": 49.5,
+      "footY": 155,
+      "height": 142,
       "roles": {
         "idle": 0,
         "walk": [
           1,
-          2
+          2,
+          3,
+          4
         ],
-        "jump": 4,
-        "hit": 3,
-        "heavy": 6,
-        "cast": 6,
-        "hurt": 8,
-        "win": 9,
-        "block": 7
-      }
+        "jump": 5,
+        "hit": 7,
+        "heavy": 8,
+        "cast": 9,
+        "hurt": 6,
+        "win": 5
+      },
+      "shot": [
+        84,
+        39
+      ]
     },
     "sorciere": {
       "label": "Sorcière",
       "color": "#9b5cff",
-      "fw": 127,
-      "fh": 150,
+      "fw": 145,
+      "fh": 148,
       "n": 10,
-      "footX": 79.0,
-      "footY": 150,
-      "height": 132,
-      "roles": {
-        "idle": 0,
-        "walk": [
-          1,
-          2
-        ],
-        "jump": 4,
-        "hit": 7,
-        "heavy": 6,
-        "cast": 3,
-        "hurt": 8,
-        "win": 9
-      }
-    },
-    "samourai": {
-      "label": "Samouraï",
-      "color": "#ff7ad9",
-      "fw": 120,
-      "fh": 144,
-      "n": 10,
-      "footX": 75.0,
-      "footY": 144,
+      "footX": 57.0,
+      "footY": 145,
       "height": 126,
       "roles": {
         "idle": 0,
         "walk": [
           1,
-          2
+          2,
+          3,
+          4
         ],
-        "jump": 4,
-        "hit": 3,
-        "heavy": 7,
-        "cast": 6,
-        "hurt": 8,
-        "win": 9
-      }
+        "jump": 5,
+        "hit": 7,
+        "heavy": 8,
+        "cast": 9,
+        "hurt": 6,
+        "win": 5
+      },
+      "shot": [
+        57,
+        21
+      ]
+    },
+    "samourai": {
+      "label": "Samouraï",
+      "color": "#ff7ad9",
+      "fw": 131,
+      "fh": 137,
+      "n": 10,
+      "footX": 64.5,
+      "footY": 134,
+      "height": 106,
+      "roles": {
+        "idle": 0,
+        "walk": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "jump": 5,
+        "hit": 7,
+        "heavy": 8,
+        "cast": 9,
+        "hurt": 6,
+        "win": 5
+      },
+      "shot": [
+        92,
+        36
+      ]
     },
     "epeiste": {
       "label": "Épéiste",
@@ -167,12 +190,12 @@
     "baton": {
       "label": "Bagarreur",
       "color": "#ff9124",
-      "fw": 165,
-      "fh": 135,
+      "fw": 168,
+      "fh": 138,
       "n": 10,
-      "footX": 49.0,
-      "footY": 134,
-      "height": 125,
+      "footX": 49.5,
+      "footY": 135,
+      "height": 124,
       "roles": {
         "idle": 0,
         "walk": [
@@ -189,18 +212,18 @@
         "win": 5
       },
       "shot": [
-        43,
-        20
+        42,
+        18
       ]
     },
     "squelette": {
       "label": "Guerrier crâne",
       "color": "#d8d8e8",
-      "fw": 141,
-      "fh": 133,
+      "fw": 145,
+      "fh": 138,
       "n": 10,
-      "footX": 46.0,
-      "footY": 133,
+      "footX": 47.5,
+      "footY": 136,
       "height": 118,
       "roles": {
         "idle": 0,
@@ -218,18 +241,18 @@
         "win": 5
       },
       "shot": [
-        32,
-        20
+        49,
+        21
       ]
     },
     "caverne": {
       "label": "Homme des cavernes",
       "color": "#c9a66b",
-      "fw": 164,
-      "fh": 136,
+      "fw": 155,
+      "fh": 140,
       "n": 10,
-      "footX": 44.0,
-      "footY": 136,
+      "footX": 46.0,
+      "footY": 138,
       "height": 122,
       "roles": {
         "idle": 0,
@@ -247,19 +270,19 @@
         "win": 5
       },
       "shot": [
-        57,
-        57
+        61,
+        58
       ]
     },
     "vagabond": {
       "label": "Vagabond",
       "color": "#4da3ff",
-      "fw": 135,
-      "fh": 124,
+      "fw": 138,
+      "fh": 131,
       "n": 10,
-      "footX": 48.0,
-      "footY": 124,
-      "height": 109,
+      "footX": 63.0,
+      "footY": 129,
+      "height": 112,
       "roles": {
         "idle": 0,
         "walk": [
@@ -276,19 +299,19 @@
         "win": 5
       },
       "shot": [
-        62,
-        22
+        81,
+        43
       ]
     },
     "eclaireuse": {
       "label": "Éclaireuse",
       "color": "#ffd426",
-      "fw": 123,
-      "fh": 128,
+      "fw": 138,
+      "fh": 133,
       "n": 10,
-      "footX": 52.0,
-      "footY": 128,
-      "height": 108,
+      "footX": 61.0,
+      "footY": 130,
+      "height": 106,
       "roles": {
         "idle": 0,
         "walk": [
@@ -305,18 +328,18 @@
         "win": 5
       },
       "shot": [
-        72,
-        40
+        74,
+        43
       ]
     },
     "gantelets": {
       "label": "Gantelets",
       "color": "#5fd47a",
-      "fw": 149,
-      "fh": 136,
+      "fw": 136,
+      "fh": 141,
       "n": 10,
-      "footX": 52.0,
-      "footY": 136,
+      "footX": 60.0,
+      "footY": 138,
       "height": 87,
       "roles": {
         "idle": 0,
@@ -332,16 +355,20 @@
         "cast": 9,
         "hurt": 6,
         "win": 5
-      }
+      },
+      "shot": [
+        31,
+        40
+      ]
     },
     "catcheur": {
       "label": "Catcheur",
       "color": "#3d6bff",
-      "fw": 128,
-      "fh": 143,
+      "fw": 131,
+      "fh": 147,
       "n": 10,
-      "footX": 52.5,
-      "footY": 143,
+      "footX": 54.0,
+      "footY": 145,
       "height": 121,
       "roles": {
         "idle": 0,
@@ -359,19 +386,19 @@
         "win": 5
       },
       "shot": [
-        70,
+        69,
         36
       ]
     },
     "canonnier": {
       "label": "Canonnier",
       "color": "#d23a2a",
-      "fw": 189,
-      "fh": 176,
+      "fw": 223,
+      "fh": 182,
       "n": 10,
-      "footX": 52.0,
-      "footY": 176,
-      "height": 122,
+      "footX": 69.5,
+      "footY": 180,
+      "height": 124,
       "roles": {
         "idle": 0,
         "walk": [
@@ -391,11 +418,11 @@
     "artilleuse": {
       "label": "Artilleuse",
       "color": "#6fa8ff",
-      "fw": 150,
-      "fh": 148,
+      "fw": 149,
+      "fh": 152,
       "n": 10,
-      "footX": 58.5,
-      "footY": 148,
+      "footX": 60.0,
+      "footY": 150,
       "height": 148,
       "roles": {
         "idle": 0,
@@ -413,98 +440,150 @@
         "win": 5
       }
     },
-    "givre": {
-      "label": "Mage de givre",
-      "color": "#5fc8ff",
-      "fw": 127,
-      "fh": 161,
+    "cyborg": {
+      "label": "Cyborg",
+      "color": "#9d8cff",
+      "fw": 133,
+      "fh": 147,
       "n": 10,
-      "footX": 77.0,
-      "footY": 161,
-      "height": 120,
+      "footX": 47.0,
+      "footY": 145,
+      "height": 105,
       "roles": {
         "idle": 0,
         "walk": [
           1,
-          2
+          2,
+          3,
+          4
         ],
-        "jump": 4,
-        "hit": 3,
-        "heavy": 7,
-        "cast": 6,
-        "hurt": 8,
-        "win": 9
-      }
+        "jump": 5,
+        "hit": 7,
+        "heavy": 8,
+        "cast": 9,
+        "hurt": 6,
+        "win": 5
+      },
+      "shot": [
+        84,
+        39
+      ]
+    },
+    "kungfu": {
+      "label": "Kung-fu",
+      "color": "#3ddc5a",
+      "fw": 165,
+      "fh": 139,
+      "n": 10,
+      "footX": 53.0,
+      "footY": 136,
+      "height": 106,
+      "roles": {
+        "idle": 0,
+        "walk": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "jump": 5,
+        "hit": 7,
+        "heavy": 8,
+        "cast": 9,
+        "hurt": 6,
+        "win": 5
+      },
+      "shot": [
+        58,
+        49
+      ]
     },
     "emeraude": {
       "label": "Chevalière d'émeraude",
       "color": "#2fd16a",
-      "fw": 127,
-      "fh": 167,
+      "fw": 146,
+      "fh": 157,
       "n": 10,
-      "footX": 81.5,
-      "footY": 167,
-      "height": 127,
+      "footX": 49.5,
+      "footY": 155,
+      "height": 142,
       "roles": {
         "idle": 0,
         "walk": [
           1,
-          2
+          2,
+          3,
+          4
         ],
-        "jump": 4,
-        "hit": 3,
-        "heavy": 6,
-        "cast": 6,
-        "hurt": 8,
-        "win": 9,
-        "block": 7
-      }
+        "jump": 5,
+        "hit": 7,
+        "heavy": 8,
+        "cast": 9,
+        "hurt": 6,
+        "win": 5
+      },
+      "shot": [
+        84,
+        39
+      ]
     },
     "marais": {
       "label": "Sorcière des marais",
       "color": "#7ad94a",
-      "fw": 127,
-      "fh": 150,
+      "fw": 145,
+      "fh": 148,
       "n": 10,
-      "footX": 79.0,
-      "footY": 150,
-      "height": 132,
-      "roles": {
-        "idle": 0,
-        "walk": [
-          1,
-          2
-        ],
-        "jump": 4,
-        "hit": 7,
-        "heavy": 6,
-        "cast": 3,
-        "hurt": 8,
-        "win": 9
-      }
-    },
-    "jade": {
-      "label": "Ninja de jade",
-      "color": "#3ddc9a",
-      "fw": 120,
-      "fh": 144,
-      "n": 10,
-      "footX": 75.0,
-      "footY": 144,
+      "footX": 57.0,
+      "footY": 145,
       "height": 126,
       "roles": {
         "idle": 0,
         "walk": [
           1,
-          2
+          2,
+          3,
+          4
         ],
-        "jump": 4,
-        "hit": 3,
-        "heavy": 7,
-        "cast": 6,
-        "hurt": 8,
-        "win": 9
-      }
+        "jump": 5,
+        "hit": 7,
+        "heavy": 8,
+        "cast": 9,
+        "hurt": 6,
+        "win": 5
+      },
+      "shot": [
+        57,
+        21
+      ]
+    },
+    "jade": {
+      "label": "Ninja de jade",
+      "color": "#3ddc9a",
+      "fw": 131,
+      "fh": 137,
+      "n": 10,
+      "footX": 64.5,
+      "footY": 134,
+      "height": 106,
+      "roles": {
+        "idle": 0,
+        "walk": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "jump": 5,
+        "hit": 7,
+        "heavy": 8,
+        "cast": 9,
+        "hurt": 6,
+        "win": 5
+      },
+      "shot": [
+        92,
+        36
+      ]
     },
     "braise": {
       "label": "Épéiste de braise",
@@ -578,11 +657,11 @@
     "glace": {
       "label": "Crâne de glace",
       "color": "#7fd8ff",
-      "fw": 141,
-      "fh": 133,
+      "fw": 145,
+      "fh": 138,
       "n": 10,
-      "footX": 46.0,
-      "footY": 133,
+      "footX": 47.5,
+      "footY": 136,
       "height": 118,
       "roles": {
         "idle": 0,
@@ -600,19 +679,19 @@
         "win": 5
       },
       "shot": [
-        32,
-        20
+        49,
+        21
       ]
     },
     "ecarlate": {
       "label": "Vagabond écarlate",
       "color": "#ff4a6a",
-      "fw": 135,
-      "fh": 124,
+      "fw": 138,
+      "fh": 131,
       "n": 10,
-      "footX": 48.0,
-      "footY": 124,
-      "height": 109,
+      "footX": 63.0,
+      "footY": 129,
+      "height": 112,
       "roles": {
         "idle": 0,
         "walk": [
@@ -629,19 +708,19 @@
         "win": 5
       },
       "shot": [
-        62,
-        22
+        81,
+        43
       ]
     },
     "mers": {
       "label": "Éclaireuse des mers",
       "color": "#3dbfff",
-      "fw": 123,
-      "fh": 128,
+      "fw": 138,
+      "fh": 133,
       "n": 10,
-      "footX": 52.0,
-      "footY": 128,
-      "height": 108,
+      "footX": 61.0,
+      "footY": 130,
+      "height": 106,
       "roles": {
         "idle": 0,
         "walk": [
@@ -658,18 +737,18 @@
         "win": 5
       },
       "shot": [
-        72,
-        40
+        74,
+        43
       ]
     },
     "pourpre": {
       "label": "Gantelets pourpres",
       "color": "#c25cff",
-      "fw": 149,
-      "fh": 136,
+      "fw": 136,
+      "fh": 141,
       "n": 10,
-      "footX": 52.0,
-      "footY": 136,
+      "footX": 60.0,
+      "footY": 138,
       "height": 87,
       "roles": {
         "idle": 0,
@@ -685,16 +764,20 @@
         "cast": 9,
         "hurt": 6,
         "win": 5
-      }
+      },
+      "shot": [
+        31,
+        40
+      ]
     },
     "volcan": {
       "label": "Catcheur volcan",
       "color": "#ff3d3d",
-      "fw": 128,
-      "fh": 143,
+      "fw": 131,
+      "fh": 147,
       "n": 10,
-      "footX": 52.5,
-      "footY": 143,
+      "footX": 54.0,
+      "footY": 145,
       "height": 121,
       "roles": {
         "idle": 0,
@@ -712,19 +795,19 @@
         "win": 5
       },
       "shot": [
-        70,
+        69,
         36
       ]
     },
     "tempete": {
       "label": "Canonnier tempête",
       "color": "#4da3ff",
-      "fw": 189,
-      "fh": 176,
+      "fw": 223,
+      "fh": 182,
       "n": 10,
-      "footX": 52.0,
-      "footY": 176,
-      "height": 122,
+      "footX": 69.5,
+      "footY": 180,
+      "height": 124,
       "roles": {
         "idle": 0,
         "walk": [
@@ -744,11 +827,11 @@
     "rose": {
       "label": "Artilleuse rose",
       "color": "#ff6fb0",
-      "fw": 150,
-      "fh": 148,
+      "fw": 149,
+      "fh": 152,
       "n": 10,
-      "footX": 58.5,
-      "footY": 148,
+      "footX": 60.0,
+      "footY": 150,
       "height": 148,
       "roles": {
         "idle": 0,
@@ -767,5 +850,5 @@
       }
     }
   };
-  root.COMBAT_ORDER = ["chaperon", "givre", "chevaliere", "emeraude", "sorciere", "marais", "samourai", "jade", "epeiste", "braise", "lapin", "etoile", "etudiant", "rebelle", "baton", "squelette", "glace", "caverne", "vagabond", "ecarlate", "eclaireuse", "mers", "gantelets", "pourpre", "catcheur", "volcan", "canonnier", "tempete", "artilleuse", "rose"];
+  root.COMBAT_ORDER = ["mage", "chevaliere", "emeraude", "sorciere", "marais", "samourai", "jade", "epeiste", "braise", "lapin", "etoile", "etudiant", "rebelle", "baton", "squelette", "glace", "caverne", "vagabond", "ecarlate", "eclaireuse", "mers", "gantelets", "pourpre", "catcheur", "volcan", "canonnier", "tempete", "artilleuse", "rose", "cyborg", "kungfu"];
 })(this);

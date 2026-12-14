@@ -253,17 +253,13 @@
       }
     },
     draw: function (c, A, u) {
-      // Un parking vu du dessus : bitume, lignes blanches.
-      c.fillStyle = '#3b3f4f';
-      c.fillRect(0, 0, A.W, A.H);
-      c.strokeStyle = 'rgba(255,255,255,0.06)';
-      c.lineWidth = 0.6 * u;
-      c.beginPath();
-      for (var x = -A.H; x < A.W; x += 1.6 * u) {
-        c.moveTo(x, A.H);
-        c.lineTo(x + A.H, 0);
+      // Un parking vu du dessus : bitume, places peintes, plaques d'égout, taches d'huile.
+      if (root.ART) {
+        root.ART.backdrop(c, A, 'parking');
+      } else {
+        c.fillStyle = '#3b3f4f';
+        c.fillRect(0, 0, A.W, A.H);
       }
-      c.stroke();
       // Le tracé conseillé, en pointillés.
       c.save();
       c.setLineDash([0.35 * u, 0.3 * u]);
@@ -281,8 +277,9 @@
         c.fillStyle = 'rgba(0,0,0,' + (0.3 * S.skid[k].t) + ')';
         c.fillRect(S.skid[k].x - 0.06 * u, S.skid[k].y - 0.06 * u, 0.12 * u, 0.12 * u);
       }
-      // Les meubles : des blocs de béton avec un bord de pneus.
+      // Les meubles : des blocs de béton bordés de vibreurs rouges et blancs.
       X.drawShapes(c, {
+        art: 'ilot', keepLook: true,
         fill: function (pc) { return WORLD.HAZARD[pc.mat] ? (pc.mat === 'eau' ? '#2a7fd4' : '#e0521f') : '#6b6f85'; },
         stroke: '#ffd426', width: 0.1 * u
       });
@@ -388,6 +385,22 @@
     c.stroke();
     c.fillStyle = 'rgba(160,220,255,0.9)';
     c.fillRect(0.02 * u, -0.14 * u, 0.14 * u, 0.28 * u);
+    if (root.ART) {
+      // Bandes de course, reflet, phares et aileron.
+      c.fillStyle = 'rgba(255,255,255,0.85)';
+      c.fillRect(-0.36 * u, -0.06 * u, 0.36 * u, 0.04 * u);
+      c.fillRect(-0.36 * u, 0.02 * u, 0.36 * u, 0.04 * u);
+      c.fillStyle = 'rgba(255,255,255,0.35)';
+      c.fillRect(-0.3 * u, -0.17 * u, 0.6 * u, 0.05 * u);
+      c.fillStyle = '#fff4c2';
+      c.fillRect(0.33 * u, -0.17 * u, 0.05 * u, 0.08 * u);
+      c.fillRect(0.33 * u, 0.09 * u, 0.05 * u, 0.08 * u);
+      c.fillStyle = '#020203';
+      c.fillRect(-0.44 * u, -0.22 * u, 0.08 * u, 0.44 * u);
+      c.strokeStyle = '#020203';
+      c.lineWidth = 0.03 * u;
+      c.strokeRect(0.02 * u, -0.14 * u, 0.14 * u, 0.28 * u);
+    }
     c.restore();
     X.text(c, label, car.x, car.y - 0.5 * u - lift * 0.2 * u, 0.24 * u, 'center', car.color);
   }

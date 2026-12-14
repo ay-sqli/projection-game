@@ -256,14 +256,18 @@
     },
     draw: function (c, A, u) {
       var top = surface();
-      // Le ciel au-dessus de l'eau.
-      c.fillStyle = '#bfe8ff';
-      c.fillRect(0, 0, A.W, top);
-      var g = c.createLinearGradient(0, top, 0, A.H);
-      g.addColorStop(0, '#1fa3d6');
-      g.addColorStop(1, '#0a2c5a');
-      c.fillStyle = g;
-      c.fillRect(0, top, A.W, A.H - top);
+      if (root.ART) {
+        // Le ciel, la mer qui s'assombrit, les reflets du soleil qui dansent sur le fond.
+        root.ART.backdrop(c, A, 'ocean', { top: top, key: Math.round(top) });
+      } else {
+        c.fillStyle = '#bfe8ff';
+        c.fillRect(0, 0, A.W, top);
+        var g = c.createLinearGradient(0, top, 0, A.H);
+        g.addColorStop(0, '#1fa3d6');
+        g.addColorStop(1, '#0a2c5a');
+        c.fillStyle = g;
+        c.fillRect(0, top, A.W, A.H - top);
+      }
       // Rayons de lumière dans l'eau.
       c.save();
       for (var k = 0; k < 6; k++) {
@@ -287,8 +291,9 @@
         c.stroke();
       }
       for (k = 0; k < S.fish.length; k++) drawFish(c, S.fish[k], u);
-      // Les meubles : des rochers et du corail devant les poissons.
+      // Les meubles : des rochers couverts de corail et d'algues, devant les poissons.
       X.drawShapes(c, {
+        art: function (pc) { return pc.id === '__sol' ? 'sableFond' : 'corail'; }, keepLook: true,
         fill: function (pc) { return pc.id === '__sol' ? '#c9a66b' : '#5a4a6e'; },
         stroke: '#ff7aa8', width: 0.1 * u
       });
@@ -308,7 +313,9 @@
         var l = lineOf(p);
         // La barque, à la surface au-dessus de l'hameçon.
         var bx = l.state === 'idle' ? p.x : l.hx;
-        c.fillStyle = p.color;
+        var bob = root.ART ? Math.sin(A.t * 2 + p.n) * 0.03 * u : 0;
+        c.save();
+        c.translate(0, bob);
         c.strokeStyle = '#020203';
         c.lineWidth = 0.05 * u;
         c.beginPath();
@@ -317,8 +324,32 @@
         c.lineTo(bx + 0.4 * u, top);
         c.lineTo(bx - 0.4 * u, top);
         c.closePath();
-        c.fill();
+        if (root.ART) {
+          // Une barque en bois verni, avec un liseré à la couleur du joueur.
+          var wood = root.ART.pattern(c, 'bois', 1.2 * u, A.dpr, false);
+          c.fillStyle = wood || '#9a6a3a';
+          c.fill();
+          c.save();
+          c.clip();
+          c.fillStyle = p.color;
+          c.fillRect(bx - 0.7 * u, top - 0.3 * u, 1.4 * u, 0.09 * u);
+          c.strokeStyle = 'rgba(2,2,3,0.35)';
+          c.lineWidth = Math.max(1, 0.025 * u);
+          c.beginPath();
+          c.moveTo(bx - 0.6 * u, top - 0.14 * u);
+          c.lineTo(bx + 0.6 * u, top - 0.14 * u);
+          c.stroke();
+          c.fillStyle = 'rgba(0,0,0,0.25)';
+          c.fillRect(bx - 0.7 * u, top - 0.08 * u, 1.4 * u, 0.1 * u);
+          c.restore();
+          c.strokeStyle = '#020203';
+          c.lineWidth = 0.05 * u;
+        } else {
+          c.fillStyle = p.color;
+          c.fill();
+        }
         c.stroke();
+        c.restore();
         X.text(c, 'J' + p.n, bx, top - 0.55 * u, 0.26 * u, 'center', p.color);
         if (l.state !== 'idle') {
           c.strokeStyle = 'rgba(255,255,255,0.8)';
@@ -389,6 +420,11 @@
       c.shadowColor = '#ffe066';
       c.shadowBlur = 18;
     }
+    if (root.ART) {
+      drawFishArt(c, k, s, wag, f, u);
+      c.restore();
+      return;
+    }
     c.fillStyle = k.color;
     c.beginPath();
     c.moveTo(-s * 0.55, 0);
@@ -412,5 +448,97 @@
     c.arc(s * 0.38, -s * 0.08, s * 0.055, 0, Math.PI * 2);
     c.fill();
     c.restore();
+  }
+
+  // Un poisson dessiné comme une vignette : contour d'encre, ventre clair, nageoires,
+  // écailles, œil brillant. Le repère est déjà tourné dans le sens de la nage.
+  function drawFishArt(c, k, s, wag, f, u) {
+    var ink = '#020203';
+    var lw = Math.max(1, 0.045 * u);
+    var col = k.color;
+    // Ombre portée douce sous le poisson.
+    c.fillStyle = 'rgba(2,10,30,0.25)';
+    c.beginPath();
+    c.ellipse(s * 0.06, s * 0.12, s * 0.66, s * 0.36, 0, 0, Math.PI * 2);
+    c.fill();
+    c.lineJoin = 'round';
+    c.strokeStyle = ink;
+    c.lineWidth = lw;
+    // La queue, qui bat.
+    c.fillStyle = root.ART.shade(col, 0.78);
+    c.beginPath();
+    c.moveTo(-s * 0.5, 0);
+    c.quadraticCurveTo(-s * 0.8, -s * 0.1, -s * 1.02, -s * (0.38 + wag));
+    c.quadraticCurveTo(-s * 0.88, 0, -s * 1.02, s * (0.38 - wag));
+    c.quadraticCurveTo(-s * 0.8, s * 0.1, -s * 0.5, 0);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    // La nageoire du dos.
+    c.beginPath();
+    c.moveTo(-s * 0.3, -s * 0.3);
+    c.quadraticCurveTo(-s * 0.05, -s * 0.62, s * 0.22, -s * 0.34);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    // Le corps, avec un ventre plus clair.
+    c.beginPath();
+    c.ellipse(0, 0, s * 0.65, s * 0.38, 0, 0, Math.PI * 2);
+    var g = c.createLinearGradient(0, -s * 0.38, 0, s * 0.38);
+    g.addColorStop(0, root.ART.shade(col, 0.85));
+    g.addColorStop(0.55, col);
+    g.addColorStop(1, root.ART.shade(col, 1.35));
+    c.fillStyle = g;
+    c.fill();
+    c.shadowBlur = 0;
+    // Écailles : quelques arcs, dans le corps seulement.
+    c.save();
+    c.clip();
+    c.strokeStyle = 'rgba(2,2,3,0.18)';
+    c.lineWidth = Math.max(1, 0.025 * u);
+    for (var i = 0; i < 3; i++) {
+      for (var j = -1; j <= 1; j++) {
+        c.beginPath();
+        c.arc(-s * 0.3 + i * s * 0.2, j * s * 0.2 + (i % 2) * s * 0.1, s * 0.12, -Math.PI * 0.5, Math.PI * 0.5);
+        c.stroke();
+      }
+    }
+    // Reflet en haut du dos.
+    c.fillStyle = 'rgba(255,255,255,0.35)';
+    c.beginPath();
+    c.ellipse(s * 0.05, -s * 0.2, s * 0.35, s * 0.07, -0.08, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+    c.strokeStyle = ink;
+    c.lineWidth = lw;
+    c.beginPath();
+    c.ellipse(0, 0, s * 0.65, s * 0.38, 0, 0, Math.PI * 2);
+    c.stroke();
+    // L'ouïe et la petite nageoire de côté.
+    c.beginPath();
+    c.arc(s * 0.12, 0, s * 0.22, -0.9, 0.9);
+    c.stroke();
+    c.fillStyle = root.ART.shade(col, 0.78);
+    c.beginPath();
+    c.moveTo(s * 0.02, s * 0.06);
+    c.quadraticCurveTo(-s * 0.18, s * 0.2 + Math.sin(f.ph * 4) * s * 0.05, -s * 0.06, s * 0.26);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    // L'œil.
+    c.fillStyle = '#ffffff';
+    c.beginPath();
+    c.arc(s * 0.38, -s * 0.08, s * 0.12, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    c.fillStyle = ink;
+    c.beginPath();
+    c.arc(s * 0.41, -s * 0.08, s * 0.06, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#ffffff';
+    c.beginPath();
+    c.arc(s * 0.43, -s * 0.11, s * 0.022, 0, Math.PI * 2);
+    c.fill();
+    if (f.kind === 'dore') root.ART.sparkle(c, s * 0.1, -s * 0.5, s * (0.18 + 0.08 * Math.sin(f.ph * 5)), '#fff4c2');
   }
 })(this);

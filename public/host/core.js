@@ -337,6 +337,7 @@
         pts: me ? me.pts : 0, tag: me ? me.tag : false, won: me ? !!me.won : false,
         // Manette propre à ce joueur dans certains petits jeux (le piégeur vise, les autres courent).
         pad: me ? me.pad : '', a: me ? me.a : '', b: me ? me.b : '',
+        hand: me ? me.hand : [], opts: me ? me.opts : [], sel: me ? me.sel : -1, say: me ? me.say : '',
         count: players.length, full: players.length >= 4 && !me,
         mode: lastHud.mode, msg: lastHud.msg,
         // Maître du jeu : seul son téléphone reçoit les positions des héros et son énergie.
@@ -553,6 +554,11 @@
           state.mode = 'ambiance';
           return 'store';
         }
+        case 'choice':
+          // Jeux de table : la carte ou le bouton touché sur la manette (son numéro).
+          if (ws.role === 'projector' || !ws.src) return null;
+          sendTo('projector', { t: 'choice', src: ws.src, i: Math.round(clamp(num(m.i), 0, 199)) });
+          return null;
         case 'aim':
           // Pointeur d'un téléphone (lampe, viseur, raquette) : position de 0 à 1 dans le jeu.
           if (ws.role === 'projector' || !ws.src) return null;
@@ -599,11 +605,17 @@
               n: Math.round(clamp(num(p.n), 1, 4)), src: typeof p.src === 'string' ? p.src.slice(0, 24) : '',
               lives: Math.round(clamp(num(p.lives), 0, 9)), out: !!p.out,
               pts: Math.round(clamp(num(p.pts), -99999, 99999)), tag: !!p.tag, won: !!p.won,
-              pad: p.pad === 'aim' || p.pad === 'move' ? p.pad : '',
-              a: typeof p.a === 'string' ? p.a.slice(0, 14) : '', b: typeof p.b === 'string' ? p.b.slice(0, 14) : ''
+              pad: p.pad === 'aim' || p.pad === 'move' || p.pad === 'cards' ? p.pad : '',
+              a: typeof p.a === 'string' ? p.a.slice(0, 14) : '', b: typeof p.b === 'string' ? p.b.slice(0, 14) : '',
+              // Jeux de table : la main du joueur (cartes, « * » si jouable), ses choix et une phrase pour lui.
+              // Seule sa manette les reçoit.
+              hand: (Array.isArray(p.hand) ? p.hand : []).slice(0, 60).filter((x) => typeof x === 'string' && /^[rygbw][0-9SRDJQ]\*?$/.test(x)),
+              opts: (Array.isArray(p.opts) ? p.opts : []).slice(0, 8).filter((x) => typeof x === 'string').map((x) => x.slice(0, 24)),
+              sel: Math.round(clamp(num(p.sel), -1, 199)),
+              say: typeof p.say === 'string' ? p.say.slice(0, 80) : ''
             })),
             mode: typeof m.hud.mode === 'string' ? m.hud.mode.slice(0, 20) : '',
-            msg: typeof m.hud.msg === 'string' ? m.hud.msg.slice(0, 90) : '',
+            msg: typeof m.hud.msg === 'string' ? m.hud.msg.slice(0, 240) : '',
             gm: cleanGm(m.hud.gm)
           };
           sendHud(Array.isArray(m.events) ? m.events.filter((e) => typeof e === 'string').map((e) => e.slice(0, 40)).slice(0, 12) : []);

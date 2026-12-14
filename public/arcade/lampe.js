@@ -176,30 +176,28 @@
       S.ghosts = S.ghosts.filter(function (g) { return !g.caught || g.caught < 0.8; });
     },
     draw: function (c, A, u) {
-      // La pièce : un fond bleu nuit, des meubles en bois sombre.
-      var g = c.createLinearGradient(0, 0, 0, A.H);
-      g.addColorStop(0, '#1b2238');
-      g.addColorStop(1, '#0d1018');
-      c.fillStyle = g;
-      c.fillRect(0, 0, A.W, A.H);
-      // Papier peint : des losanges discrets.
-      c.strokeStyle = 'rgba(120,140,190,0.12)';
-      c.lineWidth = 1;
-      for (var x = -A.H; x < A.W; x += 1.2 * u) {
-        c.beginPath();
-        c.moveTo(x, 0);
-        c.lineTo(x + A.H, A.H);
-        c.moveTo(x + A.H, 0);
-        c.lineTo(x, A.H);
-        c.stroke();
+      // La pièce : papier peint bleu nuit et lambris, des meubles en bois sombre verni.
+      var ART = root.ART;
+      if (ART) {
+        ART.backdrop(c, A, 'chambre');
+      } else {
+        var g = c.createLinearGradient(0, 0, 0, A.H);
+        g.addColorStop(0, '#1b2238');
+        g.addColorStop(1, '#0d1018');
+        c.fillStyle = g;
+        c.fillRect(0, 0, A.W, A.H);
       }
-      X.drawShapes(c, { fill: '#5a3f2a', stroke: '#2a1a10', width: 0.08 * u });
+      X.drawShapes(c, { art: 'bois', fill: '#5a3f2a', stroke: '#2a1a10', width: 0.08 * u });
       var i;
       for (i = 0; i < S.gems.length; i++) {
         var gm = S.gems[i];
         if (gm.got) continue;
         var s = 0.28 * u;
         var y = gm.y + Math.sin(A.t * 2 + gm.ph) * 0.06 * u;
+        if (ART) {
+          ART.gem(c, gm.x, y, s, gm.color, A.t + gm.ph);
+          continue;
+        }
         c.fillStyle = gm.color;
         c.beginPath();
         c.moveTo(gm.x, y - s);

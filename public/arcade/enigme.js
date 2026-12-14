@@ -193,17 +193,21 @@
     },
     draw: function (c, A, u) {
       // Une vieille pièce : papier peint à motifs, meubles en bois.
-      c.fillStyle = '#3a2a3a';
-      c.fillRect(0, 0, A.W, A.H);
-      c.fillStyle = 'rgba(255,220,180,0.06)';
-      for (var x = 0; x < A.W; x += 0.9 * u) {
-        for (var y = 0; y < A.H; y += 0.9 * u) {
-          c.beginPath();
-          c.arc(x + ((y / (0.9 * u)) % 2) * 0.45 * u, y, 0.12 * u, 0, Math.PI * 2);
-          c.fill();
+      if (root.ART) {
+        root.ART.backdrop(c, A, 'chambre', { prune: true, key: 'enigme' });
+      } else {
+        c.fillStyle = '#3a2a3a';
+        c.fillRect(0, 0, A.W, A.H);
+        c.fillStyle = 'rgba(255,220,180,0.06)';
+        for (var x = 0; x < A.W; x += 0.9 * u) {
+          for (var y = 0; y < A.H; y += 0.9 * u) {
+            c.beginPath();
+            c.arc(x + ((y / (0.9 * u)) % 2) * 0.45 * u, y, 0.12 * u, 0, Math.PI * 2);
+            c.fill();
+          }
         }
       }
-      X.drawShapes(c, { fill: '#6b4a2e', stroke: '#2a1a10', width: 0.08 * u });
+      X.drawShapes(c, { art: 'boisSombre', fill: '#6b4a2e', stroke: '#2a1a10', width: 0.08 * u });
       for (var i = 0; i < S.marks.length; i++) drawMark(c, S.marks[i], u, 1);
     },
     drawTop: function (c, A, u) {
@@ -299,12 +303,43 @@
     var x = A.W / 2 - w / 2;
     var y = 0.75 * u;
     c.save();
-    X.round(c, x, y, w, h, 0.25 * u);
-    c.fillStyle = '#fff4c2';
-    c.fill();
-    c.strokeStyle = '#6b4a2e';
-    c.lineWidth = 0.08 * u;
-    c.stroke();
+    if (root.ART) {
+      // Un vieux parchemin cloué au mur : ombre franche, bords d'encre, coins vieillis.
+      c.fillStyle = 'rgba(0,0,0,0.45)';
+      X.round(c, x + 0.12 * u, y + 0.14 * u, w, h, 0.18 * u);
+      c.fill();
+      X.round(c, x, y, w, h, 0.18 * u);
+      var pg = c.createRadialGradient(A.W / 2, y + h / 2, h * 0.2, A.W / 2, y + h / 2, w * 0.6);
+      pg.addColorStop(0, '#fff4d0');
+      pg.addColorStop(0.7, '#f1dca4');
+      pg.addColorStop(1, '#c9a46a');
+      c.fillStyle = pg;
+      c.fill();
+      c.strokeStyle = '#020203';
+      c.lineWidth = 0.06 * u;
+      c.stroke();
+      c.strokeStyle = 'rgba(107,74,46,0.5)';
+      c.lineWidth = 0.03 * u;
+      X.round(c, x + 0.12 * u, y + 0.12 * u, w - 0.24 * u, h - 0.24 * u, 0.1 * u);
+      c.stroke();
+      // Les deux clous.
+      [x + 0.25 * u, x + w - 0.25 * u].forEach(function (nx) {
+        c.fillStyle = '#5a5a66';
+        c.beginPath();
+        c.arc(nx, y + 0.22 * u, 0.07 * u, 0, Math.PI * 2);
+        c.fill();
+        c.strokeStyle = '#020203';
+        c.lineWidth = 0.025 * u;
+        c.stroke();
+      });
+    } else {
+      X.round(c, x, y, w, h, 0.25 * u);
+      c.fillStyle = '#fff4c2';
+      c.fill();
+      c.strokeStyle = '#6b4a2e';
+      c.lineWidth = 0.08 * u;
+      c.stroke();
+    }
     c.restore();
     X.text(c, title, A.W / 2, y + 0.4 * u, size * 0.8, 'center', '#3a2a3a');
     if (showSyms) {
@@ -320,12 +355,38 @@
     var dx = S.shake > 0 ? Math.sin(A.t * 60) * 0.08 * u : 0;
     c.save();
     c.translate(dx, 0);
-    X.round(c, p.x, p.y, p.w, p.h, 0.25 * u);
-    c.fillStyle = '#20202c';
-    c.fill();
-    c.strokeStyle = '#8a8aa0';
-    c.lineWidth = 0.08 * u;
-    c.stroke();
+    if (root.ART) {
+      // Un boîtier en métal brossé vissé au mur.
+      c.fillStyle = 'rgba(0,0,0,0.5)';
+      X.round(c, p.x + 0.12 * u, p.y + 0.15 * u, p.w, p.h, 0.25 * u);
+      c.fill();
+      X.round(c, p.x, p.y, p.w, p.h, 0.25 * u);
+      c.fillStyle = root.ART.pattern(c, 'metal', 2 * u, A.dpr, false) || '#20202c';
+      c.fill();
+      c.fillStyle = 'rgba(20,20,34,0.55)';
+      c.fill();
+      c.strokeStyle = '#020203';
+      c.lineWidth = 0.07 * u;
+      c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,0.18)';
+      c.lineWidth = 0.03 * u;
+      X.round(c, p.x + 0.07 * u, p.y + 0.07 * u, p.w - 0.14 * u, p.h - 0.14 * u, 0.18 * u);
+      c.stroke();
+      // Une vis dans chaque coin.
+      c.fillStyle = '#9a9aac';
+      [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(function (q) {
+        c.beginPath();
+        c.arc(p.x + 0.1 * u + q[0] * (p.w - 0.2 * u), p.y + 0.1 * u + q[1] * (p.h - 0.2 * u), 0.04 * u, 0, Math.PI * 2);
+        c.fill();
+      });
+    } else {
+      X.round(c, p.x, p.y, p.w, p.h, 0.25 * u);
+      c.fillStyle = '#20202c';
+      c.fill();
+      c.strokeStyle = '#8a8aa0';
+      c.lineWidth = 0.08 * u;
+      c.stroke();
+    }
     // L'écran du digicode.
     var sw = p.w - 0.3 * u;
     c.fillStyle = S.wrong > 0 ? '#5a1010' : S.open > 0 ? '#0f4a24' : '#0b2a1a';
@@ -339,12 +400,29 @@
       var r = keyRect(i);
       var hover = A.players.some(function (pl) { return pl.x >= r.x && pl.x <= r.x + r.w && pl.y >= r.y && pl.y <= r.y + r.h; });
       c.save();
-      X.round(c, r.x + dx, r.y, r.w, r.h, 0.12 * u);
-      c.fillStyle = hover ? '#ffd426' : '#3a3a4c';
-      c.fill();
-      c.strokeStyle = '#020203';
-      c.lineWidth = 0.04 * u;
-      c.stroke();
+      if (root.ART) {
+        // Touche en relief : un socle sombre, le dessus bombé un peu plus haut.
+        var lift = hover ? 0.02 * u : 0.07 * u;
+        X.round(c, r.x + dx, r.y + 0.07 * u, r.w, r.h, 0.12 * u);
+        c.fillStyle = '#020203';
+        c.fill();
+        X.round(c, r.x + dx, r.y + 0.07 * u - lift, r.w, r.h, 0.12 * u);
+        var kg = c.createLinearGradient(0, r.y - lift, 0, r.y + r.h);
+        kg.addColorStop(0, hover ? '#fff1a0' : '#5a5a70');
+        kg.addColorStop(1, hover ? '#ffc400' : '#30303e');
+        c.fillStyle = kg;
+        c.fill();
+        c.strokeStyle = '#020203';
+        c.lineWidth = 0.04 * u;
+        c.stroke();
+      } else {
+        X.round(c, r.x + dx, r.y, r.w, r.h, 0.12 * u);
+        c.fillStyle = hover ? '#ffd426' : '#3a3a4c';
+        c.fill();
+        c.strokeStyle = '#020203';
+        c.lineWidth = 0.04 * u;
+        c.stroke();
+      }
       c.restore();
       X.text(c, KEYS[i], r.x + dx + r.w / 2, r.y + r.h / 2, Math.min(r.h * 0.6, 0.45 * u), 'center', hover ? '#020203' : '#ffffff');
     }

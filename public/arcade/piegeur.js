@@ -290,34 +290,45 @@
       }
     },
     draw: function (c, A, u) {
-      var g = c.createLinearGradient(0, 0, 0, A.H);
-      g.addColorStop(0, '#ff9e6b');
-      g.addColorStop(0.6, '#a85ad6');
-      g.addColorStop(1, '#3b2a7a');
-      c.fillStyle = g;
-      c.fillRect(0, 0, A.W, A.H);
+      if (root.ART) {
+        // Les ruines d'un temple au coucher du soleil.
+        root.ART.backdrop(c, A, 'arene', { key: 'piegeur', sky: ['#3b2a7a', '#a85ad6', '#ff9e6b'], moon: '#ffe3a0' });
+      } else {
+        var g = c.createLinearGradient(0, 0, 0, A.H);
+        g.addColorStop(0, '#ff9e6b');
+        g.addColorStop(0.6, '#a85ad6');
+        g.addColorStop(1, '#3b2a7a');
+        c.fillStyle = g;
+        c.fillRect(0, 0, A.W, A.H);
+      }
       X.drawShapes(c, {
+        art: 'brique',
         fill: function (pc) { return WORLD.HAZARD[pc.mat] ? 'rgba(255,90,40,0.85)' : pc.mat === 'trampo' ? '#ff4a4a' : '#4a3a8a'; },
         stroke: '#ffd426', width: 0.07 * u
       });
       if (!S.start) return;
       // Départ et drapeau.
-      c.fillStyle = 'rgba(255,255,255,0.35)';
-      c.fillRect(S.start.x - 0.6 * u, S.start.y - 0.08 * u, 1.2 * u, 0.08 * u);
-      X.text(c, 'Départ', S.start.x, S.start.y - 1.3 * u, 0.26 * u, 'center', '#ffffff');
-      c.strokeStyle = '#ffffff';
-      c.lineWidth = 0.06 * u;
-      c.beginPath();
-      c.moveTo(S.goal.x, S.goal.y);
-      c.lineTo(S.goal.x, S.goal.y - 1.4 * u);
-      c.stroke();
-      c.fillStyle = '#2fd16a';
-      c.beginPath();
-      c.moveTo(S.goal.x, S.goal.y - 1.4 * u);
-      c.lineTo(S.goal.x + 0.7 * u * (1 + Math.sin(A.t * 6) * 0.08), S.goal.y - 1.15 * u);
-      c.lineTo(S.goal.x, S.goal.y - 0.9 * u);
-      c.closePath();
-      c.fill();
+      if (root.ART) {
+        drawStartArt(c, u);
+        drawFlagArt(c, u);
+      } else {
+        c.fillStyle = 'rgba(255,255,255,0.35)';
+        c.fillRect(S.start.x - 0.6 * u, S.start.y - 0.08 * u, 1.2 * u, 0.08 * u);
+        X.text(c, 'Départ', S.start.x, S.start.y - 1.3 * u, 0.26 * u, 'center', '#ffffff');
+        c.strokeStyle = '#ffffff';
+        c.lineWidth = 0.06 * u;
+        c.beginPath();
+        c.moveTo(S.goal.x, S.goal.y);
+        c.lineTo(S.goal.x, S.goal.y - 1.4 * u);
+        c.stroke();
+        c.fillStyle = '#2fd16a';
+        c.beginPath();
+        c.moveTo(S.goal.x, S.goal.y - 1.4 * u);
+        c.lineTo(S.goal.x + 0.7 * u * (1 + Math.sin(A.t * 6) * 0.08), S.goal.y - 1.15 * u);
+        c.lineTo(S.goal.x, S.goal.y - 0.9 * u);
+        c.closePath();
+        c.fill();
+      }
       for (var i = 0; i < S.traps.length; i++) drawTrap(c, S.traps[i], u);
       for (i = 0; i < S.rocks.length; i++) drawRock(c, S.rocks[i], u);
       A.players.forEach(function (p) {
@@ -346,6 +357,66 @@
     }
   });
 
+  // La ligne de départ : une dalle damier posée au sol, avec son panneau.
+  function drawStartArt(c, u) {
+    var x = S.start.x;
+    var y = S.start.y;
+    var w = 1.2 * u;
+    var sq = w / 8;
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,0.35)';
+    c.fillRect(x - w / 2 + 0.05 * u, y - 0.08 * u, w, 0.14 * u);
+    for (var i = 0; i < 8; i++) {
+      for (var j = 0; j < 2; j++) {
+        c.fillStyle = (i + j) % 2 ? '#020203' : '#fff4c2';
+        c.fillRect(x - w / 2 + i * sq, y - 0.14 * u + j * 0.07 * u, sq, 0.07 * u);
+      }
+    }
+    c.strokeStyle = '#020203';
+    c.lineWidth = 0.03 * u;
+    c.strokeRect(x - w / 2, y - 0.14 * u, w, 0.14 * u);
+    c.restore();
+    root.ART.badge(c, x, y - 1.3 * u, 'Départ', { size: 0.24 * u, bg: '#fff4c2', align: 'center' });
+  }
+
+  // L'arrivée : un mât en bois et un drapeau à damier qui claque au vent.
+  function drawFlagArt(c, u) {
+    var x = S.goal.x;
+    var y = S.goal.y;
+    var top = y - 1.5 * u;
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,0.3)';
+    c.beginPath();
+    c.ellipse(x + 0.05 * u, y, 0.25 * u, 0.06 * u, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#8a5a32';
+    c.strokeStyle = '#020203';
+    c.lineWidth = 0.035 * u;
+    c.fillRect(x - 0.04 * u, top, 0.08 * u, y - top);
+    c.strokeRect(x - 0.04 * u, top, 0.08 * u, y - top);
+    c.fillStyle = '#ffd426';
+    c.beginPath();
+    c.arc(x, top, 0.08 * u, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    // Le drapeau ondule : chaque colonne du damier monte et descend un peu.
+    var cols = 6;
+    var rows = 4;
+    var fw = 0.85 * u;
+    var fh = 0.55 * u;
+    for (var i = 0; i < cols; i++) {
+      var wave = Math.sin(A.t * 6 - i * 0.9) * 0.05 * u * (i / cols);
+      for (var j = 0; j < rows; j++) {
+        c.fillStyle = (i + j) % 2 ? '#020203' : '#ffffff';
+        c.fillRect(x + 0.04 * u + (i * fw) / cols, top + 0.05 * u + wave + (j * fh) / rows, fw / cols + 0.5, fh / rows + 0.5);
+      }
+    }
+    c.strokeStyle = '#020203';
+    c.lineWidth = 0.03 * u;
+    c.strokeRect(x + 0.04 * u, top + 0.05 * u, fw, fh);
+    c.restore();
+  }
+
   function drawTrap(c, t, u) {
     if (t.kind === 'pics') {
       var on = t.t > 0.6;
@@ -353,6 +424,16 @@
       c.save();
       c.globalAlpha = on ? 1 : blink ? 0.7 : 0.25;
       c.fillStyle = '#e8e8f0';
+      if (root.ART) {
+        // Des pics d'acier : clairs d'un côté, sombres de l'autre.
+        var sg = c.createLinearGradient(t.x - t.w / 2, 0, t.x + t.w / 2, 0);
+        sg.addColorStop(0, '#f4f4fa');
+        sg.addColorStop(0.5, '#a8a8bc');
+        sg.addColorStop(1, '#f4f4fa');
+        c.fillStyle = '#5a5a6a';
+        c.fillRect(t.x - t.w / 2, t.y - 0.06 * u, t.w, 0.06 * u);
+        c.fillStyle = sg;
+      }
       c.strokeStyle = '#020203';
       c.lineWidth = 0.035 * u;
       var n = 5;
@@ -410,6 +491,25 @@
     }
     c.closePath();
     c.fill();
+    if (root.ART) {
+      // La texture de roche, puis l'ombre du bas et le contour d'encre.
+      var pat = root.ART.pattern(c, 'roche', 2.4 * u, A.dpr, false);
+      if (pat) {
+        c.fillStyle = pat;
+        c.fill();
+      }
+      c.save();
+      c.rotate(-rk.x / rk.r);
+      var rg = c.createRadialGradient(-rk.r * 0.35, -rk.r * 0.4, rk.r * 0.1, 0, 0, rk.r * 1.1);
+      rg.addColorStop(0, 'rgba(255,255,255,0.25)');
+      rg.addColorStop(0.6, 'rgba(0,0,0,0)');
+      rg.addColorStop(1, 'rgba(0,0,0,0.45)');
+      c.fillStyle = rg;
+      c.fill();
+      c.restore();
+      c.strokeStyle = '#020203';
+      c.lineWidth = 0.06 * u;
+    }
     c.stroke();
     c.restore();
   }
@@ -420,9 +520,27 @@
     var x = r.x;
     var y = r.y;
     c.save();
+    if (root.ART) {
+      // Ombre au sol, ombre franche décalée, puis le corps avec un reflet.
+      c.fillStyle = 'rgba(0,0,0,0.3)';
+      c.beginPath();
+      c.ellipse(x, y, r.w * 0.6, 0.06 * u, 0, 0, Math.PI * 2);
+      c.fill();
+      X.round(c, x - r.w / 2 + 0.06 * u, y - r.h + 0.06 * u, r.w, r.h, 0.18 * u);
+      c.fillStyle = 'rgba(2,2,3,0.55)';
+      c.fill();
+    }
     X.round(c, x - r.w / 2, y - r.h, r.w, r.h, 0.18 * u);
     c.fillStyle = p.color;
     c.fill();
+    if (root.ART) {
+      var bg = c.createLinearGradient(x - r.w / 2, 0, x + r.w / 2, 0);
+      bg.addColorStop(0, 'rgba(255,255,255,0.3)');
+      bg.addColorStop(0.5, 'rgba(255,255,255,0)');
+      bg.addColorStop(1, 'rgba(0,0,0,0.25)');
+      c.fillStyle = bg;
+      c.fill();
+    }
     c.strokeStyle = '#020203';
     c.lineWidth = 0.05 * u;
     c.stroke();

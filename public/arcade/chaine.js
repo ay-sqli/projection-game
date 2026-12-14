@@ -182,25 +182,18 @@
       }
     },
     draw: function (c, A, u) {
-      var g = c.createLinearGradient(0, 0, 0, A.H);
-      g.addColorStop(0, '#fff3d6');
-      g.addColorStop(1, '#ffd0a8');
-      c.fillStyle = g;
-      c.fillRect(0, 0, A.W, A.H);
-      // Papier quadrillé d'ingénieur.
-      c.strokeStyle = 'rgba(61,139,255,0.15)';
-      c.lineWidth = 1;
-      c.beginPath();
-      for (var x = 0; x < A.W; x += 0.5 * u) {
-        c.moveTo(x, 0);
-        c.lineTo(x, A.H);
+      // Papier quadrillé d'ingénieur ; les meubles sont des pièces en métal riveté.
+      if (root.ART) {
+        root.ART.backdrop(c, A, 'plan');
+      } else {
+        var g = c.createLinearGradient(0, 0, 0, A.H);
+        g.addColorStop(0, '#fff3d6');
+        g.addColorStop(1, '#ffd0a8');
+        c.fillStyle = g;
+        c.fillRect(0, 0, A.W, A.H);
       }
-      for (var y = 0; y < A.H; y += 0.5 * u) {
-        c.moveTo(0, y);
-        c.lineTo(A.W, y);
-      }
-      c.stroke();
       X.drawShapes(c, {
+        art: 'metal', shadowColor: 'rgba(40,30,80,0.3)',
         fill: function (pc) { return WORLD.HAZARD[pc.mat] ? 'rgba(255,90,40,0.6)' : pc.mat === 'trampo' ? 'rgba(255,74,74,0.5)' : 'rgba(80,60,120,0.35)'; },
         stroke: '#3a2a60', width: 0.06 * u
       });
@@ -215,6 +208,10 @@
       var COLS = ['#ff4a4a', '#ff9124', '#3d8bff', '#2fd16a', '#c77dff'];
       for (i = 0; i < S.balls.length; i++) {
         var b = S.balls[i];
+        if (root.ART) {
+          root.ART.marble(c, b.x, b.y, b.r, COLS[b.hue], (b.x + b.y) / (b.r * 2));
+          continue;
+        }
         c.fillStyle = COLS[b.hue];
         c.beginPath();
         c.arc(b.x, b.y, b.r, 0, Math.PI * 2);
@@ -259,6 +256,31 @@
     c.moveTo(k.ax, k.ay);
     c.lineTo(k.bx, k.by);
     c.stroke();
+    if (root.ART) {
+      // Une planche de bois, une bande à la couleur du joueur, un reflet sur le dessus.
+      c.strokeStyle = '#b07a3a';
+      c.lineWidth = 0.17 * u;
+      c.stroke();
+      c.strokeStyle = 'rgba(255,220,170,0.55)';
+      c.lineWidth = 0.04 * u;
+      c.beginPath();
+      c.moveTo(k.ax, k.ay - 0.05 * u);
+      c.lineTo(k.bx, k.by - 0.05 * u);
+      c.stroke();
+      c.strokeStyle = k.owner ? k.owner.color : '#c08a4a';
+      c.lineWidth = 0.05 * u;
+      c.beginPath();
+      c.moveTo(k.ax, k.ay + 0.03 * u);
+      c.lineTo(k.bx, k.by + 0.03 * u);
+      c.stroke();
+      c.fillStyle = '#e8e8f0';
+      c.beginPath();
+      c.arc(k.ax + (k.bx - k.ax) * 0.12, k.ay + (k.by - k.ay) * 0.12, 0.03 * u, 0, Math.PI * 2);
+      c.arc(k.bx - (k.bx - k.ax) * 0.12, k.by - (k.by - k.ay) * 0.12, 0.03 * u, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+      return;
+    }
     c.strokeStyle = k.owner ? k.owner.color : '#c08a4a';
     c.lineWidth = 0.15 * u;
     c.stroke();
@@ -310,6 +332,23 @@
     c.beginPath();
     c.arc(0, b.r * 1.8, 0.12 * u, 0, Math.PI * 2);
     c.fill();
+    if (root.ART) {
+      // Reflets dorés et anneau du haut.
+      c.strokeStyle = 'rgba(255,255,255,0.7)';
+      c.lineWidth = 0.06 * u;
+      c.beginPath();
+      c.moveTo(-0.22 * u, 0.25 * u);
+      c.quadraticCurveTo(-0.4 * u, b.r, -0.42 * u, b.r * 1.5);
+      c.stroke();
+      c.fillStyle = '#d49a00';
+      c.fillRect(-0.58 * u, b.r * 1.62, 1.16 * u, 0.12 * u);
+      c.strokeStyle = '#020203';
+      c.lineWidth = 0.04 * u;
+      c.strokeRect(-0.58 * u, b.r * 1.62, 1.16 * u, 0.12 * u);
+      c.beginPath();
+      c.arc(0, -0.08 * u, 0.1 * u, 0, Math.PI * 2);
+      c.stroke();
+    }
     c.restore();
   }
 })(this);

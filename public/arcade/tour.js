@@ -240,12 +240,17 @@
       }
     },
     draw: function (c, A, u) {
-      var g = c.createLinearGradient(0, 0, 0, A.H);
-      g.addColorStop(0, '#5fb6ff');
-      g.addColorStop(1, '#ffd9a0');
-      c.fillStyle = g;
-      c.fillRect(0, 0, A.W, A.H);
-      X.drawShapes(c, { fill: 'rgba(90,70,60,0.55)', stroke: '#3a2a20', width: 0.05 * u });
+      // Un chantier en fin d'après-midi : ciel chaud, meubles en poutres de métal.
+      if (root.ART) {
+        root.ART.backdrop(c, A, 'ciel', { key: 'tour', soir: true });
+      } else {
+        var g = c.createLinearGradient(0, 0, 0, A.H);
+        g.addColorStop(0, '#5fb6ff');
+        g.addColorStop(1, '#ffd9a0');
+        c.fillStyle = g;
+        c.fillRect(0, 0, A.W, A.H);
+      }
+      X.drawShapes(c, { art: 'chantier', fill: 'rgba(90,70,60,0.55)', stroke: '#3a2a20', width: 0.05 * u });
       // Le socle, en planches jaunes et noires de chantier.
       var bs = S.base;
       if (bs) {
@@ -347,6 +352,14 @@
     c.save();
     c.translate(b.x, b.y - b.h / 2);
     if (rot) c.rotate(rot);
+    if (root.ART) {
+      // Une caisse en bois à la couleur du joueur, avec son ombre franche.
+      c.fillStyle = 'rgba(0,0,0,0.3)';
+      c.fillRect(-b.w / 2 + 0.06 * u, -b.h / 2 + 0.08 * u, b.w, b.h);
+      root.ART.crate(c, b.w, b.h, b.color, u, A.dpr);
+      c.restore();
+      return;
+    }
     c.fillStyle = b.color;
     c.fillRect(-b.w / 2, -b.h / 2, b.w, b.h);
     c.fillStyle = 'rgba(255,255,255,0.35)';

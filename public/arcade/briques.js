@@ -299,16 +299,29 @@
       }
     },
     draw: function (c, A, u) {
-      var g = c.createLinearGradient(0, 0, 0, A.H);
-      g.addColorStop(0, '#0b0f2a');
-      g.addColorStop(1, '#1b0b2a');
-      c.fillStyle = g;
-      c.fillRect(0, 0, A.W, A.H);
-      X.drawShapes(c, { fill: 'rgba(40,180,255,0.18)', stroke: '#4fd7ff', width: 0.08 * u, glow: 12, skipFloor: true });
+      var ART = root.ART;
+      if (ART) {
+        ART.backdrop(c, A, 'arcade', { horizon: 0.7 });
+      } else {
+        var g = c.createLinearGradient(0, 0, 0, A.H);
+        g.addColorStop(0, '#0b0f2a');
+        g.addColorStop(1, '#1b0b2a');
+        c.fillStyle = g;
+        c.fillRect(0, 0, A.W, A.H);
+      }
+      // Les meubles : des panneaux de borne en métal sombre, bordés de néon.
+      X.drawShapes(c, {
+        art: 'verre', skipFloor: true, over: { stroke: '#4fd7ff', width: 0.06 * u, glow: 12, skipFloor: true },
+        fill: 'rgba(40,180,255,0.18)', stroke: '#4fd7ff', width: 0.08 * u, glow: 12
+      });
       var i;
       for (i = 0; i < S.bricks.length; i++) {
         var br = S.bricks[i];
         if (br.dead) continue;
+        if (ART) {
+          drawBrick(c, br, u);
+          continue;
+        }
         c.fillStyle = br.hard ? (br.hp > 1 ? '#c0c4d0' : '#8a8e99') : 'hsl(' + br.hue + ',80%,58%)';
         c.fillRect(br.x, br.y, br.w, br.h);
         c.fillStyle = 'rgba(255,255,255,0.3)';
@@ -326,6 +339,25 @@
       A.players.forEach(function (p) {
         if (p.padX == null) return;
         var w = paddleW(p);
+        if (ART) {
+          // Une raquette en gélule : couleur du joueur, reflet, contour d'encre, halo.
+          c.save();
+          c.shadowColor = p.color;
+          c.shadowBlur = 16;
+          ART.round(c, p.padX - w / 2, py, w, 0.26 * u, 0.13 * u);
+          c.fillStyle = p.color;
+          c.fill();
+          c.shadowBlur = 0;
+          c.fillStyle = 'rgba(255,255,255,0.5)';
+          ART.round(c, p.padX - w / 2 + 0.08 * u, py + 0.04 * u, w - 0.16 * u, 0.07 * u, 0.035 * u);
+          c.fill();
+          c.strokeStyle = '#020203';
+          c.lineWidth = Math.max(1.5, 0.045 * u);
+          ART.round(c, p.padX - w / 2, py, w, 0.26 * u, 0.13 * u);
+          c.stroke();
+          c.restore();
+          return;
+        }
         c.fillStyle = p.color;
         c.shadowColor = p.color;
         c.shadowBlur = 10;
@@ -363,4 +395,63 @@
       return 'Bouge ta raquette, Lancer pour envoyer la balle, Bouclier en secours.';
     }
   });
+
+  // Une brique en relief : biseau clair en haut à gauche, sombre en bas à droite, contour d'encre.
+  // Les briques dures sont en métal riveté, fendues quand elles ont pris un coup.
+  function drawBrick(c, br, u) {
+    var ART = root.ART;
+    var x = br.x;
+    var y = br.y;
+    var w = br.w;
+    var h = br.h;
+    var bv = Math.min(h * 0.22, 0.08 * u);
+    c.save();
+    if (br.hard) {
+      var pat = ART.pattern(c, 'metal', 1.2 * u, A.dpr, false);
+      c.fillStyle = pat || '#8a8e99';
+      c.fillRect(x, y, w, h);
+      if (br.hp <= 1) {
+        c.fillStyle = 'rgba(0,0,0,0.25)';
+        c.fillRect(x, y, w, h);
+        c.strokeStyle = '#020203';
+        c.lineWidth = Math.max(1, 0.025 * u);
+        c.beginPath();
+        c.moveTo(x + w * 0.35, y);
+        c.lineTo(x + w * 0.45, y + h * 0.45);
+        c.lineTo(x + w * 0.38, y + h * 0.7);
+        c.lineTo(x + w * 0.5, y + h);
+        c.stroke();
+      }
+    } else {
+      c.fillStyle = 'hsl(' + br.hue + ',85%,56%)';
+      c.fillRect(x, y, w, h);
+      // Un petit motif de briques à l'intérieur, comme une vraie brique de mur.
+      c.fillStyle = 'hsla(' + br.hue + ',85%,40%,0.35)';
+      c.fillRect(x + w * 0.5 - 0.01 * u, y + bv, 0.02 * u, h - 2 * bv);
+    }
+    c.fillStyle = 'rgba(255,255,255,0.45)';
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + w, y);
+    c.lineTo(x + w - bv, y + bv);
+    c.lineTo(x + bv, y + bv);
+    c.lineTo(x + bv, y + h - bv);
+    c.lineTo(x, y + h);
+    c.closePath();
+    c.fill();
+    c.fillStyle = 'rgba(0,0,0,0.35)';
+    c.beginPath();
+    c.moveTo(x + w, y);
+    c.lineTo(x + w, y + h);
+    c.lineTo(x, y + h);
+    c.lineTo(x + bv, y + h - bv);
+    c.lineTo(x + w - bv, y + h - bv);
+    c.lineTo(x + w - bv, y + bv);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = '#020203';
+    c.lineWidth = Math.max(1, 0.03 * u);
+    c.strokeRect(x, y, w, h);
+    c.restore();
+  }
 })(this);

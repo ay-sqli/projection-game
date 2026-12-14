@@ -165,11 +165,15 @@
       }
     },
     draw: function (c, A, u) {
-      var g = c.createLinearGradient(0, 0, 0, A.H);
-      g.addColorStop(0, '#20134a');
-      g.addColorStop(1, '#0b0820');
-      c.fillStyle = g;
-      c.fillRect(0, 0, A.W, A.H);
+      if (root.ART) {
+        root.ART.backdrop(c, A, 'studio');
+      } else {
+        var g = c.createLinearGradient(0, 0, 0, A.H);
+        g.addColorStop(0, '#20134a');
+        g.addColorStop(1, '#0b0820');
+        c.fillStyle = g;
+        c.fillRect(0, 0, A.W, A.H);
+      }
       // Projecteurs de plateau télé.
       for (var k = 0; k < 5; k++) {
         var bx = ((k + 0.5) / 5) * A.W + Math.sin(A.t * 0.7 + k) * u;
@@ -185,7 +189,9 @@
         c.closePath();
         c.fill();
       }
-      X.drawShapes(c, { fill: '#1d1640', stroke: 'rgba(255,255,255,0.25)', width: 0.05 * u });
+      // Les meubles : des podiums de plateau télé, bord jaune, ampoules qui clignotent.
+      X.drawShapes(c, { art: 'podium', fill: '#1d1640', stroke: 'rgba(255,255,255,0.25)', width: 0.05 * u });
+      if (root.ART) root.ART.bulbs(c, A, { colors: ['#ffd426', '#ff7ad9', '#5ff2ff'], step: 0.5 * u, inset: 0.32, speed: 6 });
       // Les réponses posées sur les meubles.
       for (var i = 0; i < S.zones.length && i < S.answers.length; i++) drawAnswer(c, S.zones[i], S.answers[i], i, u);
     },

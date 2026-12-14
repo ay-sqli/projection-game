@@ -2950,7 +2950,7 @@
     c.fillStyle = '#5ff2ff';
     c.fillRect(cx - bw / 2, y + 0.35 * u, (bw * o.left) / (o.max || 1), 0.12 * u);
     c.globalAlpha = 0.65 + 0.35 * Math.sin(o.t * 5);
-    text(c, 'Appuie sur Tir pour passer', cx, y, 0.32 * u, 'center', '#ffffff');
+    text(c, o.skip || 'Appuie sur Tir pour passer', cx, y, 0.32 * u, 'center', '#ffffff');
     c.restore();
   }
 

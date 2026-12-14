@@ -138,23 +138,25 @@
       S.targets = S.targets.filter(function (t) { return t.hit ? t.hit < 0.5 : t.t < t.life; });
     },
     draw: function (c, A, u) {
-      // Un stand de fête foraine : rideau rouge en fond.
-      c.fillStyle = '#3a0d14';
-      c.fillRect(0, 0, A.W, A.H);
-      for (var x = 0; x < A.W; x += 0.8 * u) {
-        var g = c.createLinearGradient(x, 0, x + 0.8 * u, 0);
-        g.addColorStop(0, 'rgba(0,0,0,0.35)');
-        g.addColorStop(0.5, 'rgba(255,90,90,0.12)');
-        g.addColorStop(1, 'rgba(0,0,0,0.35)');
-        c.fillStyle = g;
-        c.fillRect(x, 0, 0.8 * u, A.H);
+      // Un stand de fête foraine : rideau de velours rouge, lambrequin doré.
+      var ART = root.ART;
+      if (ART) {
+        ART.backdrop(c, A, 'rideau');
+      } else {
+        c.fillStyle = '#3a0d14';
+        c.fillRect(0, 0, A.W, A.H);
       }
-      // Les cibles d'abord : les meubles passent devant.
+      // Les cibles d'abord : les meubles (des comptoirs en bois, bord doré) passent devant.
       for (var i = 0; i < S.targets.length; i++) drawTarget(c, S.targets[i], u);
       X.drawShapes(c, {
+        art: 'comptoir',
         fill: function (pc) { return pc.id === '__sol' ? '#2a1c10' : '#7a5230'; },
         stroke: '#f2c14e', width: 0.07 * u
       });
+      if (ART) {
+        ART.bulbs(c, A, { colors: ['#ffd426', '#ff7a59', '#fff4c2'], step: 0.55 * u, inset: 0.1 });
+        ART.vignette(c, A, 0.55);
+      }
     },
     drawTop: function (c, A, u) {
       for (var i = 0; i < S.holes.length; i++) {
@@ -185,6 +187,10 @@
 
   function drawTarget(c, t, u) {
     var r = t.r;
+    if (root.ART) {
+      drawTargetArt(c, t, u, r);
+      return;
+    }
     // Le piquet.
     c.fillStyle = '#c9a26b';
     c.fillRect(t.x - 0.05 * u, t.y, 0.1 * u, r * 2.5);
@@ -216,5 +222,106 @@
       c.fill();
     }
     if (t.kind === 'or') X.K.star(c, t.x, t.y, r * 0.5, '#fff8d0');
+  }
+
+  // Les cibles de stand : un piquet en bois, une cible peinte cerclée de métal, cernée d'encre ;
+  // la bombe, ronde et noire, avec sa mèche qui crépite.
+  function drawTargetArt(c, t, u, r) {
+    var INK = '#020203';
+    var lw = Math.max(1.5, 0.05 * u);
+    c.save();
+    c.lineJoin = 'round';
+    // Le piquet.
+    c.fillStyle = '#8a5a2a';
+    c.fillRect(t.x - 0.07 * u, t.y, 0.14 * u, r * 2.5);
+    c.fillStyle = '#c48a4a';
+    c.fillRect(t.x - 0.07 * u, t.y, 0.05 * u, r * 2.5);
+    c.strokeStyle = INK;
+    c.lineWidth = lw;
+    c.strokeRect(t.x - 0.07 * u, t.y, 0.14 * u, r * 2.5);
+    // Ombre franche.
+    c.fillStyle = 'rgba(0,0,0,0.4)';
+    c.beginPath();
+    c.arc(t.x + 0.08 * u, t.y + 0.1 * u, r, 0, Math.PI * 2);
+    c.fill();
+    if (t.kind === 'bombe') {
+      c.fillStyle = '#23232c';
+      c.beginPath();
+      c.arc(t.x, t.y, r * 0.88, 0, Math.PI * 2);
+      c.fill();
+      c.lineWidth = lw;
+      c.strokeStyle = INK;
+      c.stroke();
+      c.fillStyle = 'rgba(255,255,255,0.35)';
+      c.beginPath();
+      c.arc(t.x - r * 0.32, t.y - r * 0.35, r * 0.22, 0, Math.PI * 2);
+      c.fill();
+      // Le bouchon et la mèche.
+      c.fillStyle = '#5a5a66';
+      c.fillRect(t.x + r * 0.2, t.y - r * 0.95, r * 0.4, r * 0.3);
+      c.strokeRect(t.x + r * 0.2, t.y - r * 0.95, r * 0.4, r * 0.3);
+      c.strokeStyle = '#c9a26b';
+      c.lineWidth = 0.05 * u;
+      c.beginPath();
+      c.moveTo(t.x + r * 0.4, t.y - r * 0.95);
+      c.quadraticCurveTo(t.x + r * 0.8, t.y - r * 1.35, t.x + r * 0.55, t.y - r * 1.5);
+      c.stroke();
+      var fl = 0.6 + 0.4 * Math.sin(t.t * 40);
+      root.ART.sparkle(c, t.x + r * 0.55, t.y - r * 1.5, 0.16 * u * fl, '#ffd23f');
+      root.ART.sparkle(c, t.x + r * 0.55, t.y - r * 1.5, 0.08 * u * fl, '#ffffff');
+      // Tête de mort.
+      c.fillStyle = '#f4f0e8';
+      c.beginPath();
+      c.arc(t.x, t.y - r * 0.08, r * 0.32, 0, Math.PI * 2);
+      c.fill();
+      c.fillRect(t.x - r * 0.18, t.y + r * 0.12, r * 0.36, r * 0.18);
+      c.fillStyle = '#23232c';
+      c.beginPath();
+      c.arc(t.x - r * 0.12, t.y - r * 0.1, r * 0.09, 0, Math.PI * 2);
+      c.arc(t.x + r * 0.12, t.y - r * 0.1, r * 0.09, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+      return;
+    }
+    var gold = t.kind === 'or';
+    var rings = gold ? ['#fff4b0', '#ffd23f', '#d49a00', '#ffd23f'] : ['#ffffff', '#e8323c', '#ffffff', '#e8323c', '#ffd23f'];
+    // Le cerclage de métal.
+    c.fillStyle = gold ? '#8a5a08' : '#3a3f4a';
+    c.beginPath();
+    c.arc(t.x, t.y, r * 1.08, 0, Math.PI * 2);
+    c.fill();
+    for (var i = 0; i < rings.length; i++) {
+      c.fillStyle = rings[i];
+      c.beginPath();
+      c.arc(t.x, t.y, r * (1 - i / rings.length), 0, Math.PI * 2);
+      c.fill();
+    }
+    // Relief : un reflet en haut, de l'ombre en bas.
+    var g = c.createLinearGradient(0, t.y - r, 0, t.y + r);
+    g.addColorStop(0, 'rgba(255,255,255,0.35)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0)');
+    g.addColorStop(1, 'rgba(0,0,0,0.25)');
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(t.x, t.y, r, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = INK;
+    c.lineWidth = lw;
+    c.beginPath();
+    c.arc(t.x, t.y, r * 1.08, 0, Math.PI * 2);
+    c.stroke();
+    // Les rivets.
+    c.fillStyle = gold ? '#fff1b0' : '#c8d0dc';
+    for (var k = 0; k < 8; k++) {
+      var a = (k / 8) * Math.PI * 2;
+      c.beginPath();
+      c.arc(t.x + Math.cos(a) * r * 1.04, t.y + Math.sin(a) * r * 1.04, 0.025 * u, 0, Math.PI * 2);
+      c.fill();
+    }
+    if (gold) {
+      X.K.star(c, t.x, t.y, r * 0.45, '#fff8d0');
+      root.ART.sparkle(c, t.x - r * 0.5, t.y - r * 0.55, r * 0.35 * (0.5 + 0.5 * Math.sin(t.t * 6)), '#ffffff');
+    }
+    c.restore();
   }
 })(this);

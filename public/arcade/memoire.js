@@ -155,9 +155,14 @@
       }
     },
     draw: function (c, A, u) {
-      c.fillStyle = '#07071a';
-      c.fillRect(0, 0, A.W, A.H);
-      X.drawShapes(c, { fill: '#111129', stroke: 'rgba(255,255,255,0.12)', width: 0.04 * u });
+      if (root.ART) {
+        root.ART.backdrop(c, A, 'arcade', { key: 'memoire', horizon: 0.78, grid: 'rgba(199,125,255,0.35)' });
+      } else {
+        c.fillStyle = '#07071a';
+        c.fillRect(0, 0, A.W, A.H);
+      }
+      // Les meubles : des panneaux de métal sombre ; les zones s'y allument comme des vitraux.
+      X.drawShapes(c, { art: 'verre', fill: '#111129', stroke: 'rgba(255,255,255,0.12)', width: 0.04 * u });
       for (var i = 0; i < S.zones.length; i++) {
         var z = S.zones[i];
         var on = S.lit === i;

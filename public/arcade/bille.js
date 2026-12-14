@@ -129,13 +129,19 @@
       X.finish('Temps écoulé !');
     },
     draw: function (c, A, u) {
-      var g = c.createLinearGradient(0, 0, 0, A.H);
-      g.addColorStop(0, '#173a5e');
-      g.addColorStop(1, '#0b1626');
-      c.fillStyle = g;
-      c.fillRect(0, 0, A.W, A.H);
-      // Les formes, façon flipper : des bords brillants.
+      // Un ciel de jour qui défile ; les formes gardent la matière choisie pour le jeu
+      // (herbe, terre, pierre, bois, glace…), dessinée comme dans le jeu de plateforme.
+      if (root.ART) {
+        root.ART.backdrop(c, A, 'ciel');
+      } else {
+        var g = c.createLinearGradient(0, 0, 0, A.H);
+        g.addColorStop(0, '#173a5e');
+        g.addColorStop(1, '#0b1626');
+        c.fillStyle = g;
+        c.fillRect(0, 0, A.W, A.H);
+      }
       X.drawShapes(c, {
+        art: 'auto',
         fill: function (pc) { return WORLD.MATERIAL_COLORS && WORLD.MATERIAL_COLORS[pc.mat] ? shade(WORLD.MATERIAL_COLORS[pc.mat]) : '#2d4e6e'; },
         stroke: function (pc) { return WORLD.HAZARD[pc.mat] ? '#ff8a3d' : '#7fd7ff'; },
         width: 0.07 * u, glow: 10
@@ -249,6 +255,11 @@
     c.globalAlpha = 1;
     var cx = b.x;
     var cy = b.y - r;
+    if (root.ART) {
+      root.ART.marble(c, cx, cy, r, p.color, b.rot);
+      X.text(c, String(p.n), cx, cy - r - 0.25 * u, 0.26 * u, 'center', p.color);
+      return;
+    }
     var g = c.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.1, cx, cy, r);
     g.addColorStop(0, '#ffffff');
     g.addColorStop(0.35, p.color);

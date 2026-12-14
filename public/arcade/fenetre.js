@@ -167,6 +167,15 @@
       c.fill();
       for (var i = 0; i < S.clouds.length; i++) {
         var cl = S.clouds[i];
+        var cim = root.ART && root.ART.image('nuage' + ((i % 5) + 1));
+        if (cim) {
+          // Les nuages dessinés à la main, un peu teintés par le ciel rose.
+          var cw = 1.6 * u * cl.s;
+          c.globalAlpha = 0.85;
+          c.drawImage(cim, cl.x - cw / 2, cl.y - cw * 0.3, cw, (cw * cim.height) / cim.width);
+          c.globalAlpha = 1;
+          continue;
+        }
         c.fillStyle = 'rgba(255,255,255,0.75)';
         c.beginPath();
         c.arc(cl.x, cl.y, 0.5 * u * cl.s, 0, Math.PI * 2);
@@ -189,6 +198,17 @@
         c.lineTo(A.W, A.H);
         c.closePath();
         c.fill();
+        if (root.ART) {
+          // Un trait d'encre sur la crête et une lumière douce sur le haut, comme une illustration.
+          var hg = c.createLinearGradient(0, base - hl.amp * 3, 0, base + 0.8 * u);
+          hg.addColorStop(0, 'rgba(255,244,214,0.28)');
+          hg.addColorStop(1, 'rgba(255,244,214,0)');
+          c.fillStyle = hg;
+          c.fill();
+          c.strokeStyle = 'rgba(27,18,64,' + (0.25 + i * 0.2) + ')';
+          c.lineWidth = Math.max(1, 0.035 * u);
+          c.stroke();
+        }
       }
       // Le pré, qui descend vers nous.
       var g = c.createLinearGradient(0, hz, 0, A.H);
@@ -205,10 +225,11 @@
         c.lineTo(A.W, groundY(z));
         c.stroke();
       }
+      if (root.ART) drawMeadow(c, u);
       for (i = 0; i < S.beings.length; i++) drawBeing(c, S.beings[i], u);
       // Les meubles : des cadres de fenêtre en bois, devant le paysage.
-      X.drawShapes(c, { fill: '#8a5a32', stroke: '#4a2c14', width: 0.14 * u });
-      X.drawShapes(c, { stroke: '#c48a52', width: 0.05 * u });
+      X.drawShapes(c, { art: 'bois', fill: '#8a5a32', stroke: '#4a2c14', width: 0.14 * u });
+      if (!root.ART) X.drawShapes(c, { stroke: '#c48a52', width: 0.05 * u });
       // Les cadeaux en vol, par-dessus tout (ils partent de chez nous).
       for (i = 0; i < S.shots.length; i++) {
         var s = S.shots[i];
@@ -234,6 +255,37 @@
       return 'Lance à chaque créature ce qu\'elle demande dans sa bulle. Changer : fruit, poisson ou étoile.';
     }
   });
+
+  // Le pré : des touffes d'herbe et des fleurs, plus grandes près de nous (toujours au même
+  // endroit, tirées d'une graine fixe).
+  function drawMeadow(c, u) {
+    var rnd = root.ART.rng(4242);
+    var FLOWERS = ['#fff4c2', '#ff7ad9', '#ffd426', '#ffffff'];
+    for (var n = 0; n < 70; n++) {
+      var z = Math.pow(rnd(), 0.7) * 0.92;
+      var gx = rnd() * A.W;
+      var gy = groundY(z);
+      var s = scaleAt(z) * 0.22 * u;
+      c.strokeStyle = 'rgba(20,90,40,' + (0.75 - z * 0.4) + ')';
+      c.lineWidth = Math.max(1, s * 0.18);
+      c.beginPath();
+      for (var b = -2; b <= 2; b++) {
+        c.moveTo(gx + b * s * 0.25, gy);
+        c.quadraticCurveTo(gx + b * s * 0.35, gy - s * 0.6, gx + b * s * 0.55 + Math.sin(A.t * 1.5 + n) * s * 0.1, gy - s * (1 - Math.abs(b) * 0.15));
+      }
+      c.stroke();
+      if (n % 4 === 0) {
+        c.fillStyle = FLOWERS[n % FLOWERS.length];
+        c.beginPath();
+        c.arc(gx + s * 0.4, gy - s * 1.05, s * 0.22, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#ff9124';
+        c.beginPath();
+        c.arc(gx + s * 0.4, gy - s * 1.05, s * 0.08, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+  }
 
   function drawFood(c, food, x, y, s, rot) {
     c.save();
@@ -305,8 +357,38 @@
     c.beginPath();
     c.arc(x, y - r, r, 0, Math.PI * 2);
     c.fill();
-    c.strokeStyle = 'rgba(0,0,0,0.35)';
-    c.lineWidth = Math.max(1, 0.04 * u * s);
+    if (root.ART) {
+      // Un ventre plus clair, un reflet, des joues roses et un vrai contour d'encre.
+      var bg = c.createRadialGradient(x - r * 0.35, y - r * 1.35, r * 0.1, x, y - r, r * 1.05);
+      bg.addColorStop(0, 'rgba(255,255,255,0.25)');
+      bg.addColorStop(0.6, 'rgba(255,255,255,0)');
+      bg.addColorStop(1, 'rgba(0,0,0,0.22)');
+      c.fillStyle = bg;
+      c.fill();
+      c.save();
+      c.clip();
+      c.fillStyle = 'rgba(255,255,255,0.22)';
+      c.beginPath();
+      c.ellipse(x, y - r * 0.3, r * 0.6, r * 0.42, 0, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+      c.fillStyle = 'rgba(255,255,255,0.55)';
+      c.beginPath();
+      c.ellipse(x - r * 0.45, y - r * 1.5, r * 0.22, r * 0.12, -0.6, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = 'rgba(255,90,140,0.45)';
+      c.beginPath();
+      c.arc(x + dir * r * 0.25 - r * 0.5, y - r * 0.85, r * 0.13, 0, Math.PI * 2);
+      c.arc(x + dir * r * 0.25 + r * 0.5, y - r * 0.85, r * 0.13, 0, Math.PI * 2);
+      c.fill();
+      c.beginPath();
+      c.arc(x, y - r, r, 0, Math.PI * 2);
+      c.strokeStyle = '#1b1240';
+      c.lineWidth = Math.max(1, 0.06 * u * s);
+    } else {
+      c.strokeStyle = 'rgba(0,0,0,0.35)';
+      c.lineWidth = Math.max(1, 0.04 * u * s);
+    }
     c.stroke();
     // Les yeux et la bouche selon l'humeur.
     var ex = x + dir * r * 0.25;

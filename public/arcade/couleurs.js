@@ -192,12 +192,17 @@
       else X.finish('Temps écoulé !', best.length ? best[0].pts + ' % de surface peinte' : '');
     },
     draw: function (c, A, u) {
-      var g = c.createLinearGradient(0, 0, 0, A.H);
-      g.addColorStop(0, '#191932');
-      g.addColorStop(1, '#0b0b18');
-      c.fillStyle = g;
-      c.fillRect(0, 0, A.W, A.H);
-      X.drawShapes(c, { fill: '#2a2a44', stroke: '#4a4a6a', width: 0.05 * u });
+      // Un hangar en béton taché de peinture ; les meubles sont des blocs de béton à repeindre.
+      if (root.ART) {
+        root.ART.backdrop(c, A, 'hangar');
+      } else {
+        var g = c.createLinearGradient(0, 0, 0, A.H);
+        g.addColorStop(0, '#191932');
+        g.addColorStop(1, '#0b0b18');
+        c.fillStyle = g;
+        c.fillRect(0, 0, A.W, A.H);
+      }
+      X.drawShapes(c, { art: 'beton', fill: '#2a2a44', stroke: '#4a4a6a', width: 0.05 * u });
       // La peinture, en bandes épaisses sur le dessus des meubles.
       c.save();
       c.lineCap = 'round';
@@ -259,6 +264,10 @@
     var x = pot.x;
     var y = pot.y + Math.sin(pot.t * 3) * 0.06 * u;
     var hue = Math.round((pot.t * 120) % 360);
+    if (root.ART) {
+      drawPaintCan(c, x, y, hue, u);
+      return;
+    }
     c.save();
     c.shadowColor = 'hsl(' + hue + ',90%,60%)';
     c.shadowBlur = 18;
@@ -273,10 +282,62 @@
     c.restore();
   }
 
+  // Un pot de peinture en métal : couvercle, anse, étiquette, la peinture qui déborde et coule.
+  function drawPaintCan(c, x, y, hue, u) {
+    var col = 'hsl(' + hue + ',90%,58%)';
+    var w = 0.56 * u;
+    var h = 0.6 * u;
+    var x0 = x - w / 2;
+    var y0 = y - h / 2;
+    c.save();
+    c.shadowColor = col;
+    c.shadowBlur = 20;
+    var g = c.createLinearGradient(x0, 0, x0 + w, 0);
+    g.addColorStop(0, '#8a93a3');
+    g.addColorStop(0.35, '#eef2f8');
+    g.addColorStop(1, '#6a7383');
+    c.fillStyle = g;
+    c.fillRect(x0, y0, w, h);
+    c.shadowBlur = 0;
+    // L'étiquette.
+    c.fillStyle = col;
+    c.fillRect(x0, y0 + h * 0.3, w, h * 0.42);
+    c.fillStyle = 'rgba(255,255,255,0.85)';
+    c.beginPath();
+    c.arc(x, y0 + h * 0.51, h * 0.12, 0, Math.PI * 2);
+    c.fill();
+    // La peinture qui coule du bord.
+    c.fillStyle = col;
+    c.beginPath();
+    if (c.ellipse) c.ellipse(x, y0, w / 2, 0.08 * u, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillRect(x0 + w * 0.15, y0, 0.07 * u, h * 0.28);
+    c.beginPath();
+    c.arc(x0 + w * 0.15 + 0.035 * u, y0 + h * 0.28, 0.035 * u, 0, Math.PI * 2);
+    c.fill();
+    c.fillRect(x0 + w * 0.7, y0, 0.06 * u, h * 0.18);
+    c.strokeStyle = '#020203';
+    c.lineWidth = Math.max(1.2, 0.04 * u);
+    c.strokeRect(x0, y0, w, h);
+    c.beginPath();
+    if (c.ellipse) c.ellipse(x, y0, w / 2, 0.08 * u, 0, 0, Math.PI * 2);
+    c.stroke();
+    // L'anse.
+    c.beginPath();
+    c.arc(x, y0, w * 0.45, Math.PI * 1.1, Math.PI * 1.9);
+    c.stroke();
+    c.restore();
+  }
+
   function drawBall(c, b, p, u) {
     var r = b.w / 2;
     var cx = b.x;
     var cy = b.y - r;
+    if (root.ART) {
+      root.ART.marble(c, cx, cy, r, p.color, b.rot);
+      X.text(c, String(p.n), cx, cy - r - 0.25 * u, 0.26 * u, 'center', p.color);
+      return;
+    }
     var g = c.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.1, cx, cy, r);
     g.addColorStop(0, '#ffffff');
     g.addColorStop(0.4, p.color);

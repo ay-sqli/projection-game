@@ -279,12 +279,18 @@
       }
     },
     draw: function (c, A, u) {
-      var g = c.createLinearGradient(0, 0, 0, A.H);
-      g.addColorStop(0, '#2b1d3a');
-      g.addColorStop(1, '#3a2a1c');
-      c.fillStyle = g;
-      c.fillRect(0, 0, A.W, A.H);
+      // Au crépuscule, devant un château : les meubles sont des rochers moussus.
+      if (root.ART) {
+        root.ART.backdrop(c, A, 'crepuscule');
+      } else {
+        var g = c.createLinearGradient(0, 0, 0, A.H);
+        g.addColorStop(0, '#2b1d3a');
+        g.addColorStop(1, '#3a2a1c');
+        c.fillStyle = g;
+        c.fillRect(0, 0, A.W, A.H);
+      }
       X.drawShapes(c, {
+        art: 'mousse',
         fill: function (pc) { return WORLD.HAZARD[pc.mat] ? (pc.mat === 'lave' ? '#a8320f' : '#1f5a8a') : '#5b5b66'; },
         stroke: '#2c2c33', width: 0.08 * u
       });
@@ -363,6 +369,20 @@
     c.lineTo(x - w, y - h * 0.45 + bob);
     c.closePath();
     c.fill();
+    if (root.ART) {
+      c.strokeStyle = '#020203';
+      c.lineWidth = Math.max(1.5, 0.05 * u);
+      c.lineJoin = 'round';
+      c.stroke();
+      c.fillStyle = 'rgba(0,40,80,0.25)';
+      c.beginPath();
+      c.moveTo(x, y - h + bob);
+      c.lineTo(x + w, y - h * 0.45 + bob);
+      c.lineTo(x, y - 0.05 * u + bob);
+      c.closePath();
+      c.fill();
+      root.ART.sparkle(c, x - w * 0.35, y - h * 0.7 + bob, 0.2 * u * (0.5 + 0.5 * Math.sin(A.t * 3)), '#ffffff');
+    }
     c.fillStyle = 'rgba(255,255,255,0.55)';
     c.beginPath();
     c.moveTo(x, y - h + bob);
@@ -372,7 +392,75 @@
     c.fill();
   }
 
+  // Une tour de pierre : briques des ruines, créneaux, chaperon, l'arme qui vise, un drapeau.
+  function drawTowerArt(c, t, u) {
+    var ART = root.ART;
+    var def = TOWERS[t.kind];
+    var x = t.x;
+    var y = t.y;
+    var w = 0.62 * u;
+    var h = 1.0 * u;
+    var INK = '#020203';
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,0.35)';
+    c.fillRect(x - w / 2 + 0.08 * u, y - h + 0.1 * u, w, h);
+    var pat = ART.pattern(c, 'briqueSombre', 1.1 * u, A.dpr, true);
+    c.fillStyle = pat || '#6e655a';
+    c.fillRect(x - w / 2, y - h, w, h);
+    var g = c.createLinearGradient(x - w / 2, 0, x + w / 2, 0);
+    g.addColorStop(0, 'rgba(255,255,255,0.18)');
+    g.addColorStop(0.6, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(0,0,0,0.35)');
+    c.fillStyle = g;
+    c.fillRect(x - w / 2, y - h, w, h);
+    // Créneaux.
+    c.fillStyle = '#8a9aa8';
+    for (var k = 0; k < 3; k++) c.fillRect(x - w / 2 - 0.04 * u + k * 0.27 * u, y - h - 0.2 * u, 0.18 * u, 0.22 * u);
+    c.fillRect(x - w / 2 - 0.06 * u, y - h - 0.04 * u, w + 0.12 * u, 0.1 * u);
+    c.strokeStyle = INK;
+    c.lineWidth = Math.max(1.2, 0.04 * u);
+    c.strokeRect(x - w / 2, y - h, w, h);
+    for (k = 0; k < 3; k++) c.strokeRect(x - w / 2 - 0.04 * u + k * 0.27 * u, y - h - 0.2 * u, 0.18 * u, 0.22 * u);
+    // Une fenêtre éclairée.
+    c.fillStyle = '#1a1020';
+    c.fillRect(x - 0.07 * u, y - h * 0.62, 0.14 * u, 0.24 * u);
+    c.fillStyle = 'rgba(255,200,110,' + (0.6 + 0.3 * Math.sin(A.t * 5 + x)).toFixed(2) + ')';
+    c.fillRect(x - 0.05 * u, y - h * 0.6, 0.1 * u, 0.2 * u);
+    // L'arme qui vise.
+    c.translate(x, y - h - 0.05 * u);
+    c.rotate(t.aim);
+    c.fillStyle = INK;
+    c.fillRect(-0.02 * u, -0.1 * u, 0.48 * u, 0.2 * u);
+    c.fillStyle = def.color;
+    c.fillRect(0, -0.07 * u, 0.44 * u, 0.14 * u);
+    c.fillStyle = 'rgba(255,255,255,0.5)';
+    c.fillRect(0, -0.07 * u, 0.44 * u, 0.04 * u);
+    c.restore();
+    // Le fanion du joueur qui l'a construite, et ses étoiles de niveau.
+    var col = t.owner ? t.owner.color : '#ffffff';
+    c.strokeStyle = INK;
+    c.lineWidth = Math.max(1, 0.03 * u);
+    c.beginPath();
+    c.moveTo(x + w / 2 - 0.05 * u, y - h - 0.2 * u);
+    c.lineTo(x + w / 2 - 0.05 * u, y - h - 0.7 * u);
+    c.stroke();
+    var wave = Math.sin(A.t * 6 + x) * 0.04 * u;
+    c.fillStyle = col;
+    c.beginPath();
+    c.moveTo(x + w / 2 - 0.05 * u, y - h - 0.7 * u);
+    c.lineTo(x + w / 2 + 0.3 * u, y - h - 0.6 * u + wave);
+    c.lineTo(x + w / 2 - 0.05 * u, y - h - 0.48 * u);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    for (k = 0; k < t.lvl; k++) X.K.star(c, x - 0.18 * u + k * 0.18 * u, y - 0.25 * u, 0.09 * u, col);
+  }
+
   function drawTower(c, t, u) {
+    if (root.ART) {
+      drawTowerArt(c, t, u);
+      return;
+    }
     var def = TOWERS[t.kind];
     var x = t.x;
     var y = t.y;
@@ -390,7 +478,50 @@
     for (k = 0; k < t.lvl; k++) X.K.star(c, x - 0.2 * u + k * 0.2 * u, y - 0.45 * u, 0.08 * u, t.owner ? t.owner.color : '#fff');
   }
 
+  // Les monstres des planches (pixels, sans lissage) : gobelin, orc costaud, chauve-souris.
+  var FOE_SPRITES = { gobelin: 'm-gobelin', costaud: 'm-orc-grand', chauve: 'm-chauve-souris' };
+
+  function drawFoeArt(c, f, u) {
+    var ART = root.ART;
+    var name = FOE_SPRITES[f.kind] || 'm-gobelin';
+    if (!ART.sprite(name)) return false;
+    var x = f.x;
+    var y = f.y;
+    var bob = f.fly ? Math.sin(f.ph * 10) * 0.08 * u : -Math.abs(Math.sin(f.ph * 8)) * 0.05 * u;
+    var h = f.kind === 'costaud' ? 1.05 * u : f.fly ? 0.75 * u : 0.75 * u;
+    // Ombre au sol.
+    if (!f.fly) {
+      c.fillStyle = 'rgba(0,0,0,0.35)';
+      c.beginPath();
+      if (c.ellipse) c.ellipse(x, y, f.w * 0.55, 0.08 * u, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+    var flip = (f.vx || 0) < 0;
+    if (f.slow > 0) {
+      c.save();
+      c.shadowColor = '#bff2ff';
+      c.shadowBlur = 12;
+      ART.drawSprite(c, name, x, y + bob, h, { flip: flip, pixel: true });
+      c.restore();
+      c.fillStyle = 'rgba(190,240,255,0.35)';
+      c.fillRect(x - f.w / 2, y - h + bob, f.w, h);
+    } else {
+      ART.drawSprite(c, name, x, y + bob, h, { flip: flip, pixel: true });
+    }
+    // Barre de vie, cernée d'encre.
+    var bw = 0.6 * u;
+    var by = y - h - 0.22 * u + bob;
+    c.fillStyle = '#020203';
+    c.fillRect(x - bw / 2 - 1.5, by - 1.5, bw + 3, 0.09 * u + 3);
+    c.fillStyle = '#3a1218';
+    c.fillRect(x - bw / 2, by, bw, 0.09 * u);
+    c.fillStyle = f.hp / f.max > 0.4 ? '#2fd16a' : '#ff9124';
+    c.fillRect(x - bw / 2, by, (bw * Math.max(0, f.hp)) / f.max, 0.09 * u);
+    return true;
+  }
+
   function drawFoe(c, f, u) {
+    if (root.ART && drawFoeArt(c, f, u)) return;
     var x = f.x;
     var y = f.y;
     if (f.kind === 'chauve' || f.fly) {

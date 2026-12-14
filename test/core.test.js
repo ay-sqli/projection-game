@@ -249,3 +249,25 @@ test('manettes branchées : la liste dans l\'ordre d\'arrivée, chaque manette s
   host.message(pads[0], { t: 'app', app: 'home' });
   assert.strictEqual(proj.last('state').state.app, 'home', 'le bouton Menu de la manette revient à l\'accueil');
 });
+
+test('jeux de table : chaque manette ne reçoit que sa main, et ses choix vont au projecteur', () => {
+  const host = HOSTCORE.create({ storage: memoryStorage(), version: 'v1' });
+  const proj = client();
+  host.connect(proj);
+  host.message(proj, { t: 'hello', role: 'projector', w: 1024, h: 600 });
+  const p1 = client();
+  const p2 = client();
+  [p1, p2].forEach((p) => { host.connect(p); host.message(p, { t: 'hello', role: 'pad' }); });
+  const s1 = p1.last('you').src;
+  const s2 = p2.last('you').src;
+  host.message(proj, { t: 'hud', hud: { status: 'play', players: [
+    { n: 1, src: s1, pad: 'cards', hand: ['r7*', 'wJ', '<script>', 'x9'], opts: ['Piocher'], say: 'À toi de jouer !' },
+    { n: 2, src: s2, pad: 'cards', hand: ['b1'], opts: [] }
+  ] }, events: [] });
+  assert.deepStrictEqual(p1.last('hud').hud.hand, ['r7*', 'wJ'], 'sa main, sans ce qui n\'est pas une carte');
+  assert.deepStrictEqual(p1.last('hud').hud.opts, ['Piocher']);
+  assert.strictEqual(p1.last('hud').hud.pad, 'cards');
+  assert.deepStrictEqual(p2.last('hud').hud.hand, ['b1'], 'le joueur 2 ne voit pas la main du joueur 1');
+  host.message(p1, { t: 'choice', i: 3 });
+  assert.deepStrictEqual(proj.last('choice'), { t: 'choice', src: s1, i: 3 });
+});

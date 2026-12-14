@@ -1,62 +1,89 @@
-"""Découpe les planches de personnages (cases de 10 poses sur fond blanc) en bandes PNG transparentes
-pour le petit jeu « Combat », et écrit leur description dans public/arcade/combat/persos.js.
+"""Découpe les planches de personnages détourées (PNG à fond transparent, 10 poses par ligne) en bandes
+PNG pour le petit jeu « Combat », et écrit leur description dans public/arcade/combat/persos.js.
 
-Usage : python scripts/decoupe-combattants.py <dossier des planches 1.jpg … 7.jpg> [planche contact.png]
+Usage : python scripts/decoupe-combattants.py <dossier des planches détourées> [autre dossier…] [--out DOSSIER] [--contact planche.png]
 
-Pour chaque case : on rend transparent le fond blanc (et l'ombre grise sous les pieds) relié au bord
-de la case, on enlève les petites étiquettes de texte, et dans la case « tire » on sépare le
-projectile (s'il est détaché du personnage) pour en faire une image à part.
+Les planches sont cherchées dans les dossiers donnés par le début de leur nom (SHEETS). Une planche plus
+grande que les autres (2000 px de large au lieu de 1344) est d'abord ramenée à 1344 px.
+
+Les planches sont détourées à la main (fond enlevé). L'outil de détourage a aussi effacé le blanc à
+l'intérieur des dessins (cœur des tirs de feu, reflets, yeux…) : on le remet. Toute zone transparente
+enfermée dans un personnage ou dans un tir redevient blanche, comme sur la planche d'origine à fond blanc.
+On enlève aussi l'ombre grise posée sous les pieds (le jeu dessine la sienne).
+
+Pour chaque ligne : chaque morceau de dessin va à la case où tombe son centre, ce qui garde entiers les
+grands objets qui débordent (canon, épée). Dans la case « tire », le projectile détaché du personnage
+devient une image à part (<id>-tir.png).
 Les personnages qui reprennent des héros connus d'autres jeux ou séries ne sont pas découpés.
-Quatorze combattants de plus (VARIANTS) reprennent les poses d'un personnage découpé avec une tenue recolorée.
+Épéiste, Lapin mage et Étudiant (et leurs variantes) n'ont pas de planche détourée : on garde leurs images.
+Treize combattants de plus (VARIANTS) reprennent les poses d'un personnage découpé avec une tenue recolorée.
 """
 import json
 import os
+import re
 import sys
-from collections import deque
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, 'public', 'arcade', 'combat')
+PUBLIC = os.path.join(ROOT, 'public', 'arcade', 'combat')
 
-# Colonnes des planches 1 et 2 (10 cases égales) et des planches 3 et 4 (étiquette, 9 cases, puis « tire » large).
-COLS_A = [(i * 134.4, (i + 1) * 134.4) for i in range(10)]
-COLS_B = [(112 + i * 112, 112 + (i + 1) * 112) for i in range(9)] + [(1120, 1344)]
-ROWS_A = [(0, 189), (189, 378), (378, 567), (567, 756)]
-ROWS_B = [(86, 253), (253, 421), (421, 588), (588, 756)]
-ROWS_C = [(84, 230), (252, 398)]
-ROWS_D = [(86, 252), (252, 419), (419, 585), (585, 756)]
-ROWS_E = [(93, 299), (299, 504), (504, 710)]
-ROWS_F = [(95, 260), (260, 425), (425, 590), (590, 756)]
-# Planches 5 à 7 : mêmes colonnes que la 3, la case « tire » déborde dans la dernière colonne.
-ROLES_D = dict(idle=0, walk=[1, 2, 3, 4], jump=5, hit=7, heavy=8, cast=9, hurt=6, win=5)
+# Les planches détourées, reconnues par le début de leur nom de fichier.
+SHEETS = {
+    1: 'Gemini_Generated_Image_7y61kg',  # (mage rouge, retirée), chevalière, sorcière, ninja
+    3: 'Gemini_Generated_Image_p3gwyb',  # bagarreur, (héroïne), guerrier crâne, homme des cavernes
+    4: 'Gemini_Generated_Image_k82sp3',  # vagabond, éclaireuse, …
+    5: 'Gemini_Generated_Image_3xf6zu',  # gantelets, …, catcheur
+    6: 'Gemini_Generated_Image_4eqvrh',  # …, canonnier
+    7: 'Gemini_Generated_Image_mqkhyf',  # artilleuse, …
+    8: 'planche8',                       # mage rouge, cyborg, (cyborg bis), kung-fu
+}
+WIDTH = 1344  # largeur de référence des planches (toutes les mesures ci-dessous y sont rapportées)
 
-# id, nom, planche, bande, colonnes, couleur, rôle de chaque pose, cases écartées.
-# Rôles : idle, walk (liste), jump, hit (coup rapide), heavy (gros coup), cast (pose du tir), hurt, win.
+# Colonnes : l'étiquette (x < 112), 9 cases de 112 px, puis la case « tire » plus large.
+COLS = [(112 + i * 112, 112 + (i + 1) * 112) for i in range(9)] + [(1120, 1344)]
+LABEL_X = 112
+# Rôles des poses : repos, marche 1-2, course 1-2, saut 1-2, coup 1-2, tir.
+ROLES = dict(idle=0, walk=[1, 2, 3, 4], jump=5, hit=7, heavy=8, cast=9, hurt=6, win=5)
+
+# id, nom, planche, ligne (0 = la première sous les titres), couleur, rôles, cases écartées.
+# planche None : pas de planche détourée, on garde l'image et la description actuelles.
 CHARS = [
-    ('chaperon', 'Chaperon', 1, ROWS_A[0], COLS_A, '#ff4a4a', dict(idle=0, walk=[1, 2], jump=4, hit=3, heavy=7, cast=6, hurt=8, win=9), []),
-    ('chevaliere', 'Chevalière', 1, ROWS_A[1], COLS_A, '#c77dff', dict(idle=0, walk=[1, 2], jump=4, hit=3, heavy=6, cast=6, hurt=8, win=9, block=7), []),
-    ('sorciere', 'Sorcière', 1, ROWS_A[2], COLS_A, '#9b5cff', dict(idle=0, walk=[1, 2], jump=4, hit=7, heavy=6, cast=3, hurt=8, win=9), []),
-    ('samourai', 'Samouraï', 1, ROWS_A[3], COLS_A, '#ff7ad9', dict(idle=0, walk=[1, 2], jump=4, hit=3, heavy=7, cast=6, hurt=8, win=9), []),
-    ('epeiste', 'Épéiste', 2, ROWS_A[0], COLS_A, '#3d8bff', dict(idle=0, walk=[1, 2], jump=5, hit=7, heavy=6, cast=4, hurt=8, win=9), []),
-    ('lapin', 'Lapin mage', 2, ROWS_A[1], COLS_A, '#5ff2ff', dict(idle=0, walk=[1, 2], jump=5, hit=7, heavy=3, cast=4, hurt=8, win=9), []),
-    ('etudiant', 'Étudiant', 2, ROWS_A[3], COLS_A, '#2fd16a', dict(idle=0, walk=[1, 2], jump=5, hit=7, heavy=4, cast=3, hurt=8, win=9), []),
-    ('baton', 'Bagarreur', 3, ROWS_B[0], COLS_B, '#ff9124', dict(idle=0, walk=[1, 2, 3, 4], jump=5, hit=7, heavy=8, cast=9, hurt=5, win=5), [6]),
-    ('squelette', 'Guerrier crâne', 3, ROWS_B[2], COLS_B, '#d8d8e8', dict(idle=0, walk=[1, 2, 3, 4], jump=5, hit=7, heavy=8, cast=9, hurt=6, win=5), []),
-    ('caverne', 'Homme des cavernes', 3, ROWS_B[3], COLS_B, '#c9a66b', dict(idle=0, walk=[1, 2, 3, 4], jump=5, hit=7, heavy=8, cast=9, hurt=6, win=5), []),
-    ('vagabond', 'Vagabond', 4, ROWS_C[0], COLS_B, '#4da3ff', dict(idle=0, walk=[1, 2, 3, 4], jump=5, hit=7, heavy=8, cast=9, hurt=6, win=5), []),
-    ('eclaireuse', 'Éclaireuse', 4, ROWS_C[1], COLS_B, '#ffd426', dict(idle=0, walk=[1, 2, 3, 4], jump=5, hit=7, heavy=8, cast=9, hurt=6, win=5), []),
-    ('gantelets', 'Gantelets', 5, ROWS_D[0], COLS_B, '#5fd47a', ROLES_D, []),
-    ('catcheur', 'Catcheur', 5, ROWS_D[3], COLS_B, '#3d6bff', ROLES_D, []),
-    ('canonnier', 'Canonnier', 6, ROWS_E[2], COLS_B, '#d23a2a', ROLES_D, []),
-    ('artilleuse', 'Artilleuse', 7, ROWS_F[0], COLS_B, '#6fa8ff', ROLES_D, []),
+    ('mage', 'Mage rouge', 8, 0, '#ff4a4a', ROLES, []),
+    ('chevaliere', 'Chevalière', 1, 1, '#c77dff', ROLES, []),
+    ('sorciere', 'Sorcière', 1, 2, '#9b5cff', ROLES, []),
+    ('samourai', 'Samouraï', 1, 3, '#ff7ad9', ROLES, []),
+    ('epeiste', None, None, None, None, None, None),
+    ('lapin', None, None, None, None, None, None),
+    ('etudiant', None, None, None, None, None, None),
+    # Case 6 du bagarreur : elle montre l'héroïne, on la laisse vide.
+    ('baton', 'Bagarreur', 3, 0, '#ff9124', dict(ROLES, hurt=5), [6]),
+    ('squelette', 'Guerrier crâne', 3, 2, '#d8d8e8', ROLES, []),
+    ('caverne', 'Homme des cavernes', 3, 3, '#c9a66b', ROLES, []),
+    ('vagabond', 'Vagabond', 4, 0, '#4da3ff', ROLES, []),
+    ('eclaireuse', 'Éclaireuse', 4, 1, '#ffd426', ROLES, []),
+    ('gantelets', 'Gantelets', 5, 0, '#5fd47a', ROLES, []),
+    ('catcheur', 'Catcheur', 5, 3, '#3d6bff', ROLES, []),
+    ('canonnier', 'Canonnier', 6, 2, '#d23a2a', ROLES, []),
+    ('artilleuse', 'Artilleuse', 7, 0, '#6fa8ff', ROLES, []),
+    # Planche 8 : la ligne 2 est une seconde version de la cyborg, on garde la première.
+    ('cyborg', 'Cyborg', 8, 1, '#9d8cff', ROLES, []),
+    ('kungfu', 'Kung-fu', 8, 3, '#3ddc5a', ROLES, []),
 ]
+
+# Tirs découpés à la main dans la case « tire » (coordonnées dans la planche à 1344 px) : abscisse d'où
+# commence le tir, ou (abscisse, haut, bas). Seul ce morceau part ; le reste (éclat, anneau) reste sur la pose.
+SHOT_CUT = {
+    'gantelets': 1242,             # la boule est collée au poing
+    'baton': (1288, 150, 172),     # la balle seule ; l'éclair reste au bout du pistolet
+    'kungfu': (1262, 645, 694),    # la boule seule ; l'anneau et le tourbillon restent devant la paume
+}
 
 # Combattants de plus, tirés d'un personnage découpé : mêmes poses, tenue d'une autre couleur.
 # id, nom, personnage de départ, rotation de teinte (degrés), couleur [, saturation maxi de la peau gardée].
 VARIANTS = [
-    ('givre', 'Mage de givre', 'chaperon', 200, '#5fc8ff'),
     ('emeraude', 'Chevalière d\'émeraude', 'chevaliere', 120, '#2fd16a'),
     ('marais', 'Sorcière des marais', 'sorciere', 150, '#7ad94a'),
     ('jade', 'Ninja de jade', 'samourai', 180, '#3ddc9a'),
@@ -72,98 +99,255 @@ VARIANTS = [
     ('rose', 'Artilleuse rose', 'artilleuse', 120, '#ff6fb0'),
 ]
 
-INSET = 4  # pixels retirés au bord de chaque case (les traits de la grille)
+SOLID = 40 / 255      # en dessous : pixel invisible (poussière laissée par le détourage)
+HOLE = 0.6            # en dessous : pixel « troué » pour la recherche des zones enfermées
+SHOT_REACH = 30       # tirs : un trou bordé de flamme dans les 8 directions à moins de 30 px redevient blanc
+EIGHT = np.ones((3, 3), bool)
 
 
-def background_mask(rgb):
-    """Fond = pixels clairs et peu colorés reliés au bord de la case (le blanc, la grille, l'ombre)."""
-    h, w, _ = rgb.shape
-    g = rgb.mean(axis=2)
-    sat = rgb.max(axis=2) - rgb.min(axis=2)
-    light = (g > 150) & (sat < 24)
-    bg = np.zeros((h, w), bool)
-    q = deque()
-    for x in range(w):
-        for y in (0, h - 1):
-            if light[y, x] and not bg[y, x]:
-                bg[y, x] = True
-                q.append((y, x))
-    for y in range(h):
-        for x in (0, w - 1):
-            if light[y, x] and not bg[y, x]:
-                bg[y, x] = True
-                q.append((y, x))
-    while q:
-        y, x = q.popleft()
-        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            ny, nx = y + dy, x + dx
-            if 0 <= ny < h and 0 <= nx < w and light[ny, nx] and not bg[ny, nx]:
-                bg[ny, nx] = True
-                q.append((ny, nx))
-    # Les reflets blancs pris dans le fond (pixels très clairs isolés au bord du dessin) restent.
-    return bg
+def load_sheet(path):
+    im = Image.open(path).convert('RGBA')
+    if im.width != WIDTH:
+        # Réduction en alpha prémultiplié : pas de liseré sombre autour du dessin.
+        size = (WIDTH, round(im.height * WIDTH / im.width))
+        im = im.convert('RGBa').resize(size, Image.Resampling.LANCZOS).convert('RGBA')
+    a = np.asarray(im).astype(float) / 255
+    a[..., 3] = np.where(a[..., 3] < SOLID, 0, a[..., 3])
+    return a
 
 
-def components(mask):
-    """Morceaux connexes (8 voisins) d'un masque : liste de (pixels, boîte)."""
-    h, w = mask.shape
-    seen = np.zeros_like(mask)
-    out = []
-    for y in range(h):
-        for x in range(w):
-            if not mask[y, x] or seen[y, x]:
-                continue
-            pts = []
-            q = deque([(y, x)])
-            seen[y, x] = True
-            while q:
-                cy, cx = q.popleft()
-                pts.append((cy, cx))
-                for dy in (-1, 0, 1):
-                    for dx in (-1, 0, 1):
-                        ny, nx = cy + dy, cx + dx
-                        if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
-                            seen[ny, nx] = True
-                            q.append((ny, nx))
-            ys = [p[0] for p in pts]
-            xs = [p[1] for p in pts]
-            out.append((pts, (min(xs), min(ys), max(xs), max(ys))))
-    return out
+def row_bands(a):
+    """Bandes horizontales occupées par le dessin (hors colonne des étiquettes), sans la ligne des titres."""
+    prof = (a[:, LABEL_X:, 3] > 0).sum(1)
+    bands, start = [], None
+    for y, v in enumerate(prof):
+        if v > 3 and start is None:
+            start = y
+        elif v <= 3 and start is not None:
+            bands.append((start, y))
+            start = None
+    if start is not None:
+        bands.append((start, len(prof)))
+    # Les vraies lignes de personnages font plus de 100 px ; les traits fins (séparations) sont écartés.
+    bands = [b for b in bands if b[1] - b[0] > 40]
+    return [b for b in bands if b[0] > 80]  # la première bande (y < 80) : les titres des colonnes
 
 
-def cut_cell(sheet, x0, y0, x1, y1, split_shot=False):
-    """Une case → (image RGBA du personnage, image RGBA du projectile ou None), à la taille de la case."""
-    x0, y0, x1, y1 = int(round(x0)) + INSET, int(round(y0)) + INSET, int(round(x1)) - INSET, int(round(y1)) - INSET
-    rgb = np.asarray(sheet.crop((x0, y0, x1, y1)).convert('RGB')).astype(int)
-    h, w, _ = rgb.shape
-    alpha = ~background_mask(rgb)
-    comps = components(alpha)
-    if not comps:
-        return None, None
-    # Le plus gros morceau est le personnage.
-    comps.sort(key=lambda c: -len(c[0]))
-    body = comps[0][1]
-    keep = np.zeros((h, w), bool)
-    shot = np.zeros((h, w), bool)
-    for pts, (bx0, by0, bx1, by1) in comps:
-        n = len(pts)
-        if n < 6:
+def remove_shadows(a, y0, y1):
+    """Enlève l'ombre posée sous les pieds. Sa couleur change d'une planche à l'autre (gris, rosé, plus ou
+    moins transparente) : on l'apprend sur les ombres détachées des poses sautées, puis on efface, au niveau
+    du sol, les pixels de cette couleur reliés au vide (le contour sombre des pieds les arrête)."""
+    band = a[y0:y1]
+    alpha = band[..., 3]
+    rgb = band[..., :3]
+    # Le sol : le bas le plus fréquent des cases de la ligne.
+    bottoms = []
+    for cx0, cx1 in COLS:
+        ys = np.nonzero((alpha[:, cx0:cx1] > 0).any(1))[0]
+        if len(ys):
+            bottoms.append(ys.max())
+    ground = int(np.median(bottoms))
+    # Les ombres détachées : des morceaux plats posés sur le sol.
+    lab, n = ndimage.label(alpha > 0, structure=EIGHT)
+    samples = []
+    for i, sl in enumerate(ndimage.find_objects(lab)):
+        h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+        if h <= 12 and w >= 12 and sl[0].stop - 1 >= ground - 4 and sl[1].start >= LABEL_X:
+            m = lab[sl] == i + 1
+            samples.append(rgb[sl][m])
+    if not samples:
+        return ground
+    model = np.median(np.concatenate(samples), axis=0)
+    dist = np.sqrt(((rgb - model) ** 2).sum(2)) * 255
+    zone = np.zeros_like(alpha, bool)
+    zone[max(0, ground - 10):ground + 3] = True
+    like = (alpha > 0) & (dist <= 45) & (rgb.mean(2) > 0.3) & zone
+    lab, n = ndimage.label(like)
+    if n:
+        empty = ndimage.binary_dilation(alpha == 0)
+        touch = np.unique(lab[empty & like])
+        kill = np.isin(lab, touch[touch > 0])
+        band[..., 3] = np.where(kill, 0, alpha)
+    # Restes : poussière d'ombre isolée au sol.
+    lab, n = ndimage.label(band[..., 3] > 0, structure=EIGHT)
+    for i, sl in enumerate(ndimage.find_objects(lab)):
+        h = sl[0].stop - sl[0].start
+        m = lab[sl] == i + 1
+        if h <= 12 and sl[0].start >= ground - 12 and m.sum() < 400:
+            d = np.sqrt(((rgb[sl][m] - model) ** 2).sum(1)) * 255
+            if np.median(d) <= 45:
+                band[sl][..., 3][m] = 0
+    return ground
+
+
+def fill_enclosed(img):
+    """Les zones transparentes enfermées dans le dessin : les vrais blancs du dessin effacés par le
+    détourage (jupe blanche, reflet d'épée, cœur d'un tir…) redeviennent blancs ; les trous du fond
+    (entre le bras et le corps, entre les jambes…) restent transparents.
+    Un trou du fond est bordé par le contour sombre du personnage ; un blanc du dessin est bordé de
+    couleurs claires et forme une tache ramassée."""
+    a = img[..., 3]
+    hole = a < HOLE
+    lab, n = ndimage.label(hole)
+    if not n:
+        return img
+    border = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]])))
+    lum = img[..., :3].mean(2)
+    inside = np.zeros_like(hole)
+    for i, sl in enumerate(ndimage.find_objects(lab)):
+        if sl is None or i + 1 in border:
             continue
-        cols = rgb[[p[0] for p in pts], [p[1] for p in pts]]
-        grey = (cols.max(axis=1) - cols.min(axis=1)).mean() < 30
-        # Les étiquettes de texte : petits morceaux gris tout en haut de la case.
-        if grey and by1 - by0 < 22 and by1 < h * 0.32 and by1 < body[1]:
+        # La fenêtre du trou, élargie de 3 px pour voir son bord.
+        ys = slice(max(0, sl[0].start - 3), sl[0].stop + 3)
+        xs = slice(max(0, sl[1].start - 3), sl[1].stop + 3)
+        m = lab[ys, xs] == i + 1
+        ring = ndimage.binary_dilation(m, iterations=2) & ~m & (a[ys, xs] >= HOLE)
+        if not ring.any():
             continue
-        if split_shot and bx0 > body[2] + 2 and n < len(comps[0][0]):
-            for p in pts:
-                shot[p] = True
+        dark = (lum[ys, xs][ring] < 0.35).mean()
+        light = (lum[ys, xs][ring] > 0.6).mean()
+        h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+        stretched = max(h, w) / max(1, min(h, w))
+        if light >= 0.75 or (dark < 0.3 and light >= 0.33 and stretched <= 3):
+            inside[ys, xs] |= m
+    _whiten(img, inside)
+    return img
+
+
+def surrounded(solid, free):
+    """Pixels de free entourés par solid dans les 8 directions, à moins de SHOT_REACH px."""
+    h, w = solid.shape
+    r = SHOT_REACH
+    pad = np.pad(solid, r)
+    inside = free.copy()
+    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+        hit = np.zeros_like(solid)
+        for s in range(1, r + 1):
+            hit |= pad[r + dy * s:r + dy * s + h, r + dx * s:r + dx * s + w]
+        inside &= hit
+    return inside
+
+
+def fill_shot(img):
+    """Tirs : le cœur blanc effacé. Pour chaque morceau du tir, un pixel peu opaque qu'il entoure dans
+    les 8 directions (à moins de SHOT_REACH px) est dans sa boule : il redevient blanc. Les creux entre
+    les flammèches de la traîne, ouverts sur une diagonale, restent transparents, comme l'espace entre
+    deux morceaux. Un anneau d'onde (trait fin autour d'un grand vide) garde son intérieur vide."""
+    a = img[..., 3]
+    solid = a >= HOLE
+    lab, n = ndimage.label(solid, structure=EIGHT)
+    inside = np.zeros_like(solid)
+    for i in range(1, n + 1):
+        part = lab == i
+        core = surrounded(part, ~solid)
+        if core.any() and core.sum() <= 0.6 * part.sum():
+            inside |= core
+    _whiten(img, inside)
+    return img
+
+
+def _whiten(img, inside):
+    """Pose le blanc sous les pixels choisis et sous leur bord à demi transparent."""
+    if not inside.any():
+        return
+    a = img[..., 3]
+    rim = ndimage.binary_dilation(inside, iterations=2) & (a < 0.98)
+    sel = inside | rim
+    for c in range(3):
+        img[..., c] = np.where(sel, img[..., c] * a + (1 - a), img[..., c])
+    img[..., 3] = np.where(sel, 1.0, a)
+
+
+def label_pieces(alpha):
+    """Morceaux du dessin. Les pixels à demi transparents (lueurs) ne soudent pas deux morceaux :
+    on découpe sur les pixels bien opaques, puis chaque lueur rejoint le morceau le plus proche."""
+    solid = alpha >= 0.5
+    lab, n = ndimage.label(solid, structure=EIGHT)
+    faint = (alpha > 0) & ~solid
+    dist, (iy, ix) = ndimage.distance_transform_edt(~solid, return_indices=True)
+    near = faint & (dist <= 4)
+    lab[near] = lab[iy[near], ix[near]]
+    far, m = ndimage.label(faint & ~near, structure=EIGHT)
+    lab[far > 0] = far[far > 0] + n
+    return lab
+
+
+def cut_row(a, y0, y1, core, skip, cast, shot_cut=None):
+    """Une ligne de la planche → liste de 10 poses (image, x0, y0 dans la planche) et le projectile.
+    core : la bande occupée par les personnages ; un morceau qui ne la touche pas (trait de séparation
+    entre deux lignes) est écarté.
+    shot_cut : voir SHOT_CUT."""
+    lab = label_pieces(a[..., 3])
+    cut_id = None
+    if shot_cut is not None:
+        # Le tir découpé à la main : ce qui est dans la zone devient un morceau à part, le seul qui part.
+        x, top, bottom = shot_cut if isinstance(shot_cut, tuple) else (shot_cut, y0, y1)
+        part = lab[top:bottom, x:COLS[cast][1] + 60]
+        cut_id = lab.max() + 1
+        part[part > 0] = cut_id
+    objs = ndimage.find_objects(lab)
+    cells = [[] for _ in COLS]
+    for i, sl in enumerate(objs):
+        if sl is None:
             continue
-        for p in pts:
-            keep[p] = True
-    def rgba(mask):
-        a = np.dstack([rgb.astype(np.uint8), (mask * 255).astype(np.uint8)])
-        return Image.fromarray(a, 'RGBA')
-    return rgba(keep), (rgba(shot) if shot.any() else None)
+        m = lab[sl] == i + 1
+        size = int(m.sum())
+        if size < 6:
+            continue
+        yy, xx = np.nonzero(m)
+        cy = yy.mean() + sl[0].start
+        cx = xx.mean() + sl[1].start
+        if not (y0 <= cy < y1) or cx < LABEL_X:
+            continue
+        if sl[0].stop <= core[0] or sl[0].start >= core[1]:
+            continue
+        col = next(k for k, (c0, c1) in enumerate(COLS) if c0 <= cx < c1 or k == len(COLS) - 1)
+        cells[col].append((size, sl, i + 1))
+    frames, shot = [], None
+    for k, comps in enumerate(cells):
+        if k in skip or not comps:
+            frames.append(None)
+            continue
+        comps.sort(key=lambda c: -c[0])
+        body = comps[0][1]
+        keep, shots = [], []
+        for size, sl, idx in comps:
+            # Dans la case « tire », un morceau dont le centre est devant le personnage est le tir.
+            yy, xx = np.nonzero(lab[sl] == idx)
+            cx = xx.mean() + sl[1].start
+            # (marge de 8 px : un bout de main détaché juste au bord du corps reste avec le corps)
+            if cut_id is not None:
+                is_shot = idx == cut_id
+            else:
+                is_shot = idx != comps[0][2] and (cx > body[1].stop + 8 or sl[1].start > body[1].stop + 2)
+            if k == cast and is_shot:
+                shots.append((sl, idx))
+            else:
+                keep.append((sl, idx))
+        frames.append(_paint(a, lab, keep, fill_enclosed))
+        if shots:
+            shot = _paint(a, lab, shots, fill_shot)
+    return frames, shot
+
+
+def _paint(a, lab, comps, fill):
+    """Recopie les morceaux choisis dans une image à leur taille (avec 2 px de marge), puis remet le blanc."""
+    x0 = min(sl[1].start for sl, _ in comps) - 2
+    y0 = min(sl[0].start for sl, _ in comps) - 2
+    x1 = max(sl[1].stop for sl, _ in comps) + 2
+    y1 = max(sl[0].stop for sl, _ in comps) + 2
+    img = np.zeros((y1 - y0, x1 - x0, 4))
+    for sl, idx in comps:
+        ys, xs = slice(sl[0].start, sl[0].stop), slice(sl[1].start, sl[1].stop)
+        m = lab[ys, xs] == idx
+        dst = img[ys.start - y0:ys.stop - y0, xs.start - x0:xs.stop - x0]
+        dst[m] = a[ys, xs][m]
+    fill(img)
+    return img, x0, y0
+
+
+def to_image(arr):
+    return Image.fromarray((np.clip(arr, 0, 1) * 255).round().astype(np.uint8), 'RGBA')
 
 
 def recolor(img, shift, skin_max=0.62):
@@ -200,72 +384,111 @@ def recolor(img, shift, skin_max=0.62):
 
 
 def small(img):
-    return img.quantize(colors=96, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+    # Palette réduite, comme du vrai pixel art : des fichiers bien plus légers.
+    return img.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
 
 
-def bbox(img):
-    return img.getbbox()
+def read_meta():
+    """La description actuelle (pour les personnages sans planche détourée)."""
+    with open(os.path.join(PUBLIC, 'persos.js'), encoding='utf-8') as f:
+        js = f.read()
+    m = re.search(r'COMBAT_PERSOS = (\{.*?\n  \});', js, re.S)
+    return json.loads(m.group(1))
 
 
-def main(src):
-    os.makedirs(OUT, exist_ok=True)
-    sheets = {n: Image.open(os.path.join(src, '%d.jpg' % n)) for n in range(1, 8)}
-    meta = {}
-    contact = []
-    strips = {}
-    for cid, label, sn, (ry0, ry1), cols, color, roles, skip in CHARS:
-        sheet = sheets[sn]
-        frames = []
-        shot_img = None
-        for i, (cx0, cx1) in enumerate(cols):
-            if i in skip:
-                # Case écartée (elle montre un autre personnage) : laissée vide.
-                frames.append(None)
-                continue
-            img, shot = cut_cell(sheet, cx0, ry0, cx1, ry1, split_shot=(i == roles.get('cast') and sn >= 3))
-            frames.append(img)
-            if shot is not None:
-                sb = bbox(shot)
-                if sb:
-                    shot_img = shot.crop(sb)
+def main(srcs, out, contact_path):
+    os.makedirs(out, exist_ok=True)
+    files = sorted(os.path.join(d, f) for d in srcs for f in os.listdir(d)
+                   if f.lower().endswith(('.png', '.webp')))
+    sheets = {}
+    for n, prefix in SHEETS.items():
+        found = [f for f in files if os.path.basename(f).startswith(prefix)]
+        if not found:
+            sys.exit('Planche %d introuvable (fichier commençant par %s)' % (n, prefix))
+        sheets[n] = load_sheet(found[0])
+    bands = {n: row_bands(a) for n, a in sheets.items()}
+    old = read_meta()
+    meta, strips, contact = {}, {}, []
+    for cid, label, sn, row, color, roles, skip in CHARS:
+        if sn is None:
+            meta[cid] = old[cid]
+            strip = Image.open(os.path.join(PUBLIC, cid + '.png')).convert('RGBA')
+            tir = os.path.join(PUBLIC, cid + '-tir.png')
+            strips[cid] = (strip, Image.open(tir).convert('RGBA') if os.path.exists(tir) else None)
+            if out != PUBLIC:
+                strip.save(os.path.join(out, cid + '.png'))
+            contact.append(strip)
+            print(cid, '(gardé)')
+            continue
+        a = sheets[sn]
+        bs = bands[sn]
+        y0, y1 = bs[row]
+        remove_shadows(a, y0, y1)
+        # Un morceau appartient à la ligne si son centre tombe entre les milieux des intervalles voisins.
+        top = (bs[row - 1][1] + y0) // 2 if row > 0 else y0 - 30
+        bottom = (y1 + bs[row + 1][0]) // 2 if row + 1 < len(bs) else a.shape[0]
+        frames, shot = cut_row(a, top, bottom, (y0, y1), skip, roles['cast'], SHOT_CUT.get(cid))
         # Même cadre pour toutes les poses : la réunion des boîtes, dans le repère de la case.
-        boxes = [bbox(f) for f in frames if f is not None and bbox(f)]
+        boxes = []
+        for k, f in enumerate(frames):
+            if f is not None:
+                img, fx, fy = f
+                rx, ry = fx - COLS[k][0], fy
+                boxes.append((rx, ry, rx + img.shape[1], ry + img.shape[0]))
         ux0 = min(b[0] for b in boxes)
         uy0 = min(b[1] for b in boxes)
         ux1 = max(b[2] for b in boxes)
         uy1 = max(b[3] for b in boxes)
         fw, fh = ux1 - ux0, uy1 - uy0
-        strip = Image.new('RGBA', (fw * len(frames), fh), (0, 0, 0, 0))
-        for i, f in enumerate(frames):
-            if f is not None:
-                strip.paste(f.crop((ux0, uy0, ux1, uy1)), (i * fw, 0))
-        # Palette réduite, comme du vrai pixel art : des fichiers bien plus légers.
-        small(strip).save(os.path.join(OUT, cid + '.png'), optimize=True)
+        strip = np.zeros((fh, fw * len(frames), 4))
+        for k, f in enumerate(frames):
+            if f is None:
+                continue
+            img, fx, fy = f
+            px, py = fx - COLS[k][0] - ux0 + k * fw, fy - uy0
+            strip[py:py + img.shape[0], px:px + img.shape[1]] = img
+        strip_img = to_image(strip)
+        small(strip_img).save(os.path.join(out, cid + '.png'), optimize=True)
         # Le point d'appui : le milieu des pieds de la pose de repos.
-        ib = bbox(frames[roles['idle']])
+        idle = to_image(strip[:, roles['idle'] * fw:(roles['idle'] + 1) * fw])
+        ib = idle.getbbox()
         entry = {
             'label': label, 'color': color, 'fw': fw, 'fh': fh, 'n': len(frames),
-            'footX': round((ib[0] + ib[2]) / 2 - ux0, 1), 'footY': ib[3] - uy0, 'height': ib[3] - ib[1],
+            'footX': round((ib[0] + ib[2]) / 2, 1), 'footY': ib[3], 'height': ib[3] - ib[1],
             'roles': roles
         }
-        if shot_img is not None:
-            small(shot_img).save(os.path.join(OUT, cid + '-tir.png'), optimize=True)
+        shot_img = None
+        if shot is not None:
+            shot_img = to_image(shot[0])
+            shot_img = shot_img.crop(shot_img.getbbox())
+            small(shot_img).save(os.path.join(out, cid + '-tir.png'), optimize=True)
             entry['shot'] = [shot_img.width, shot_img.height]
+        elif os.path.exists(os.path.join(out, cid + '-tir.png')):
+            os.remove(os.path.join(out, cid + '-tir.png'))
         meta[cid] = entry
-        strips[cid] = (strip, shot_img)
-        contact.append(strip)
-        print(cid, fw, 'x', fh, 'tir' if shot_img is not None else '')
+        strips[cid] = (strip_img, shot_img)
+        contact.append(strip_img)
+        print(cid, fw, 'x', fh, 'tir %dx%d' % shot_img.size if shot_img is not None else '')
     for v in VARIANTS:
         vid, label, base, shift, color = v[:5]
         skin_max = v[5] if len(v) > 5 else 0.62
+        if next(c for c in CHARS if c[0] == base)[2] is None:
+            # Variante d'un personnage gardé : on garde aussi la variante.
+            meta[vid] = old[vid]
+            if out != PUBLIC:
+                Image.open(os.path.join(PUBLIC, vid + '.png')).save(os.path.join(out, vid + '.png'))
+            contact.append(Image.open(os.path.join(PUBLIC, vid + '.png')).convert('RGBA'))
+            continue
         strip, shot_img = strips[base]
         vs = recolor(strip, shift, skin_max)
-        small(vs).save(os.path.join(OUT, vid + '.png'), optimize=True)
+        small(vs).save(os.path.join(out, vid + '.png'), optimize=True)
         entry = dict(meta[base])
         entry['label'] = label
         entry['color'] = color
         if shot_img is not None:
-            small(recolor(shot_img, shift, skin_max)).save(os.path.join(OUT, vid + '-tir.png'), optimize=True)
+            small(recolor(shot_img, shift, skin_max)).save(os.path.join(out, vid + '-tir.png'), optimize=True)
+        elif os.path.exists(os.path.join(out, vid + '-tir.png')):
+            os.remove(os.path.join(out, vid + '-tir.png'))
         contact.append(vs)
         meta[vid] = entry
         print(vid, '<-', base)
@@ -278,19 +501,29 @@ def main(src):
           '// Chaque image est une bande de poses (fw × fh) ; roles dit quelle pose sert à quoi.\n'
           '(function (root) {\n  root.COMBAT_PERSOS = ' + json.dumps(meta, ensure_ascii=False, indent=2).replace('\n', '\n  ') +
           ';\n  root.COMBAT_ORDER = ' + json.dumps(order) + ';\n})(this);\n')
-    with open(os.path.join(OUT, 'persos.js'), 'w', encoding='utf-8') as f:
+    with open(os.path.join(out, 'persos.js'), 'w', encoding='utf-8') as f:
         f.write(js)
     # Planche contact pour vérifier les découpes à l'œil (hors du projet).
-    if len(sys.argv) > 2:
+    if contact_path:
         W = max(s.width for s in contact)
         H = sum(s.height + 6 for s in contact)
-        sheet = Image.new('RGBA', (W, H), (90, 200, 140, 255))
+        sheet = Image.new('RGBA', (W, H), (40, 140, 90, 255))
         y = 0
         for s in contact:
             sheet.alpha_composite(s, (0, y))
             y += s.height + 6
-        sheet.save(sys.argv[2])
+        sheet.save(contact_path)
 
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    args = sys.argv[1:]
+    out, contact = PUBLIC, None
+    if '--out' in args:
+        i = args.index('--out')
+        out = args[i + 1]
+        del args[i:i + 2]
+    if '--contact' in args:
+        i = args.index('--contact')
+        contact = args[i + 1]
+        del args[i:i + 2]
+    main(args, out, contact)

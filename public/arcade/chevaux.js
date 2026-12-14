@@ -1,0 +1,703 @@
+// Petit jeu « Petits chevaux » : le jeu de plateau en croix, de 2 à 4 joueurs, sur toute l'image du
+// projecteur (il ne suit pas les repères). Chacun lance le dé sur son téléphone et choisit le pion à
+// avancer. Un 6 fait sortir un pion et fait rejouer ; on fait le tour du plateau puis on monte dans sa
+// colonne jusqu'au centre, au chiffre exact. Tomber sur un pion adverse le renvoie à la maison, sauf
+// sur les cases étoile. Le premier avec ses quatre pions au centre gagne. Seul, on joue contre un
+// robot. Écrit en ES5.
+(function (root) {
+  'use strict';
+
+  var ARCADE = root.ARCADE;
+  if (!ARCADE) return;
+  var X = ARCADE.kit;
+  var A = X.A;
+
+  // Des couleurs vives sur le plateau : celle de chaque joueur, en plus franc. Les coins sans joueur
+  // prennent les couleurs qui restent, comme sur un vrai plateau.
+  var VIVID = { '#ffd23f': '#ffcc12', '#ff5a5f': '#ff3346', '#4da3ff': '#2b86ff', '#5ee07a': '#1fd35c' };
+  var PALETTE = ['#ffcc12', '#ff3346', '#2b86ff', '#1fd35c'];
+  var IDLE = '#a69cd0';
+  var INK = '#1a1030';
+  var TURN = 30; // secondes pour jouer, ensuite la manette joue toute seule
+  var HOP = 0.14; // durée d'un saut de case
+  var LAST = 56; // le centre : 51 cases de tour, 5 cases de colonne, puis l'arrivée
+
+  // Le parcours : 52 cases autour de la croix (grille de 15 × 15), dans le sens des aiguilles d'une montre.
+  var TRACK = [];
+  (function () {
+    var c, r;
+    for (c = 0; c <= 5; c++) TRACK.push([c, 6]);
+    for (r = 5; r >= 0; r--) TRACK.push([6, r]);
+    TRACK.push([7, 0]);
+    for (r = 0; r <= 5; r++) TRACK.push([8, r]);
+    for (c = 9; c <= 14; c++) TRACK.push([c, 6]);
+    TRACK.push([14, 7]);
+    for (c = 14; c >= 9; c--) TRACK.push([c, 8]);
+    for (r = 9; r <= 14; r++) TRACK.push([8, r]);
+    TRACK.push([7, 14]);
+    for (r = 14; r >= 9; r--) TRACK.push([6, r]);
+    for (c = 5; c >= 0; c--) TRACK.push([c, 8]);
+    TRACK.push([0, 7]);
+  })();
+
+  // Chaque coin k (0 en haut à gauche, puis dans le sens des aiguilles d'une montre) : sa case de
+  // départ sur le parcours, sa colonne d'arrivée, sa maison.
+  var START = [1, 14, 27, 40];
+  var HOME = [
+    [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],
+    [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5]],
+    [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]],
+    [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9]]
+  ];
+  var YARD = [[0, 0], [9, 0], [9, 9], [0, 9]];
+  var SAFE = [1, 9, 14, 22, 27, 35, 40, 48]; // les cases de départ et les étoiles
+  var FINISH = [[6.75, 7.5], [7.5, 6.75], [8.25, 7.5], [7.5, 8.25]];
+
+  var S = { seats: [], turn: 0, phase: 'wait', die: 1, shown: 1, list: [], mover: null };
+
+  function seatName(s) {
+    return s.bot ? s.name : 'Joueur ' + s.p.n;
+  }
+
+  function seatOf(p) {
+    for (var i = 0; i < S.seats.length; i++) if (S.seats[i].p === p) return S.seats[i];
+    return null;
+  }
+
+  function current() {
+    return S.seats[S.turn] || null;
+  }
+
+  function quadSeat(k) {
+    for (var i = 0; i < S.seats.length; i++) if (S.seats[i].k === k) return S.seats[i];
+    return null;
+  }
+
+  // La case d'un pion sur le parcours commun (-1 : à la maison, dans sa colonne ou arrivé).
+  function absOf(seat, rel) {
+    return rel >= 0 && rel <= 50 ? (START[seat.k] + rel) % 52 : -1;
+  }
+
+  // Centre de la case d'un pion, en cases (la grille fait 15 de côté).
+  function cellOf(seat, rel, i) {
+    if (rel < 0) {
+      var o = YARD[seat.k];
+      return { x: o[0] + (i % 2 ? 4.1 : 1.9), y: o[1] + (i < 2 ? 1.9 : 4.1) };
+    }
+    if (rel <= 50) {
+      var t = TRACK[(START[seat.k] + rel) % 52];
+      return { x: t[0] + 0.5, y: t[1] + 0.5 };
+    }
+    if (rel < LAST) {
+      var h = HOME[seat.k][rel - 51];
+      return { x: h[0] + 0.5, y: h[1] + 0.5 };
+    }
+    var f = FINISH[seat.k];
+    return { x: f[0] + ((i % 2) - 0.5) * 0.4, y: f[1] + ((i < 2 ? 0 : 1) - 0.5) * 0.4 };
+  }
+
+  // Les pions adverses sur une case du parcours (une case étoile protège).
+  function victims(seat, abs) {
+    var list = [];
+    if (abs < 0 || SAFE.indexOf(abs) >= 0) return list;
+    S.seats.forEach(function (o) {
+      if (o === seat) return;
+      o.pawns.forEach(function (rel, j) {
+        if (absOf(o, rel) === abs) list.push({ seat: o, pawn: j });
+      });
+    });
+    return list;
+  }
+
+  // Les coups possibles avec le dé : sortir un pion (sur un 6), ou avancer un pion sans dépasser le centre.
+  function movesFor(seat, d) {
+    var list = [];
+    var out = false;
+    seat.pawns.forEach(function (rel, i) {
+      if (rel < 0) {
+        if (d === 6 && !out) {
+          out = true;
+          list.unshift({ pawn: i, from: -1, to: 0 });
+        }
+      } else if (rel < LAST && rel + d <= LAST && !list.some(function (m) { return m.from === rel; })) {
+        list.push({ pawn: i, from: rel, to: rel + d });
+      }
+    });
+    return list;
+  }
+
+  // « Pion 2 » sur le téléphone, c'est le pion marqué 2 sur le plateau.
+  function label(m) {
+    if (m.from < 0) return 'Sortir un pion';
+    var cur = current();
+    var txt = 'Pion ' + (m.pawn + 1);
+    if (m.to === LAST) return txt + ' → au centre';
+    if (cur && m.to <= 50 && victims(cur, absOf(cur, m.to)).length) return txt + ' → prend un pion';
+    return txt;
+  }
+
+  function vivid(col) {
+    return VIVID[col] || col;
+  }
+
+  // ---------- la partie ----------
+
+  function newGame() {
+    var humans = A.players.slice().sort(function (a, b) { return a.n - b.n; }).slice(0, 4);
+    S.seats = humans.map(function (p) {
+      return { p: p, bot: false, color: vivid(p.color), k: 0, pawns: [-1, -1, -1, -1], sel: 100 };
+    });
+    if (humans.length === 1) {
+      var used = humans.map(function (p) { return vivid(p.color); });
+      var color = PALETTE.filter(function (c) { return used.indexOf(c) < 0; })[0];
+      S.seats.push({ p: null, bot: true, name: 'Robot', color: color, k: 0, pawns: [-1, -1, -1, -1], sel: 100 });
+    }
+    S.mover = null;
+    S.list = [];
+    if (S.seats.length < 2) {
+      S.phase = 'wait';
+      return;
+    }
+    // À deux, face à face ; à trois ou quatre, tout autour.
+    var corners = S.seats.length === 2 ? [0, 2] : [0, 1, 2, 3];
+    S.seats.forEach(function (s, i) { s.k = corners[i]; });
+    S.turn = Math.floor(Math.random() * S.seats.length);
+    startTurn();
+  }
+
+  function startTurn() {
+    S.sixes = 0;
+    S.tries = 0;
+    rollPrompt();
+  }
+
+  function rollPrompt() {
+    S.phase = 'roll';
+    S.list = [];
+    S.turnT = TURN;
+    S.botT = 0.8 + Math.random() * 0.5;
+    var s = current();
+    if (s) s.sel = 100;
+    if (s && !s.bot) X.emit('turn@' + s.p.src);
+  }
+
+  function nextTurn() {
+    S.turn = (S.turn + 1) % S.seats.length;
+    startTurn();
+  }
+
+  function roll() {
+    if (S.phase !== 'roll') return;
+    S.phase = 'rolling';
+    S.rollT = 0.75;
+    S.die = S.force && S.force.length ? S.force.shift() : 1 + Math.floor(Math.random() * 6);
+    if (X.Sound) X.Sound.play('tick');
+  }
+
+  function rolled() {
+    var s = current();
+    var d = S.die;
+    S.shown = d;
+    if (d === 6) S.sixes++;
+    if (S.sixes >= 3) {
+      X.toast('Trois 6 de suite : ' + seatName(s) + ' passe son tour', s.color);
+      nextTurn();
+      return;
+    }
+    S.list = movesFor(s, d);
+    if (!S.list.length) {
+      // Aucun pion dehors : trois essais pour faire un 6.
+      var waiting = s.pawns.every(function (r) { return r < 0 || r === LAST; });
+      if (waiting && d !== 6 && S.tries < 2) {
+        S.tries++;
+        S.phase = 'none';
+        S.autoT = 0.9;
+        S.retry = true;
+        return;
+      }
+      S.phase = 'none';
+      S.autoT = 1.3;
+      S.retry = false;
+      return;
+    }
+    S.phase = 'move';
+    S.turnT = TURN;
+    // Un seul coup possible : il se joue tout seul.
+    S.autoT = S.list.length === 1 ? 0.9 : 0;
+    s.sel = 100;
+    S.botT = 0.6 + Math.random() * 0.4;
+  }
+
+  function doMove(m) {
+    if (S.phase !== 'move' || !m) return;
+    S.phase = 'moving';
+    S.mover = { seat: current(), m: m, t: 0, steps: m.from < 0 ? 1 : m.to - m.from };
+  }
+
+  function landed() {
+    var s = S.mover.seat;
+    var m = S.mover.m;
+    S.mover = null;
+    s.pawns[m.pawn] = m.to;
+    var again = S.die === 6;
+    var at = cellOf(s, m.to, m.pawn);
+    var g = geo();
+    victims(s, absOf(s, m.to)).forEach(function (v) {
+      v.seat.pawns[v.pawn] = -1;
+      again = true;
+      X.toast(seatName(s) + ' renvoie un pion de ' + seatName(v.seat) + ' à la maison !', s.color);
+      X.sparks(g.x0 + at.x * g.s, g.y0 + at.y * g.s, v.seat.color, 26);
+      if (X.Sound) X.Sound.play('stomp');
+      if (v.seat.p) X.emit('hurt@' + v.seat.p.src);
+    });
+    if (m.to === LAST) {
+      var home = s.pawns.filter(function (r) { return r === LAST; }).length;
+      if (s.p) s.p.pts = home;
+      X.sparks(g.x0 + at.x * g.s, g.y0 + at.y * g.s, s.color, 30);
+      if (X.Sound) X.Sound.play('chime');
+      if (home === 4) {
+        win(s);
+        return;
+      }
+      X.toast('Un pion de ' + seatName(s) + ' est arrivé ! (' + home + '/4)', s.color);
+      again = true;
+    } else if (X.Sound) X.Sound.play('jump');
+    if (again) rollPrompt();
+    else nextTurn();
+  }
+
+  function win(seat) {
+    S.phase = 'over';
+    X.finish(seatName(seat) + ' gagne !', 'Ses quatre pions sont arrivés au centre',
+      seat.bot ? { label: seatName(seat), color: seat.color } : seat.p);
+  }
+
+  // Le robot : prendre un pion, arriver, sortir, monter dans sa colonne, se mettre à l'abri.
+  function botPick() {
+    var s = current();
+    var best = S.list[0];
+    var top = -1;
+    S.list.forEach(function (m) {
+      var sc = m.to / 10;
+      var abs = absOf(s, m.to);
+      if (victims(s, abs).length) sc += 100;
+      if (m.to === LAST) sc += 80;
+      else if (m.to > 50) sc += 40;
+      if (m.from < 0) sc += 30;
+      if (abs >= 0 && SAFE.indexOf(abs) >= 0) sc += 15;
+      if (sc > top) {
+        top = sc;
+        best = m;
+      }
+    });
+    return best;
+  }
+
+  // ---------- les choix sur la manette ----------
+
+  function optsFor(seat) {
+    if (current() !== seat) return [];
+    if (S.phase === 'roll') return ['🎲 Lancer le dé'];
+    if (S.phase === 'move') return S.list.map(label);
+    return [];
+  }
+
+  function choose(seat, i) {
+    if (!seat || current() !== seat || i < 100) return;
+    if (S.phase === 'roll' && i === 100) roll();
+    else if (S.phase === 'move') doMove(S.list[i - 100]);
+  }
+
+  // Manette branchée au projecteur ou clavier : ◀ ▶ choisit, Tir ou Saut valide.
+  function keys() {
+    S.seats.forEach(function (s) {
+      if (s.bot || !s.p) return;
+      var m = s.p.mask || 0;
+      var hit = m & ~(s.prev || 0);
+      s.prev = m;
+      var n = optsFor(s).length;
+      if (!n) return;
+      var k = Math.max(0, Math.min(n - 1, s.sel - 100));
+      if (hit & (X.KEY.LEFT | X.KEY.RIGHT)) s.usedKeys = true;
+      if (hit & X.KEY.LEFT) k = (k + n - 1) % n;
+      if (hit & X.KEY.RIGHT) k = (k + 1) % n;
+      s.sel = 100 + k;
+    });
+  }
+
+  // ---------- dessin ----------
+
+  // Le plateau à gauche, le dé et les joueurs à droite (ou le dé au centre sur un écran étroit).
+  function geo() {
+    var u = A.u;
+    var B = Math.max(6 * u, Math.min(A.H - 1.2 * u, A.W * 0.68));
+    var P = Math.min(Math.max(0, A.W - B - 0.6 * u), 6.5 * u);
+    var side = P >= 3.2 * u;
+    var total = B + (side ? P + 0.4 * u : 0);
+    var x0 = (A.W - total) / 2;
+    var y0 = Math.max(0.9 * u, (A.H - B) / 2);
+    return { x0: x0, y0: y0, B: B, s: B / 15, side: side, px: x0 + B + 0.4 * u + P / 2, P: P };
+  }
+
+  function rounded(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function quadColor(k) {
+    var s = quadSeat(k);
+    if (s) return s.color;
+    var used = S.seats.map(function (x) { return x.color; });
+    var free = PALETTE.filter(function (c) { return used.indexOf(c) < 0; });
+    var empty = [0, 1, 2, 3].filter(function (q) { return !quadSeat(q); });
+    return free.length ? free[empty.indexOf(k) % free.length] : IDLE;
+  }
+
+  function drawBoard(c, g, u) {
+    var s = g.s;
+    var i;
+    c.save();
+    c.translate(g.x0, g.y0);
+    c.shadowColor = 'rgba(0,0,0,0.45)';
+    c.shadowBlur = u * 0.8;
+    rounded(c, -0.15 * s, -0.15 * s, 15.3 * s, 15.3 * s, 0.4 * s);
+    c.fillStyle = '#ffffff';
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = Math.max(3, 0.12 * s);
+    c.strokeStyle = INK;
+    c.stroke();
+    // Les quatre maisons.
+    for (var k = 0; k < 4; k++) {
+      var o = YARD[k];
+      var col = quadColor(k);
+      c.fillStyle = col;
+      c.fillRect(o[0] * s, o[1] * s, 6 * s, 6 * s);
+      rounded(c, (o[0] + 0.8) * s, (o[1] + 0.8) * s, 4.4 * s, 4.4 * s, 0.4 * s);
+      c.fillStyle = '#ffffff';
+      c.fill();
+      c.lineWidth = Math.max(2, 0.06 * s);
+      c.strokeStyle = INK;
+      c.stroke();
+      for (i = 0; i < 4; i++) {
+        c.beginPath();
+        c.arc((o[0] + (i % 2 ? 4.1 : 1.9)) * s, (o[1] + (i < 2 ? 1.9 : 4.1)) * s, 0.55 * s, 0, Math.PI * 2);
+        c.globalAlpha = 0.55;
+        c.fillStyle = col;
+        c.fill();
+        c.globalAlpha = 1;
+        c.stroke();
+      }
+      // Les colonnes d'arrivée.
+      HOME[k].forEach(function (h) {
+        c.fillStyle = col;
+        c.fillRect(h[0] * s, h[1] * s, s, s);
+      });
+    }
+    // Les cases du parcours.
+    c.lineWidth = Math.max(1, 0.04 * s);
+    c.strokeStyle = 'rgba(26,16,48,0.6)';
+    TRACK.forEach(function (t, idx) {
+      var q = START.indexOf(idx);
+      c.fillStyle = q >= 0 ? quadColor(q) : '#ffffff';
+      c.fillRect(t[0] * s, t[1] * s, s, s);
+      c.strokeRect(t[0] * s, t[1] * s, s, s);
+      if (q < 0 && SAFE.indexOf(idx) >= 0) X.text(c, '★', (t[0] + 0.5) * s, (t[1] + 0.52) * s, 0.7 * s, 'center', '#ff9f1c');
+      if (q >= 0) X.text(c, '➜', (t[0] + 0.5) * s, (t[1] + 0.52) * s, 0.5 * s, 'center', INK);
+    });
+    for (k = 0; k < 4; k++) {
+      HOME[k].forEach(function (h) { c.strokeRect(h[0] * s, h[1] * s, s, s); });
+    }
+    // Le centre : quatre triangles, un par couleur.
+    var tri = [[[6, 6], [6, 9]], [[6, 6], [9, 6]], [[9, 6], [9, 9]], [[6, 9], [9, 9]]];
+    for (k = 0; k < 4; k++) {
+      c.beginPath();
+      c.moveTo(tri[k][0][0] * s, tri[k][0][1] * s);
+      c.lineTo(tri[k][1][0] * s, tri[k][1][1] * s);
+      c.lineTo(7.5 * s, 7.5 * s);
+      c.closePath();
+      c.fillStyle = quadColor(k);
+      c.fill();
+      c.lineWidth = Math.max(2, 0.06 * s);
+      c.strokeStyle = INK;
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  function drawPawn(c, x, y, r, color, n, ring) {
+    if (ring) {
+      c.beginPath();
+      c.arc(x, y, r * (1.35 + 0.12 * Math.sin(A.t * 8)), 0, Math.PI * 2);
+      c.lineWidth = Math.max(2, r * (ring > 1 ? 0.35 : 0.2));
+      c.strokeStyle = '#ffffff';
+      c.stroke();
+    }
+    c.beginPath();
+    c.arc(x, y + r * 0.18, r, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(0,0,0,0.3)';
+    c.fill();
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fillStyle = color;
+    c.fill();
+    c.lineWidth = Math.max(2, r * 0.16);
+    c.strokeStyle = INK;
+    c.stroke();
+    // Le numéro, bien lisible : un chiffre foncé sur un rond blanc, sans contour qui l'épaissit.
+    c.beginPath();
+    c.arc(x, y, r * 0.64, 0, Math.PI * 2);
+    c.fillStyle = '#ffffff';
+    c.fill();
+    c.font = '900 ' + Math.round(r * 1.02) + 'px Unbounded, "Arial Black", Impact, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = INK;
+    c.fillText(String(n), x, y + r * 0.05);
+  }
+
+  function drawPawns(c, g) {
+    var s = g.s;
+    var cur = current();
+    var choosing = S.phase === 'move' && cur;
+    var spots = {};
+    var list = [];
+    S.seats.forEach(function (seat) {
+      seat.pawns.forEach(function (rel, i) {
+        var mv = S.mover && S.mover.seat === seat && S.mover.m.pawn === i ? S.mover : null;
+        var pos;
+        var lift = 0;
+        if (mv) {
+          var step = Math.min(mv.steps, Math.floor(mv.t / HOP));
+          var frac = Math.min(1, (mv.t - step * HOP) / HOP);
+          var a = cellOf(seat, mv.m.from < 0 ? -1 : mv.m.from + step, i);
+          var b = step < mv.steps ? cellOf(seat, mv.m.from < 0 ? 0 : mv.m.from + step + 1, i) : a;
+          pos = { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac };
+          lift = step < mv.steps ? Math.sin(frac * Math.PI) * 0.45 : 0;
+        } else pos = cellOf(seat, rel, i);
+        var key = Math.round(pos.x * 4) + ',' + Math.round(pos.y * 4);
+        var ring = 0;
+        if (choosing && seat === cur) {
+          S.list.forEach(function (m, k) {
+            if (m.pawn === i || (m.from < 0 && rel < 0)) ring = Math.max(ring, seat.sel === 100 + k && (seat.usedKeys || S.list.length === 1) ? 2 : 1);
+          });
+        }
+        list.push({ seat: seat, i: i, x: pos.x, y: pos.y - lift, key: key, ring: ring, top: !!mv });
+        spots[key] = (spots[key] || 0) + 1;
+      });
+    });
+    // Plusieurs pions sur la même case : on les décale un peu.
+    var seen = {};
+    list.sort(function (a, b) { return (a.top ? 1 : 0) - (b.top ? 1 : 0); });
+    list.forEach(function (it) {
+      var n = spots[it.key];
+      var k = seen[it.key] || 0;
+      seen[it.key] = k + 1;
+      var dx = n > 1 ? (k - (n - 1) / 2) * 0.22 : 0;
+      drawPawn(c, g.x0 + (it.x + dx) * s, g.y0 + it.y * s, s * (n > 1 ? 0.32 : 0.4), it.seat.color, it.i + 1, it.ring);
+    });
+  }
+
+  var PIPS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]],
+    5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
+
+  function drawDie(c, x, y, size, value, color, rot) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot || 0);
+    c.shadowColor = 'rgba(0,0,0,0.45)';
+    c.shadowBlur = size * 0.2;
+    c.shadowOffsetY = size * 0.06;
+    rounded(c, -size / 2, -size / 2, size, size, size * 0.18);
+    c.fillStyle = '#ffffff';
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.lineWidth = Math.max(3, size * 0.07);
+    c.strokeStyle = color;
+    c.stroke();
+    c.fillStyle = INK;
+    (PIPS[value] || PIPS[1]).forEach(function (p) {
+      c.beginPath();
+      c.arc(p[0] * size * 0.26, p[1] * size * 0.26, size * 0.085, 0, Math.PI * 2);
+      c.fill();
+    });
+    c.restore();
+  }
+
+  function statusText() {
+    var cur = current();
+    if (!cur) return '';
+    var who = seatName(cur);
+    if (S.phase === 'roll') return who + ' lance le dé';
+    if (S.phase === 'rolling') return 'Le dé roule…';
+    if (S.phase === 'move') return who + ' a fait ' + S.die + ' : quel pion ?';
+    if (S.phase === 'moving') return who + ' avance';
+    if (S.phase === 'none') return S.retry ? 'Pas de 6 : encore un essai' : 'Pas de coup possible';
+    return '';
+  }
+
+  function drawSide(c, g, u) {
+    var cur = current();
+    var rolling = S.phase === 'rolling';
+    var face = rolling ? 1 + Math.floor((A.t * 14) % 6) : S.shown;
+    var wob = rolling ? Math.sin(A.t * 30) * 0.3 : 0;
+    var col = cur ? cur.color : '#ffffff';
+    if (g.side) {
+      var dsz = Math.min(g.P * 0.5, 2.4 * u);
+      var y = g.y0 + g.B * 0.3;
+      if (cur) X.text(c, seatName(cur), g.px, y - dsz * 0.95, Math.min(0.5 * u, g.P / 6), 'center', cur.color, true);
+      c.globalAlpha = S.phase === 'roll' ? 0.4 : 1; // pas encore lancé : le dé attend, plus pâle
+      drawDie(c, g.px, y, dsz, face, col, wob);
+      c.globalAlpha = 1;
+      X.text(c, statusText(), g.px, y + dsz * 0.85, Math.min(0.32 * u, g.P / 11), 'center', '#fff4c2');
+      // Les joueurs et leurs pions arrivés.
+      var ly = y + dsz * 0.85 + 1.1 * u;
+      S.seats.forEach(function (s) {
+        var home = s.pawns.filter(function (r) { return r === LAST; }).length;
+        var on = s === cur;
+        c.globalAlpha = on ? 1 : 0.75;
+        X.text(c, (on ? '▶ ' : '') + seatName(s), g.px - g.P * 0.42, ly, Math.min(0.32 * u, g.P / 12), 'left', s.color, on);
+        X.text(c, '●●●●'.slice(0, home) + '○○○○'.slice(0, 4 - home), g.px + g.P * 0.42, ly, Math.min(0.32 * u, g.P / 12), 'right', s.color);
+        ly += 0.6 * u;
+      });
+      c.globalAlpha = 1;
+    } else {
+      c.globalAlpha = S.phase === 'roll' ? 0.4 : 1;
+      drawDie(c, g.x0 + 7.5 * g.s, g.y0 + 7.5 * g.s, 2.4 * g.s, face, col, wob);
+      c.globalAlpha = 1;
+      X.text(c, statusText(), A.W / 2, Math.max(0.5 * u, g.y0 - 0.35 * u), 0.32 * u, 'center', '#fff4c2');
+    }
+  }
+
+  ARCADE.add('chevaux', {
+    duration: 0,
+    start: function () {
+      newGame();
+    },
+    join: function (A, p) {
+      if (S.phase === 'wait') {
+        newGame();
+        return;
+      }
+      if (S.phase === 'over' || seatOf(p)) return;
+      // Un joueur qui arrive prend la place du robot, ou un coin libre.
+      var bot = S.seats.filter(function (s) { return s.bot; })[0];
+      if (bot) {
+        bot.bot = false;
+        bot.p = p;
+        bot.color = vivid(p.color);
+        X.toast('Joueur ' + p.n + ' prend la place du robot', p.color);
+        return;
+      }
+      if (S.seats.length >= 4) return;
+      var cur = current();
+      var used = S.seats.map(function (s) { return s.k; });
+      var k = [0, 1, 2, 3].filter(function (q) { return used.indexOf(q) < 0; })[0];
+      S.seats.push({ p: p, bot: false, color: vivid(p.color), k: k, pawns: [-1, -1, -1, -1], sel: 100 });
+      S.seats.sort(function (a, b) { return a.k - b.k; });
+      S.turn = Math.max(0, S.seats.indexOf(cur));
+      X.toast('Joueur ' + p.n + ' rejoint la partie', p.color);
+    },
+    leave: function (A, p) {
+      var seat = seatOf(p);
+      if (!seat) return;
+      // Sa place passe à un robot, pour que la partie continue.
+      seat.bot = true;
+      seat.p = null;
+      seat.name = 'Robot';
+      if (!S.seats.some(function (s) { return !s.bot; })) S.phase = 'wait';
+    },
+    choice: function (A, p, i) {
+      choose(seatOf(p), i);
+    },
+    press: function (A, p, bit) {
+      var seat = seatOf(p);
+      if (seat) choose(seat, seat.sel);
+    },
+    update: function (A, dt) {
+      if (S.phase === 'wait' || S.phase === 'over' || !dt) return;
+      keys();
+      var s = current();
+      if (!s) return;
+      if (S.phase === 'rolling') {
+        S.rollT -= dt;
+        if (S.rollT <= 0) rolled();
+        return;
+      }
+      if (S.phase === 'moving') {
+        S.mover.t += dt;
+        if (S.mover.t >= S.mover.steps * HOP + 0.12) landed();
+        return;
+      }
+      if (S.phase === 'none') {
+        S.autoT -= dt;
+        if (S.autoT <= 0) {
+          if (S.retry) rollPrompt();
+          else nextTurn();
+        }
+        return;
+      }
+      if (s.bot) {
+        S.botT -= dt;
+        if (S.botT <= 0) {
+          if (S.phase === 'roll') roll();
+          else if (S.phase === 'move') doMove(botPick());
+        }
+        return;
+      }
+      if (S.phase === 'move' && S.autoT > 0) {
+        S.autoT -= dt;
+        if (S.autoT <= 0) doMove(S.list[0]);
+        return;
+      }
+      // Trop long : la manette joue toute seule.
+      S.turnT -= dt;
+      if (S.turnT <= 0) {
+        if (S.phase === 'roll') roll();
+        else if (S.phase === 'move') doMove(S.list[0]);
+      }
+    },
+    draw: function (c, A, u) {
+      var bg = c.createRadialGradient(A.W / 2, A.H / 2, 0, A.W / 2, A.H / 2, Math.max(A.W, A.H) * 0.7);
+      bg.addColorStop(0, '#2a2470');
+      bg.addColorStop(1, '#0b0820');
+      c.fillStyle = bg;
+      c.fillRect(0, 0, A.W, A.H);
+      var g = geo();
+      drawBoard(c, g, u);
+      if (S.phase === 'wait') {
+        X.text(c, 'Ouvre la manette sur ton téléphone pour jouer', A.W / 2, A.H / 2, 0.45 * u, 'center', '#ffffff', true);
+        return;
+      }
+      drawPawns(c, g);
+      drawSide(c, g, u);
+    },
+    hudLine: function () {
+      return '';
+    },
+    padMsg: function () {
+      return statusText();
+    },
+    padFor: function (A, p) {
+      var seat = seatOf(p);
+      if (!seat) return { pad: 'cards', a: 'Choisir', b: 'Lancer', hand: [], opts: [], say: 'Attends la prochaine partie' };
+      var mine = current() === seat;
+      var text = '';
+      if (S.phase !== 'over' && current()) {
+        if (mine && S.phase === 'roll') text = 'À toi : lance le dé !';
+        else if (mine && S.phase === 'move') text = 'À toi : tu as fait ' + S.die + ', choisis un pion';
+        else text = statusText();
+      }
+      return {
+        pad: 'cards', a: 'Choisir', b: 'Lancer', hand: [], say: text, opts: optsFor(seat),
+        sel: seat.usedKeys ? seat.sel : -1
+      };
+    },
+    state: S
+  });
+})(this);

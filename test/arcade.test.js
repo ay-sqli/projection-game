@@ -44,7 +44,7 @@ function load() {
     GAME: { kit }
   };
   vm.createContext(sandbox);
-  const files = ['curves.js', 'templates.js', 'game/world.js', 'modes.js', 'arcade/arcade.js', 'arcade/outils.js', 'arcade/combat/persos.js', 'arcade/combat/moteur.js']
+  const files = ['curves.js', 'templates.js', 'game/world.js', 'modes.js', 'art/art.js', 'arcade/arcade.js', 'arcade/outils.js', 'arcade/combat/persos.js', 'arcade/combat/moteur.js']
     .concat(fs.readdirSync(path.join(PUB, 'arcade')).filter((f) => f.endsWith('.js') && f !== 'arcade.js' && f !== 'outils.js').map((f) => 'arcade/' + f));
   for (const f of files) vm.runInContext(fs.readFileSync(path.join(PUB, f), 'utf8'), sandbox, { filename: f });
   return sandbox;
@@ -140,7 +140,7 @@ test('combat : seul, on affronte l\'ordinateur, et les coups font perdre de la v
 
 test('combat : à deux, on attend le joueur 2, puis pas d\'ordinateur', () => {
   const S = load();
-  assert.strictEqual(S.COMBAT_ORDER.length, 30, '30 combattants');
+  assert.strictEqual(S.COMBAT_ORDER.length, 31, '31 combattants');
   S.ARCADE.enter();
   const ctx = fakeContext();
   const state = { shapes: ROOM, arcade: { game: 'combat' }, game: { floor: true }, pads: 2 };
@@ -285,4 +285,104 @@ test('explication avant le jeu : elle passe seule, les manettes savent qu\'elles
   assert.strictEqual(A.intro, 0, 'pas d\'explication quand on rejoue');
   S.ARCADE.frame(ctx, 1280, 720, 1 / 30, Object.assign({}, state, { arcade: { game: 'serpent' } }), 1);
   assert.ok(A.intro > 0, 'un autre jeu : nouvelle explication');
+});
+
+// Joue une table : passe l'explication, puis laisse jouer chaque manette avec une petite règle.
+function tableGame(S, id, pads, seconds, act) {
+  const ctx = fakeContext();
+  const state = { shapes: ROOM, arcade: { game: id }, game: { floor: true }, pads: pads.length };
+  S.ARCADE.enter();
+  pads.forEach((src) => S.ARCADE.connect(src));
+  const A = S.ARCADE.debug();
+  for (let t = 0; t < seconds; t += 1 / 30) {
+    S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
+    if (A.intro > 0 && t > 1) S.ARCADE.choice(pads[0], 100);
+    if (A.status === 'play' && Math.round(t * 30) % 12 === 0) {
+      A.players.forEach((p) => {
+        const view = A.game.padFor(A, p);
+        const i = act(view);
+        if (i >= 0) S.ARCADE.choice(p.src, i);
+      });
+    }
+    if (A.status === 'end') break;
+  }
+  return A;
+}
+
+test('dernière carte : seul contre deux robots, chacun sa main cachée, la partie va jusqu\'au gagnant', () => {
+  const S = load();
+  let seenHand = 0;
+  const A = tableGame(S, 'cartes', ['pad1'], 900, (view) => {
+    if (!seenHand) seenHand = view.hand.length;
+    const k = view.opts.indexOf('Dernière carte !');
+    if (k >= 0) return 100 + k;
+    const play = view.hand.findIndex((c) => c.endsWith('*'));
+    if (play >= 0) return play;
+    return view.opts.length ? 100 : -1;
+  });
+  assert.strictEqual(A.W, 1280, 'à plat sur tout l\'écran, sans les repères');
+  assert.strictEqual(A.frame, null);
+  assert.strictEqual(seenHand, 7, 'sept cartes en main au départ, sur la manette');
+  const st = A.game.state;
+  assert.strictEqual(st.seats.length, 3, 'un joueur et deux robots');
+  assert.strictEqual(A.status, 'end', 'la partie se termine');
+  assert.ok(A.winner, 'un gagnant est fêté');
+  assert.ok(st.seats.some((s) => s.hand.length === 0), 'le gagnant n\'a plus de carte');
+});
+
+test('petits chevaux : un 6 fait sortir un pion, on prend un pion adverse, quatre pions au centre gagnent', () => {
+  const S = load();
+  const ctx = fakeContext();
+  const state = { shapes: ROOM, arcade: { game: 'chevaux' }, game: { floor: true }, pads: 2 };
+  S.ARCADE.enter();
+  S.ARCADE.connect('pad1');
+  S.ARCADE.connect('pad2');
+  const A = S.ARCADE.debug();
+  const run = (sec) => { for (let t = 0; t < sec; t += 1 / 30) S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1); };
+  run(1.2);
+  S.ARCADE.choice('pad1', 100); // passe l'explication
+  run(2.6);
+  const st = A.game.state;
+  assert.strictEqual(st.seats.length, 2);
+  assert.deepStrictEqual(st.seats.map((s) => s.k).join(), '0,2', 'à deux, face à face');
+  const me = st.seats[st.turn];
+  const other = st.seats[1 - st.turn];
+  // Un 6 : sortir un pion, puis rejouer.
+  st.force = [6];
+  S.ARCADE.choice(me.p.src, 100);
+  run(1);
+  assert.strictEqual(A.game.padFor(A, me.p).opts[0], 'Sortir un pion');
+  S.ARCADE.choice(me.p.src, 100);
+  run(1);
+  assert.strictEqual(me.pawns.filter((r) => r === 0).length, 1, 'un pion sur sa case de départ');
+  assert.strictEqual(st.seats[st.turn], me, 'un 6 fait rejouer');
+  // Un pion adverse trois cases plus loin : on tombe dessus, il rentre à la maison.
+  const target = (1 + 13 * me.k + 3) % 52;
+  other.pawns[0] = (target - (1 + 13 * other.k) + 52) % 52;
+  st.force = [3];
+  S.ARCADE.choice(me.p.src, 100);
+  run(1);
+  S.ARCADE.choice(me.p.src, 100);
+  run(1.5);
+  assert.strictEqual(other.pawns[0], -1, 'le pion pris rentre à la maison');
+  assert.strictEqual(st.seats[st.turn], me, 'prendre un pion fait rejouer');
+  // Trois pions arrivés, le dernier à trois cases du centre.
+  me.pawns = [56, 56, 56, 53];
+  st.force = [3];
+  S.ARCADE.choice(me.p.src, 100);
+  run(1);
+  S.ARCADE.choice(me.p.src, 100);
+  run(1.5);
+  assert.strictEqual(A.status, 'end', 'quatre pions au centre : partie gagnée');
+  assert.strictEqual(A.winner, me.p);
+  assert.strictEqual(me.p.pts, 4);
+});
+
+test('petits chevaux : seul, un robot joue en face et la partie avance', () => {
+  const S = load();
+  const A = tableGame(S, 'chevaux', ['pad1'], 240, (view) => (view.opts.length ? 100 : -1));
+  const st = A.game.state;
+  assert.strictEqual(st.seats.length, 2);
+  assert.ok(st.seats.some((s) => s.bot), 'un robot');
+  assert.ok(st.seats.every((s) => s.pawns.some((r) => r >= 0)), 'les deux ont sorti des pions');
 });

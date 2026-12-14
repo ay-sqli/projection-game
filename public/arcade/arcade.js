@@ -91,9 +91,12 @@
     A.settings = WORLD.cleanSettings(state.game);
     if (Sound) Sound.setPrefs(A.settings);
     var all = state.shapes || [];
-    var fr = root.FRAME ? root.FRAME.buildFrame(all, W, H, state.calib) : null;
+    // Les jeux de table (cartes, petits chevaux) ne suivent pas les repères : tout l'écran, à plat.
+    var info = MODES.ARCADE[MODES.cleanArcade(state.arcade).game];
+    var flat = !!(info && info.flat);
+    var fr = !flat && root.FRAME ? root.FRAME.buildFrame(all, W, H, state.calib) : null;
     A.frame = fr;
-    var shapes = fr ? root.FRAME.gameShapes(fr, all) : all.filter(function (s) { return s.type !== 'face'; });
+    var shapes = flat ? [] : fr ? root.FRAME.gameShapes(fr, all) : all.filter(function (s) { return s.type !== 'face'; });
     A.W = fr ? fr.GW : W;
     A.H = fr ? fr.GH : H;
     var id = MODES.cleanArcade(state.arcade).game;
@@ -273,9 +276,21 @@
   }
 
   // Les formes du monde, dessinées avec le style demandé ; le dessin le plus courant est mis en cache.
+  // style.art : une matière texturée (voir art/art.js), par exemple { art: 'roche' } ou
+  // { art: function (pc) { … } } ; style.over : un contour (lumineux) dessiné par-dessus. Sans le
+  // module art (les tests), on retombe sur fill et stroke.
   function drawShapes(c, style) {
     var w = A.world;
     if (!w) return;
+    if (style.art && root.ART) {
+      root.ART.terrain(c, A, {
+        key: A.id + '|' + (style.key || ''), mat: style.art, cap: style.cap, skipFloor: style.skipFloor,
+        shadow: style.shadow, shadowColor: style.shadowColor, ink: style.ink, keepLook: style.keepLook
+      });
+      if (style.hazards !== false) root.ART.hazards(c, A);
+      if (!style.over) return;
+      style = style.over;
+    }
     c.save();
     for (var i = 0; i < w.pieces.length; i++) {
       var pc = w.pieces[i];
@@ -382,6 +397,28 @@
   function drawHud(c, u) {
     var pad = 0.35 * u;
     var x = pad;
+    var ART = root.ART;
+    if (ART) {
+      // Des étiquettes façon borne : la couleur du joueur, cernée d'encre, ombre franche.
+      var bs = 0.28 * u;
+      var by = pad + 0.3 * u;
+      for (var j = 0; j < A.players.length; j++) {
+        var pj = A.players[j];
+        x += ART.badge(c, x, by, 'J' + pj.n + '  ' + pj.pts, { bg: pj.color, size: bs, display: true }) + 0.18 * u;
+      }
+      var inf = MODES.ARCADE[A.id];
+      if (inf) ART.badge(c, A.W - pad, by, inf.icon + ' ' + inf.label, { size: bs * 0.9, align: 'right' });
+      if (A.game && A.game.duration && A.status !== 'end') {
+        ART.badge(c, A.W - pad, by + 0.62 * u, '⏱ ' + Math.ceil(A.left) + ' s', {
+          size: bs, align: 'right', display: true, bg: A.left < 10 ? '#ff4a4a' : '#ffd426'
+        });
+      }
+      if (A.game && A.game.hudLine) {
+        var ln = A.game.hudLine(A);
+        if (ln) ART.badge(c, A.W / 2, by, ln, { size: bs, align: 'center', bg: '#fff4c2' });
+      }
+      return;
+    }
     for (var i = 0; i < A.players.length; i++) {
       var p = A.players[i];
       text(c, 'J' + p.n + ' ' + p.pts, x, pad + 0.25 * u, 0.4 * u, 'left', p.color);
@@ -554,7 +591,8 @@
     }
     if (A.timer <= 0) {
       c.globalAlpha = 0.6 + 0.4 * Math.sin(t * 5);
-      text(c, 'Tir pour rejouer', cx, A.H - 0.9 * u, 0.36 * u, 'center', '#ffffff');
+      var onPhone = MODES.ARCADE[A.id] && MODES.ARCADE[A.id].pad === 'cards';
+      text(c, onPhone ? 'Touche « Rejouer » sur ton téléphone' : 'Tir pour rejouer', cx, A.H - 0.9 * u, 0.36 * u, 'center', '#ffffff');
     }
     c.restore();
   }
@@ -564,10 +602,13 @@
   function drawIntro(c, u, info) {
     if (!K || !K.intro) return;
     var moves = info.pad === 'aim' ? '🎯 Vise en glissant le doigt' : '◀ ▶ pour bouger';
+    var controls = info.pad === 'cards' ? '📱 Tout se joue sur ton téléphone : touche une carte ou un bouton'
+      : moves + '   ·   Tir : ' + (info.a || 'Tir') + '   ·   Saut : ' + (info.b || 'Saut');
     K.intro(c, {
       W: A.W, H: A.H, u: u, t: A.t, left: A.intro, max: A.introMax,
       icon: info.icon, label: info.label, sub: info.sub, hint: info.hint,
-      controls: moves + '   ·   Tir : ' + (info.a || 'Tir') + '   ·   Saut : ' + (info.b || 'Saut'),
+      controls: controls,
+      skip: info.pad === 'cards' ? 'Touche « Passer l\'explication » sur ton téléphone' : '',
       players: A.players
     });
   }
@@ -589,13 +630,22 @@
     return {
       coins: 0, score: A.players.reduce(function (s, p) { return s + p.pts; }, 0), level: A.round, status: A.intro > 0 ? 'intro' : A.status === 'end' ? 'over' : A.status,
       mode: 'arcade',
-      msg: A.intro > 0 && MODES.ARCADE[A.id] ? MODES.ARCADE[A.id].hint : A.status === 'end' ? (A.winner ? '🏆 ' + winnerName() + ' a gagné ! ' : '') + 'Appuie sur Tir pour rejouer.' : A.game && A.game.padMsg ? A.game.padMsg(A) : '',
+      msg: A.intro > 0 && MODES.ARCADE[A.id] ? MODES.ARCADE[A.id].hint : A.status === 'end' ? (A.winner ? '🏆 ' + winnerName() + ' a gagné ! ' : '') +
+        (MODES.ARCADE[A.id] && MODES.ARCADE[A.id].pad === 'cards' ? 'Touche « Rejouer ».' : 'Appuie sur Tir pour rejouer.') : A.game && A.game.padMsg ? A.game.padMsg(A) : '',
       players: A.players.map(function (p) {
         // Un jeu peut donner une manette différente à un joueur (le piégeur vise, les autres courent).
         var own = A.game && A.game.padFor ? A.game.padFor(A, p) : null;
+        var kind = (own && own.pad) || (MODES.ARCADE[A.id] && MODES.ARCADE[A.id].pad);
+        if (kind === 'cards' && A.intro > 0) {
+          own = { pad: 'cards', hand: [], opts: ['Passer l\'explication'], say: 'Tu es le joueur ' + p.n };
+        } else if (kind === 'cards' && A.status === 'end') {
+          own = { pad: 'cards', hand: [], opts: A.timer <= 0 ? ['Rejouer'] : [], say: A.winner ? '🏆 ' + winnerName() + ' a gagné !' : 'Partie terminée' };
+        }
         return {
           n: p.n, src: p.src, lives: p.lives > 0 ? p.lives : 0, out: p.lives === 0, pts: p.pts, tag: false, won: !!p.won,
-          pad: own ? own.pad : '', a: own ? own.a : '', b: own ? own.b : ''
+          pad: own ? own.pad : '', a: own ? own.a : '', b: own ? own.b : '',
+          hand: own && own.hand ? own.hand : [], opts: own && own.opts ? own.opts : [], sel: own && own.sel != null ? own.sel : -1,
+          say: own && own.say ? own.say : ''
         };
       })
     };
@@ -658,6 +708,22 @@
     },
     setInput: setInput,
     release: release,
+    // Jeux de table : la carte (0, 1, 2…) ou le bouton (100, 101…) touché sur la manette.
+    choice: function (src, i) {
+      var p = playerOf(String(src));
+      if (!p || !A.game) return;
+      // Les manettes « cartes » n'ont pas de bouton Tir : leurs boutons passent l'explication et relancent.
+      if (A.intro > 0) {
+        if (A.introMax - A.intro > 0.8 || Date.now() - A.introAt > 800) A.intro = 0;
+        return;
+      }
+      if (A.status === 'end') {
+        if (A.timer <= 0) restart();
+        return;
+      }
+      if (A.status !== 'play' || A.paused || !A.game.choice) return;
+      A.game.choice(A, p, Math.round(Number(i) || 0));
+    },
     // Une manette vient de se brancher : elle a tout de suite son joueur.
     connect: function (src) {
       join(String(src));
