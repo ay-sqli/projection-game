@@ -406,7 +406,14 @@
     return {
       coins: 0, score: A.players.reduce(function (s, p) { return s + p.pts; }, 0), level: A.round, status: A.status === 'end' ? 'over' : A.status,
       mode: 'arcade', msg: A.game && A.game.padMsg ? A.game.padMsg(A) : '',
-      players: A.players.map(function (p) { return { n: p.n, src: p.src, lives: 0, out: false, pts: p.pts, tag: false }; })
+      players: A.players.map(function (p) {
+        // Un jeu peut donner une manette différente à un joueur (le piégeur vise, les autres courent).
+        var own = A.game && A.game.padFor ? A.game.padFor(A, p) : null;
+        return {
+          n: p.n, src: p.src, lives: p.lives > 0 ? p.lives : 0, out: p.lives === 0, pts: p.pts, tag: false,
+          pad: own ? own.pad : '', a: own ? own.a : '', b: own ? own.b : ''
+        };
+      })
     };
   }
 

@@ -3,7 +3,7 @@
 Projection mapping dans une pièce avec un mini-projecteur. Les repères sont posés à la main depuis un téléphone, directement sur le mur, puis l'app s'en sert pour quatre choses :
 
 - **Jeu** : un jeu de plateforme 2D dont le terrain est fait des formes posées sur le mur. On y joue de 1 à 4 joueurs, chacun avec son téléphone (page « manette »), une manette branchée ou le clavier. Le jeu passe par le jour, l'après-midi, la fin de journée et la nuit, chacun avec son ciel, ses couleurs et ses sons.
-- **Petits jeux** : lampe torche, tir aux cibles, bille à guider, défense de base et casse-briques, joués sur les mêmes formes.
+- **Petits jeux** (16) : lampe torche, tir aux cibles, bille à guider, défense de base, casse-briques, serpent de lumière, quiz des meubles, mémoire lumineuse, guerre des couleurs, tour en équilibre, réaction en chaîne, course autour des meubles, pêche au mur, énigme de la pièce, fenêtre magique et le piégeur (un joueur pose les pièges au viseur, les autres courent), joués sur les mêmes formes.
 - **Vue 3D immersive** : des scènes en anamorphose sur un coin de pièce, calculées pour la place du spectateur : un cube qui flotte devant le coin, le coin qui s'ouvre sur une salle, un aquarium, une fenêtre sur l'espace, un mur qui tombe brique par brique, la pièce qui se remplit d'eau.
 - **Ambiance** : des animations qui suivent les contours des meubles (néon, construction, feu de cheminée, aurore boréale, musique).
 

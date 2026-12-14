@@ -105,7 +105,9 @@
     const h = hud || { player: 0, lives: 0, coins: 0, score: 0, level: 1, status: '' };
     if (h.gmTaken && gmOn) setGm(false);
     // Disposition : maître du jeu, viseur des petits jeux, ou manette du jeu de plateforme.
-    const next = gmOn ? 'gm' : arcade && arcade.pad === 'aim' ? 'aim' : 'play';
+    // Certains petits jeux donnent à un joueur une autre manette que celle du jeu (h.pad).
+    const padKind = arcade ? h.pad || arcade.pad : '';
+    const next = gmOn ? 'gm' : padKind === 'aim' ? 'aim' : 'play';
     if (next !== layout) {
       layout = next;
       touches.clear();
@@ -118,10 +120,12 @@
     $('gmBtn').classList.toggle('on', gmOn);
     $('gmBtn').textContent = gmOn ? '🎮 Jouer' : '🎭 Maître';
     if (arcade) {
-      $('fire').textContent = arcade.a;
-      $('jump').textContent = arcade.b;
-      $('aimA').textContent = arcade.a;
-      $('aimB').textContent = arcade.b;
+      const la = h.a || arcade.a;
+      const lb = h.b || arcade.b;
+      $('fire').textContent = la;
+      $('jump').textContent = lb;
+      $('aimA').textContent = la;
+      $('aimB').textContent = lb;
     } else {
       $('fire').textContent = 'Tir';
       $('jump').textContent = 'Saut';
@@ -138,7 +142,8 @@
     hearts.textContent = '';
     // Contre les amis et dans les petits jeux, pas de cœurs : des étoiles ou des points.
     const versus = inArcade || (h.mode && h.mode !== 'aventure');
-    const slots = !me || versus ? 0 : h.out ? 0 : Math.max(3, h.lives);
+    // Un petit jeu à vies (la mémoire lumineuse) montre aussi ses cœurs.
+    const slots = !me ? 0 : inArcade ? (h.lives > 0 ? Math.max(3, h.lives) : 0) : versus || h.out ? 0 : Math.max(3, h.lives);
     for (let i = 0; i < slots; i++) {
       const s = document.createElement('span');
       s.textContent = '♥';

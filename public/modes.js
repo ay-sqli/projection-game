@@ -27,9 +27,54 @@
     briques: {
       label: 'Casse-briques', icon: '🧱', pad: 'aim', a: 'Lancer', b: 'Bouclier',
       hint: 'La balle rebondit sur les vrais meubles. Déplace ta raquette avec le téléphone, tire pour lancer la balle.'
+    },
+    serpent: {
+      label: 'Serpent de lumière', icon: '🐍', pad: 'move', sub: 'On tourne avec ◀ ▶', a: 'Turbo', b: 'Saut',
+      hint: 'Ton serpent glisse autour des meubles : ◀ ▶ pour tourner. Mange les étincelles pour grandir, ne touche pas les autres serpents.'
+    },
+    quiz: {
+      label: 'Quiz des meubles', icon: '❓', pad: 'aim', a: 'Répondre', b: 'Joker',
+      hint: 'Chaque meuble porte une réponse : vise la bonne et appuie sur Répondre. Joker : points doublés… ou perdus.'
+    },
+    memoire: {
+      label: 'Mémoire lumineuse', icon: '🧠', pad: 'aim', a: 'Toucher', b: 'Revoir',
+      hint: 'Les meubles s\'allument un par un : regarde bien, puis touche-les dans le même ordre. La suite s\'allonge à chaque tour.'
+    },
+    couleurs: {
+      label: 'Guerre des couleurs', icon: '🎨', pad: 'move', a: 'Frein', b: 'Saut',
+      hint: 'Ta bille peint tout ce qu\'elle touche. À la fin, la couleur qui couvre le plus de meubles gagne.'
+    },
+    tour: {
+      label: 'Tour en équilibre', icon: '🗼', pad: 'move', sub: 'Chacun son tour, avec ◀ ▶', a: 'Lâcher', b: 'Tourner',
+      hint: 'Empile les blocs sur ton étagère, chacun son tour. Lâche au bon moment : un bloc trop au bord fait tout tomber.'
+    },
+    chaine: {
+      label: 'Réaction en chaîne', icon: '🔔', pad: 'aim', a: 'Poser', b: 'Tourner',
+      hint: 'Des billes tombent : pose des planches pour les guider jusqu\'à la cloche. Vise une planche et Poser pour l\'enlever.'
+    },
+    course: {
+      label: 'Course autour des meubles', icon: '🏎️', pad: 'move', sub: 'On conduit avec ◀ ▶', a: 'Turbo', b: 'Saut',
+      hint: 'Trois tours de circuit entre les meubles, en passant les portes dans l\'ordre. ◀ ▶ pour tourner, Saut pour sauter.'
+    },
+    peche: {
+      label: 'Pêche au mur', icon: '🎣', pad: 'aim', a: 'Pêcher', b: 'Remonter',
+      hint: 'Vise et lance ta ligne. Quand un poisson mord (!), appuie vite sur Pêcher. Gare aux méduses !'
+    },
+    enigme: {
+      label: 'Énigme de la pièce', icon: '🗝️', pad: 'aim', a: 'Appuyer', b: 'Effacer',
+      hint: 'La pièce est noire : ta lampe révèle des symboles et leurs chiffres. Tape le code dans l\'ordre demandé pour ouvrir la porte.'
+    },
+    fenetre: {
+      label: 'Fenêtre magique', icon: '🪟', pad: 'aim', a: 'Lancer', b: 'Changer',
+      hint: 'Le mur s\'ouvre sur un autre monde. Lance à chaque créature ce qu\'elle demande. Changer choisit fruit, poisson ou étoile.'
+    },
+    piegeur: {
+      label: 'Le piégeur', icon: '🪤', pad: 'move', sub: 'Un joueur piège, les autres courent', a: 'Sprint', b: 'Saut',
+      hint: 'Un joueur pose des pièges avec le viseur, les autres courent jusqu\'au drapeau. On change de piégeur à chaque manche.'
     }
   };
-  var ARCADE_ORDER = ['lampe', 'cibles', 'bille', 'defense', 'briques'];
+  var ARCADE_ORDER = ['lampe', 'cibles', 'bille', 'defense', 'briques', 'serpent', 'quiz', 'memoire', 'couleurs', 'tour',
+    'chaine', 'course', 'peche', 'enigme', 'fenetre', 'piegeur'];
 
   // Ambiances : rien à gagner, des animations qui suivent les formes calées.
   var AMBIANCE = {

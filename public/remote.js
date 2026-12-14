@@ -380,7 +380,7 @@
     arcadeBuilt = true;
     for (const id of MODES.ARCADE_ORDER) {
       const info = MODES.ARCADE[id];
-      const b = cardButton(info.icon, info.label, info.pad === 'aim' ? 'On vise avec le téléphone' : 'On roule avec ◀ ▶');
+      const b = cardButton(info.icon, info.label, info.sub || (info.pad === 'aim' ? 'On vise avec le téléphone' : 'On roule avec ◀ ▶'));
       b.dataset.game = id;
       b.onclick = () => {
         send({ t: 'arcadeSet', game: id });

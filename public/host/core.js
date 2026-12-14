@@ -335,6 +335,8 @@
         coins: lastHud.coins, score: lastHud.score, level: lastHud.level, status: lastHud.status,
         player: me ? me.n : 0, lives: me ? me.lives : 0, out: me ? me.out : false,
         pts: me ? me.pts : 0, tag: me ? me.tag : false,
+        // Manette propre à ce joueur dans certains petits jeux (le piégeur vise, les autres courent).
+        pad: me ? me.pad : '', a: me ? me.a : '', b: me ? me.b : '',
         count: players.length, full: players.length >= 4 && !me,
         mode: lastHud.mode, msg: lastHud.msg,
         // Maître du jeu : seul son téléphone reçoit les positions des héros et son énergie.
@@ -596,7 +598,9 @@
             players: (Array.isArray(m.hud.players) ? m.hud.players : []).slice(0, 4).filter((p) => p && typeof p === 'object').map((p) => ({
               n: Math.round(clamp(num(p.n), 1, 4)), src: typeof p.src === 'string' ? p.src.slice(0, 24) : '',
               lives: Math.round(clamp(num(p.lives), 0, 9)), out: !!p.out,
-              pts: Math.round(clamp(num(p.pts), -99999, 99999)), tag: !!p.tag
+              pts: Math.round(clamp(num(p.pts), -99999, 99999)), tag: !!p.tag,
+              pad: p.pad === 'aim' || p.pad === 'move' ? p.pad : '',
+              a: typeof p.a === 'string' ? p.a.slice(0, 14) : '', b: typeof p.b === 'string' ? p.b.slice(0, 14) : ''
             })),
             mode: typeof m.hud.mode === 'string' ? m.hud.mode.slice(0, 20) : '',
             msg: typeof m.hud.msg === 'string' ? m.hud.msg.slice(0, 90) : '',
