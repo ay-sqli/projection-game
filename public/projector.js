@@ -1080,7 +1080,7 @@
 
   var HOME_APPS = [
     { app: 'game', title: 'Jeu', sub: 'Plateformes sur tes murs' },
-    { app: 'arcade', title: 'Petits jeux', sub: '16 jeux : quiz, pêche…' },
+    { app: 'arcade', title: 'Petits jeux', sub: '17 jeux : combat, quiz…' },
     { app: 'view', title: 'Vue 3D', sub: 'Des objets en relief' },
     { app: 'ambiance', title: 'Ambiance', sub: 'Néon, feu, aurore, musique' }
   ];

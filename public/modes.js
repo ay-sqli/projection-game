@@ -71,10 +71,14 @@
     piegeur: {
       label: 'Le piégeur', icon: '🪤', pad: 'move', sub: 'Un joueur piège, les autres courent', a: 'Sprint', b: 'Saut',
       hint: 'Un joueur pose des pièges avec le viseur, les autres courent jusqu\'au drapeau. On change de piégeur à chaque manche.'
+    },
+    combat: {
+      label: 'Combat', icon: '🥊', pad: 'move', a: 'Frapper', b: 'Saut', sub: '30 combattants, contre l\'ordinateur ou à deux',
+      hint: 'Contre l\'ordinateur ou contre un joueur 2, avec 30 combattants au choix. Les meubles deviennent une arène. Frapper (garde appuyé pour tirer), Saut deux fois en l\'air, recule pour te protéger. Deux manches pour gagner.'
     }
   };
   var ARCADE_ORDER = ['lampe', 'cibles', 'bille', 'defense', 'briques', 'serpent', 'quiz', 'memoire', 'couleurs', 'tour',
-    'chaine', 'course', 'peche', 'enigme', 'fenetre', 'piegeur'];
+    'chaine', 'course', 'peche', 'enigme', 'fenetre', 'piegeur', 'combat'];
 
   // Ambiances : rien à gagner, des animations qui suivent les formes calées.
   var AMBIANCE = {

@@ -44,7 +44,7 @@ function load() {
     GAME: { kit }
   };
   vm.createContext(sandbox);
-  const files = ['curves.js', 'templates.js', 'game/world.js', 'modes.js', 'arcade/arcade.js', 'arcade/outils.js']
+  const files = ['curves.js', 'templates.js', 'game/world.js', 'modes.js', 'arcade/arcade.js', 'arcade/outils.js', 'arcade/combat/persos.js']
     .concat(fs.readdirSync(path.join(PUB, 'arcade')).filter((f) => f.endsWith('.js') && f !== 'arcade.js' && f !== 'outils.js').map((f) => 'arcade/' + f));
   for (const f of files) vm.runInContext(fs.readFileSync(path.join(PUB, f), 'utf8'), sandbox, { filename: f });
   return sandbox;
@@ -107,4 +107,67 @@ test('le piégeur donne le viseur à un seul joueur, les autres courent', () => 
   const pads = A.players.map((p) => (A.game.padFor(A, p) || S.MODES.ARCADE.piegeur).pad);
   assert.strictEqual(pads.filter((k) => k === 'aim').length, 1, pads.join(','));
   assert.ok(pads.filter((k) => k === 'move').length >= 1);
+});
+
+test('combat : seul, on affronte l\'ordinateur, et les coups font perdre de la vie', () => {
+  const S = load();
+  assert.ok(S.COMBAT_ORDER.length >= 10, 'les personnages découpés sont listés');
+  S.ARCADE.enter();
+  const ctx = fakeContext();
+  const state = { shapes: ROOM, arcade: { game: 'combat' }, game: { floor: true }, pads: 1 };
+  S.ARCADE.aim('p1', 0.5, 0.5);
+  let A;
+  let lowest = 100;
+  for (let t = 0; t < 70; t += 1 / 30) {
+    const k = Math.round(t * 30);
+    A = S.ARCADE.debug();
+    const list = A.game ? A.game.state.fighters : [];
+    const f = list.find((x) => !x.bot);
+    const foe = list.find((x) => x.bot);
+    // Valide le choix, puis fonce sur le robot en frappant.
+    let m = k % 10 === 0 ? 8 : 0;
+    if (f && foe) m |= foe.x > f.x ? 2 : 1;
+    S.ARCADE.setInput('p1', m);
+    S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
+    if (foe) lowest = Math.min(lowest, foe.hp);
+  }
+  const fighters = A.game.state.fighters;
+  assert.strictEqual(fighters.length, 2);
+  assert.ok(fighters.some((f) => f.bot), 'le robot est là');
+  assert.ok(lowest < 100, 'le robot a été touché (vie la plus basse : ' + lowest + ')');
+});
+
+test('combat : à deux, on attend le joueur 2, puis pas d\'ordinateur', () => {
+  const S = load();
+  assert.strictEqual(S.COMBAT_ORDER.length, 30, '30 combattants');
+  S.ARCADE.enter();
+  const ctx = fakeContext();
+  const state = { shapes: ROOM, arcade: { game: 'combat' }, game: { floor: true }, pads: 2 };
+  S.ARCADE.aim('p1', 0.5, 0.5);
+  const run = (seconds, inputs) => {
+    for (let t = 0; t < seconds; t += 1 / 30) {
+      for (const id in inputs) S.ARCADE.setInput(id, inputs[id](Math.round(t * 30)));
+      S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
+    }
+  };
+  run(3, { p1: () => 0 });
+  const A = S.ARCADE.debug();
+  const st = A.game.state;
+  assert.strictEqual(st.step, 'mode');
+  // J1 passe sur « contre un joueur 2 » et valide.
+  run(0.5, { p1: (k) => (k < 3 ? 2 : 0) });
+  run(0.5, { p1: (k) => (k < 3 ? 8 : 0) });
+  assert.strictEqual(st.step, 'pick');
+  assert.strictEqual(st.mode, 'duo');
+  // Seul, J1 valide son combattant : le combat ne part pas sans le joueur 2, même après le compte à rebours.
+  run(0.5, { p1: (k) => (k < 3 ? 8 : 0) });
+  run(30, { p1: () => 0 });
+  assert.strictEqual(st.phase, 'choose');
+  // Le joueur 2 arrive et valide.
+  S.ARCADE.aim('p2', 0.5, 0.5);
+  run(0.5, { p2: (k) => (k < 3 ? 4 : 0) });
+  run(0.5, { p2: (k) => (k < 3 ? 8 : 0) });
+  assert.notStrictEqual(st.phase, 'choose');
+  assert.strictEqual(st.fighters.length, 2);
+  assert.ok(st.fighters.every((f) => !f.bot), 'pas d\'ordinateur');
 });

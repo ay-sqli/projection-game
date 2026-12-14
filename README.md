@@ -3,7 +3,7 @@
 Projection mapping dans une pièce avec un mini-projecteur. Les repères sont posés à la main depuis un téléphone, directement sur le mur, puis l'app s'en sert pour quatre choses :
 
 - **Jeu** : un jeu de plateforme 2D dont le terrain est fait des formes posées sur le mur. On y joue de 1 à 4 joueurs, chacun avec son téléphone (page « manette »), une manette branchée ou le clavier. Le jeu passe par le jour, l'après-midi, la fin de journée et la nuit, chacun avec son ciel, ses couleurs et ses sons.
-- **Petits jeux** (16) : lampe torche, tir aux cibles, bille à guider, défense de base, casse-briques, serpent de lumière, quiz des meubles, mémoire lumineuse, guerre des couleurs, tour en équilibre, réaction en chaîne, course autour des meubles, pêche au mur, énigme de la pièce, fenêtre magique et le piégeur (un joueur pose les pièges au viseur, les autres courent), joués sur les mêmes formes.
+- **Petits jeux** (17) : lampe torche, tir aux cibles, bille à guider, défense de base, casse-briques, serpent de lumière, quiz des meubles, mémoire lumineuse, guerre des couleurs, tour en équilibre, réaction en chaîne, course autour des meubles, pêche au mur, énigme de la pièce, fenêtre magique, le piégeur (un joueur pose les pièges au viseur, les autres courent) et le combat (contre l'ordinateur ou contre un joueur 2, 30 combattants au choix, les meubles servent d'arène, deux manches pour gagner), joués sur les mêmes formes.
 - **Vue 3D immersive** : des scènes en anamorphose sur un coin de pièce, calculées pour la place du spectateur : un cube qui flotte devant le coin, le coin qui s'ouvre sur une salle, un aquarium, une fenêtre sur l'espace, un mur qui tombe brique par brique, la pièce qui se remplit d'eau.
 - **Ambiance** : des animations qui suivent les contours des meubles (néon, construction, feu de cheminée, aurore boréale, musique).
 
@@ -73,7 +73,7 @@ Dans la télécommande, en mode Jeu, « Moment de la journée » choisit l'ambia
   - `net.js` : la connexion entre les pages (WebSocket avec le PC, WebRTC sans PC).
   - `host/core.js` : la logique du serveur, partagée par le PC et la page du projecteur. `host/solver.js` : le calcul 3D du projecteur.
   - `game/` : le jeu de plateforme (`weather.js` la météo, `boss.js` le boss, `versus.js` les modes contre les amis, `gm.js` le maître du jeu, `travel.js` le passage vers la salle 3D).
-  - `arcade/` : les petits jeux. `ambiance/` : les ambiances. `view/` : la vue 3D immersive (`scenes.js` : aquarium, espace, mur, inondation).
+  - `arcade/` : les petits jeux (`arcade/combat/` : les bandes de poses des combattants, découpées par `scripts/decoupe-combattants.py`). `ambiance/` : les ambiances. `view/` : la vue 3D immersive (`scenes.js` : aquarium, espace, mur, inondation).
   - `modes.js` : la liste des petits jeux et des ambiances. `micro.js` : l'écoute du micro.
 - `server.js` : le serveur du PC.
 - `projector-app/` : l'app Android du projecteur (React Native), qui affiche la page en plein écran.
