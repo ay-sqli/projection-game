@@ -138,7 +138,11 @@
     A.endSmall = '';
     A.winner = null;
     A.confetti = null;
-    A.players.forEach(function (p) {
+    A.players.forEach(function (p, i) {
+      // Chaque manche renumérote les joueurs 1, 2, 3… dans leur ordre d'arrivée : une manette partie
+      // ne laisse pas de trou (un seul téléphone est toujours le joueur 1).
+      p.n = i + 1;
+      p.color = COLORS[i];
       p.pts = 0;
       p.latch = 0;
       p.won = false;
@@ -728,12 +732,32 @@
     connect: function (src) {
       join(String(src));
     },
+    // Seules les manettes ouvertes sont des joueurs : un joueur de téléphone absent de la liste part,
+    // et la souris du projecteur laisse sa place dès qu'un téléphone est branché.
+    prune: function (list) {
+      var gone = 0;
+      A.players.slice().forEach(function (p) {
+        var phone = /^(pad|tel)\d+$/.test(p.src);
+        if ((phone && list.indexOf(p.src) < 0) || (p.src === 'mouse' && list.length)) {
+          release(p.src);
+          gone++;
+        }
+      });
+      // Pendant l'explication ou le décompte, on relance la manche : les joueurs restants sont
+      // renumérotés tout de suite. En pleine partie, ce sera à la manche suivante.
+      if (gone && A.id && A.status === 'ready') start(A.id, A.intro > 0);
+    },
     aim: aim,
     // Souris sur l'écran du projecteur (pour essayer sans téléphone) : coordonnées de l'écran.
+    // Elle ne devient un joueur qu'au clic, et seulement quand aucun téléphone n'est branché.
     mouse: function (sx, sy, down) {
       if (!A.world) return;
       var g = A.frame && root.FRAME ? root.FRAME.toGame(A.frame, sx, sy) : [sx, sy];
-      var p = join('mouse');
+      var p = playerOf('mouse');
+      if (!p) {
+        if (!down || !A.noPad) return;
+        p = join('mouse');
+      }
       if (!p) return;
       p.x = g[0];
       p.y = g[1];

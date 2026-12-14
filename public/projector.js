@@ -148,6 +148,10 @@
   function syncPads() {
     var list = state && Array.isArray(state.padList) ? state.padList : [];
     var mode = effMode();
+    // Seules les manettes vraiment ouvertes sont des joueurs : un joueur de téléphone absent de la
+    // liste (son départ s'est perdu en route) quitte la partie.
+    GAME.prune(list);
+    if (window.ARCADE) ARCADE.prune(list);
     list.forEach(function (src) {
       if (mode === 'game') GAME.connect(src);
       else if (mode === 'arcade' && window.ARCADE) ARCADE.connect(src);

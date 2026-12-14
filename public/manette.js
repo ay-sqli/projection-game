@@ -365,6 +365,15 @@
     }
   }, 500);
 
+  // Signe de vie : sans nouvelles pendant quelques secondes, le projecteur retire ce joueur
+  // (téléphone en veille, page fermée). Au retour sur la page, on se signale tout de suite.
+  setInterval(() => {
+    if (connected) send({ t: 'ping' });
+  }, 2000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && connected) send({ t: 'ping' });
+  });
+
   // ---------- boutons du haut ----------
 
   $('pause').onclick = () => send({ t: 'gameCmd', cmd: 'pause' });

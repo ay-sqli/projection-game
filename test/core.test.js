@@ -250,6 +250,34 @@ test('manettes branchées : la liste dans l\'ordre d\'arrivée, chaque manette s
   assert.strictEqual(proj.last('state').state.app, 'home', 'le bouton Menu de la manette revient à l\'accueil');
 });
 
+test('manette muette : elle ne compte plus au bout de quelques secondes, et revient quand elle reparle', () => {
+  const host = HOSTCORE.create({ storage: memoryStorage(), version: 'v1' });
+  const proj = client();
+  host.connect(proj);
+  host.message(proj, { t: 'hello', role: 'projector', w: 1024, h: 600 });
+  const a = client();
+  const b = client();
+  const old = client(); // une ancienne page de manette, qui n'envoie pas de signe de vie
+  for (const p of [a, b, old]) {
+    host.connect(p);
+    host.message(p, { t: 'hello', role: 'pad' });
+  }
+  const [sa, sb, so] = [a, b, old].map((p) => p.last('you').src);
+  host.message(a, { t: 'ping' });
+  host.message(b, { t: 'ping' });
+  host.tick(Date.now() + 3000);
+  assert.deepStrictEqual(proj.last('state').state.padList, [sa, sb, so], 'quelques secondes sans nouvelles : rien ne bouge');
+
+  host.tick(Date.now() + 8000);
+  const st = proj.last('state').state;
+  assert.deepStrictEqual(st.padList, [so], 'les manettes muettes ne sont plus des joueurs ; l\'ancienne page reste');
+  assert.strictEqual(st.pads, 1);
+  assert.ok(proj.got.some((m) => m.t === 'input' && m.src === sb && m.gone), 'le projecteur retire leur joueur');
+
+  host.message(a, { t: 'ping' });
+  assert.deepStrictEqual(proj.last('state').state.padList, [sa, so], 'la manette qui reparle retrouve sa place');
+});
+
 test('jeux de table : chaque manette ne reçoit que sa main, et ses choix vont au projecteur', () => {
   const host = HOSTCORE.create({ storage: memoryStorage(), version: 'v1' });
   const proj = client();

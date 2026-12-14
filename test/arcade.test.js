@@ -263,6 +263,30 @@ test('manettes branchées : chacune a son joueur tout de suite, sans appuyer', (
   assert.strictEqual(A.players.length, 3, 'une manette déjà là ne compte qu\'une fois');
 });
 
+test('seules les manettes ouvertes sont des joueurs : pas de fantôme, ni de joueur souris avec un téléphone', () => {
+  const S = load();
+  const ctx = fakeContext();
+  const room = (pads) => ({ shapes: ROOM, arcade: { game: 'combat' }, game: { floor: true }, pads });
+  S.ARCADE.enter();
+  S.ARCADE.frame(ctx, 1280, 720, 1 / 30, room(0), 1);
+  const A = S.ARCADE.debug();
+  S.ARCADE.mouse(300, 300, null);
+  assert.strictEqual(A.players.length, 0, 'bouger la souris sur le projecteur ne crée pas de joueur');
+  S.ARCADE.mouse(300, 300, true);
+  assert.strictEqual(A.players.map((p) => p.src).join(' '), 'mouse', 'sans téléphone, un clic pour essayer');
+
+  // Deux anciennes connexions d'un même téléphone, et la seule vraiment ouverte.
+  ['pad1', 'pad2', 'pad3'].forEach((src) => S.ARCADE.connect(src));
+  S.ARCADE.prune(['pad3']);
+  assert.strictEqual(A.players.map((p) => p.src + ':' + p.n).join(' '), 'pad3:1', 'un seul téléphone : un seul joueur, le joueur 1');
+  S.ARCADE.frame(ctx, 1280, 720, 1 / 30, room(1), 1);
+  S.ARCADE.mouse(300, 300, true);
+  assert.strictEqual(A.players.length, 1, 'avec un téléphone branché, la souris ne devient pas un joueur');
+  S.ARCADE.setInput('gp0', 1);
+  S.ARCADE.prune(['pad3']);
+  assert.strictEqual(A.players.length, 2, 'une manette USB reste un joueur');
+});
+
 test('explication avant le jeu : elle passe seule, les manettes savent qu\'elles doivent clignoter, et on ne la revoit pas en rejouant', () => {
   const S = load();
   const ctx = fakeContext();

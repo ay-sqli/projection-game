@@ -27,6 +27,10 @@
   // Scène de la vue 3D → mode de l'écran du projecteur (les anciens modes Démo et 3D sont des scènes).
   const sceneMode = (scene) => (scene === 'lights' ? 'demo' : scene === 'furniture' ? '3d' : 'view');
   const VIEW_MODES = ['view', 'demo', '3d'];
+  // Une manette donne signe de vie toutes les 2 s. Sans nouvelles depuis plus longtemps que ça
+  // (téléphone en veille, page rechargée ou fermée sans que la connexion le dise), elle ne compte
+  // plus : son joueur quitte la partie, et revient dès que la manette reparle.
+  const PAD_TIMEOUT = 7000;
 
   // ---------- petits outils ----------
 
@@ -324,6 +328,36 @@
       const msg = { t: 'input', src: c.src, k: gone ? 0 : c.keys || 0 };
       if (gone) msg.gone = true;
       sendTo('projector', msg);
+    }
+
+    // Manettes sans nouvelles depuis PAD_TIMEOUT : leur joueur quitte la partie comme si elles
+    // étaient débranchées. Renvoie true si au moins une est partie.
+    function dropSilentPads(now) {
+      let dropped = false;
+      for (const c of clients) {
+        if (c.role !== 'pad' || c.readyState !== 1 || c.stale || !c.beats) continue;
+        if (now - (c.seen || c.since || now) <= PAD_TIMEOUT) continue;
+        c.stale = true;
+        c.keys = 0;
+        forwardInput(c, true);
+        if (c.gm) {
+          c.wasGm = true;
+          c.gm = false;
+          sendTo('projector', { t: 'gm', src: c.src, on: false });
+        }
+        dropped = true;
+      }
+      return dropped;
+    }
+
+    // Une manette muette qui reparle : elle redevient un joueur (ou le maître du jeu qu'elle était).
+    function revive(c) {
+      c.stale = false;
+      if (c.wasGm) {
+        c.wasGm = false;
+        c.gm = true;
+        sendTo('projector', { t: 'gm', src: c.src, on: true });
+      }
     }
 
     // Ce que voit une manette : le score de l'équipe, et ses vies à elle avec son numéro de joueur.
@@ -659,7 +693,7 @@
       for (const c of clients) {
         if (c.readyState !== 1) continue;
         if (c.role === 'remote') remotes++;
-        else if (c.role === 'pad') {
+        else if (c.role === 'pad' && !c.stale) {
           pads++;
           if (c.src && !c.gm) padList.push({ src: c.src, since: c.since || 0 });
         }
@@ -693,6 +727,11 @@
           }
         }
         if (!m || typeof m !== 'object') return;
+        // Tout message (même { t: 'ping' }, qui n'a rien d'autre à faire) prouve que la manette est là.
+        client.seen = Date.now();
+        if (m.t === 'ping') client.beats = true; // une ancienne page de manette n'en envoie pas : on ne la retire pas
+        const back = !!client.stale;
+        if (back) revive(client);
         const result = handle(client, m);
         // Une manette qui arrive reçoit tout de suite le score en cours.
         if (m.t === 'hello' && client.role === 'pad' && client.readyState === 1) {
@@ -700,7 +739,10 @@
           client.send(JSON.stringify({ t: 'you', src: client.src }));
           if (lastHud) client.send(JSON.stringify({ t: 'hud', hud: padHud(client), events: [] }));
         }
-        if (!result) return;
+        if (!result) {
+          if (back) broadcast(); // la manette revenue retrouve sa place dans la liste
+          return;
+        }
         if (result === 'save') {
           scheduleSave();
           recalibrate();
@@ -722,9 +764,10 @@
         appVersion = v;
         broadcast();
       },
-      // À appeler de temps en temps : prévient la télécommande quand un écran reste en retard.
-      tick() {
-        if (JSON.stringify(screensInfo()) !== lastScreens) broadcast();
+      // À appeler de temps en temps : retire les manettes muettes, et prévient la télécommande quand
+      // un écran reste en retard. now : l'heure (pour les tests).
+      tick(now) {
+        if (dropSilentPads(now || Date.now()) || JSON.stringify(screensInfo()) !== lastScreens) broadcast();
       },
       flush() {
         if (saveTimer) saveNow();

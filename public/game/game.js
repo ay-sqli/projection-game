@@ -717,7 +717,10 @@
     G.wantIntro = false;
     G.score = 0;
     G.coins = 0;
-    G.players.forEach(function (p) {
+    G.players.forEach(function (p, i) {
+      // Nouvelle partie : les joueurs sont renumérotés 1, 2, 3… dans leur ordre d'arrivée (une manette
+      // partie ne laisse pas de trou).
+      p.n = i + 1;
       p.lives = START_LIVES;
       p.out = false;
       p.wins = 0;
@@ -3221,6 +3224,13 @@
     // Une manette vient de se brancher : elle a tout de suite son joueur.
     connect: function (src) {
       joinOne(String(src));
+    },
+    // Les joueurs de téléphone dont la manette n'est plus dans la liste des manettes ouvertes partent
+    // (la manette USB et le clavier du projecteur restent).
+    prune: function (list) {
+      G.players.slice().forEach(function (p) {
+        if (p.src && /^(pad|tel)\d+$/.test(p.src) && list.indexOf(p.src) < 0) release(p.src);
+      });
     },
     enter: function () {
       Sound.unlock();

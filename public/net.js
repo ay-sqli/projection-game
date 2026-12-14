@@ -146,6 +146,9 @@
         try { peer.destroy(); } catch (e) { /* déjà fermé */ }
       }
     });
+    // Comme sur le PC : les manettes muettes (téléphone en veille, page rechargée sans que WebRTC
+    // ait vu la connexion se fermer) quittent la partie au lieu de rester des joueurs fantômes.
+    setInterval(function () { host.tick(); }, 1500);
     peerId = lsGet(ID_KEY);
     if (!peerId) {
       peerId = newId();
