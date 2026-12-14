@@ -28,6 +28,9 @@
     frame: null,
     players: [],
     status: 'ready', // ready, play, end
+    intro: 0, // secondes d'explication qui restent avant le décompte (0 : pas d'explication)
+    introMax: 0,
+    wantIntro: true,
     paused: false,
     timer: 0,
     left: 0, // temps restant de la manche
@@ -104,13 +107,24 @@
       A.u = A.world.u;
       A.terrain = null;
     }
-    if (id !== A.id || changed) start(id);
+    // L'explication passe quand on change de jeu ou qu'on revient aux petits jeux, pas quand on rejoue.
+    if (id !== A.id || changed) start(id, id !== A.id || A.wantIntro);
   }
 
   // ---------- manches ----------
 
-  function start(id) {
+  // Le temps de lire l'explication : plus elle est longue, plus elle reste (on peut la passer avec Tir).
+  function introLength(id) {
+    var info = MODES.ARCADE[id];
+    return info ? Math.min(16, 7 + (info.hint || '').length / 30) : 0;
+  }
+
+  function start(id, intro) {
     A.paused = false;
+    A.wantIntro = false;
+    A.intro = intro ? introLength(id) : 0;
+    A.introMax = A.intro;
+    A.introAt = Date.now();
     A.id = id;
     A.game = games[id] || null;
     A.parts = [];
@@ -188,6 +202,12 @@
       var pressed = p.latch;
       p.latch = 0;
       if (!pressed) continue;
+      if (A.intro > 0) {
+        // N'importe quel joueur passe l'explication (pas dans la première seconde : un appui en trop).
+        var waited = A.introMax - A.intro > 0.8 || Date.now() - A.introAt > 800; // même si l'écran rame
+        if (waited && (pressed & (KEY.FIRE | KEY.JUMP))) A.intro = 0;
+        continue;
+      }
       if (A.status === 'end') {
         if (A.timer <= 0 && (pressed & (KEY.FIRE | KEY.JUMP))) restart();
         continue;
@@ -197,7 +217,9 @@
         if (pressed & KEY.JUMP) A.game.press(A, p, KEY.JUMP);
       }
     }
-    if (A.status === 'ready') {
+    if (A.status === 'ready' && A.intro > 0) {
+      A.intro = Math.max(0, A.intro - dt);
+    } else if (A.status === 'ready') {
       A.timer -= dt;
       if (A.timer <= 0) A.status = 'play';
     } else if (A.status === 'play') {
@@ -382,6 +404,9 @@
     var info = MODES.ARCADE[A.id];
     if (!A.world || !A.game) {
       big = 'Petit jeu indisponible';
+    } else if (A.intro > 0) {
+      drawIntro(c, u, info);
+      return;
     } else if (A.status === 'ready') {
       big = info ? info.icon + ' ' + info.label : '';
       small = info ? info.hint : '';
@@ -534,6 +559,19 @@
     c.restore();
   }
 
+  // ---------- l'explication avant le jeu : la règle, les boutons, et la couleur de chaque joueur ----------
+
+  function drawIntro(c, u, info) {
+    if (!K || !K.intro) return;
+    var moves = info.pad === 'aim' ? '🎯 Vise en glissant le doigt' : '◀ ▶ pour bouger';
+    K.intro(c, {
+      W: A.W, H: A.H, u: u, t: A.t, left: A.intro, max: A.introMax,
+      icon: info.icon, label: info.label, sub: info.sub, hint: info.hint,
+      controls: moves + '   ·   Tir : ' + (info.a || 'Tir') + '   ·   Saut : ' + (info.b || 'Saut'),
+      players: A.players
+    });
+  }
+
   function drawPadQr(c, u) {
     var im = A.padQr;
     if (!im || !im.complete || !im.naturalWidth) return;
@@ -549,9 +587,9 @@
 
   function hud() {
     return {
-      coins: 0, score: A.players.reduce(function (s, p) { return s + p.pts; }, 0), level: A.round, status: A.status === 'end' ? 'over' : A.status,
+      coins: 0, score: A.players.reduce(function (s, p) { return s + p.pts; }, 0), level: A.round, status: A.intro > 0 ? 'intro' : A.status === 'end' ? 'over' : A.status,
       mode: 'arcade',
-      msg: A.status === 'end' ? (A.winner ? '🏆 ' + winnerName() + ' a gagné ! ' : '') + 'Appuie sur Tir pour rejouer.' : A.game && A.game.padMsg ? A.game.padMsg(A) : '',
+      msg: A.intro > 0 && MODES.ARCADE[A.id] ? MODES.ARCADE[A.id].hint : A.status === 'end' ? (A.winner ? '🏆 ' + winnerName() + ' a gagné ! ' : '') + 'Appuie sur Tir pour rejouer.' : A.game && A.game.padMsg ? A.game.padMsg(A) : '',
       players: A.players.map(function (p) {
         // Un jeu peut donner une manette différente à un joueur (le piégeur vise, les autres courent).
         var own = A.game && A.game.padFor ? A.game.padFor(A, p) : null;
@@ -602,6 +640,7 @@
       }
     },
     enter: function () {
+      A.wantIntro = true;
       if (Sound) {
         Sound.unlock();
         Sound.loopsOn(true);

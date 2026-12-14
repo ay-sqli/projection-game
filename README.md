@@ -38,6 +38,7 @@ Pour essayer la version sans PC en local, comme sur GitHub Pages : `npm run page
 
 - Chaque téléphone qui ouvre la manette, chaque manette branchée au projecteur et le clavier sont des manettes à part.
 - Chaque téléphone manette branché devient tout seul un joueur, dans l'ordre d'arrivée (Joueur 1 à 4) : le nombre de joueurs de la partie suit les manettes connectées. La manette affiche son numéro et une bande de sa couleur. Une manette branchée au projecteur rejoint en appuyant sur un bouton. Chaque joueur a sa couleur et son repère (J1 à J4) au-dessus de la tête, et ses propres cœurs ; le score est commun.
+- Avant chaque jeu (petits jeux et jeu de plateformes), une explication montre la règle, les boutons et la carte de chaque joueur ; pendant ce temps, chaque manette clignote de la couleur de son joueur avec « Joueur N » en grand. Elle passe seule après quelques secondes, ou tout de suite avec Tir. On ne la revoit pas quand on rejoue au même jeu.
 - À l'accueil, la manette choisit le jeu (◀ ▶ puis Tir). En partie, « ☰ Menu » (deux appuis) quitte la partie et revient à l'accueil.
 - Un joueur sans cœur est KO jusqu'au niveau suivant. La partie s'arrête quand tous les joueurs sont KO.
 - Pour inviter un ami, touche « + Joueur » sur la manette : il scanne le QR code affiché sur ton téléphone.

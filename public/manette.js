@@ -30,6 +30,7 @@
   };
   let wonBefore = false;
   let mySrc = '';
+  let introBefore = false;
   const vibrate = (pattern) => {
     // Le navigateur refuse de vibrer tant que l'écran n'a pas été touché une première fois.
     const active = !navigator.userActivation || navigator.userActivation.hasBeenActive;
@@ -102,7 +103,7 @@
     $('conn').classList.toggle('on', connected);
     $('conn').setAttribute('aria-label', connected ? 'Connecté' : 'Déconnecté');
     const inGame = !!state && state.app === 'game' && state.mode === 'game';
-    const inArcade = !!state && state.mode === 'arcade';
+    const inArcade = !!state && state.mode === 'arcade' && state.app === 'arcade';
     const arcade = inArcade && window.MODES ? MODES.ARCADE[(state.arcade && state.arcade.game) || 'lampe'] : null;
     // À l'accueil, la manette sert à choisir dans le menu : pas de bandeau par-dessus.
     $('banner').hidden = !connected || !state || inGame || inArcade || (state.app || 'home') === 'home';
@@ -152,6 +153,12 @@
     $('player').setAttribute('aria-label', 'Tu es le joueur ' + badge);
     document.documentElement.style.setProperty('--me', badge ? COLORS[badge - 1] : '');
     document.body.classList.toggle('hasMe', !!badge);
+    // Explication avant un petit jeu : la manette clignote de sa couleur, avec son numéro en grand.
+    const introNow = (inArcade || inGame) && h.status === 'intro' && !!badge;
+    document.body.classList.toggle('introFlash', introNow);
+    $('flashName').textContent = 'Joueur ' + badge;
+    if (introNow && !introBefore) vibrate([60, 80, 60]);
+    introBefore = introNow;
     const hearts = $('hearts');
     hearts.textContent = '';
     // Contre les amis et dans les petits jeux, pas de cœurs : des étoiles ou des points.
@@ -190,6 +197,7 @@
     if (!connected) msg = NET.problem('pad') || 'Connexion au projecteur…';
     else if (atHome) msg = 'Menu : ◀ ▶ pour choisir, Tir pour lancer.';
     else if (layout === 'gm') msg = 'Maître du jeu : choisis un piège, puis touche la carte pour le poser.';
+    else if ((inArcade || inGame) && h.status === 'intro') msg = 'Tu es le joueur ' + badge + ' ! ' + (h.msg || (arcade ? arcade.hint : '')) + ' Appuie sur Tir pour passer.';
     else if (inArcade && arcade && h.status === 'over' && h.won) msg = '🏆 Tu as gagné ! Bravo ! Appuie sur Tir pour rejouer.';
     else if (inArcade && arcade) msg = h.msg || arcade.label + ' : ' + arcade.hint;
     else if (inGame && h.full) msg = 'La partie est complète : 4 joueurs jouent déjà.';

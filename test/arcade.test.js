@@ -130,6 +130,7 @@ test('combat : seul, on affronte l\'ordinateur, et les coups font perdre de la v
     S.ARCADE.setInput('p1', m);
     S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
     if (foe) lowest = Math.min(lowest, foe.hp);
+    if (A.status === 'end') break; // combat gagné : on ne relance pas une partie
   }
   const fighters = A.game.state.fighters;
   assert.strictEqual(fighters.length, 2);
@@ -150,8 +151,13 @@ test('combat : à deux, on attend le joueur 2, puis pas d\'ordinateur', () => {
       S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
     }
   };
-  run(3, { p1: () => 0 });
+  // L'explication du jeu d'abord : J1 la passe avec Tir.
+  run(1.5, { p1: () => 0 });
   const A = S.ARCADE.debug();
+  assert.ok(A.intro > 0, 'l\'explication est affichée');
+  run(0.3, { p1: (k) => (k < 3 ? 8 : 0) });
+  assert.strictEqual(A.intro, 0, 'Tir passe l\'explication');
+  run(3, { p1: () => 0 });
   const st = A.game.state;
   assert.strictEqual(st.step, 'mode');
   // J1 passe sur « contre un joueur 2 » et valide.
@@ -255,4 +261,28 @@ test('manettes branchées : chacune a son joueur tout de suite, sans appuyer', (
   assert.strictEqual(A.players.map((p) => p.src + ':' + p.n).join(' '), 'pad1:1 pad2:2 pad3:3');
   S.ARCADE.connect('pad2');
   assert.strictEqual(A.players.length, 3, 'une manette déjà là ne compte qu\'une fois');
+});
+
+test('explication avant le jeu : elle passe seule, les manettes savent qu\'elles doivent clignoter, et on ne la revoit pas en rejouant', () => {
+  const S = load();
+  const ctx = fakeContext();
+  const state = { shapes: ROOM, arcade: { game: 'quiz' }, game: { floor: true }, pads: 2 };
+  S.ARCADE.enter();
+  S.ARCADE.connect('pad1');
+  S.ARCADE.connect('pad2');
+  let hud = null;
+  S.ARCADE.onHud = (h) => { hud = h; };
+  S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
+  const A = S.ARCADE.debug();
+  assert.ok(A.intro > 5, 'le temps de lire');
+  for (let t = 0; t < 1; t += 1 / 30) S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
+  assert.strictEqual(hud.status, 'intro', 'les manettes clignotent');
+  assert.ok(hud.msg.length > 20, 'la règle arrive aussi sur la manette');
+  for (let t = 0; t < 20; t += 1 / 30) S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
+  assert.strictEqual(A.intro, 0, 'elle passe toute seule');
+  assert.strictEqual(A.status, 'play');
+  S.ARCADE.command('restart');
+  assert.strictEqual(A.intro, 0, 'pas d\'explication quand on rejoue');
+  S.ARCADE.frame(ctx, 1280, 720, 1 / 30, Object.assign({}, state, { arcade: { game: 'serpent' } }), 1);
+  assert.ok(A.intro > 0, 'un autre jeu : nouvelle explication');
 });

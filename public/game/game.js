@@ -470,6 +470,8 @@
     view: null, // canvas où le jeu est dessiné à plat avant d'être posé sur les cadres
     viewCtx: null,
     settings: WORLD.cleanSettings(null),
+    intro: 0, // secondes d'explication qui restent avant de jouer
+    introMax: 0,
     world: null,
     geoKey: '',
     decoKey: '',
@@ -674,6 +676,14 @@
     G.dpr = dpr;
     G.settings = WORLD.cleanSettings(state.game);
     Sound.setPrefs(G.settings);
+    // Nouvelles règles choisies sur la télécommande : on les explique avant de jouer.
+    if (G.introMode !== undefined && G.settings.mode !== G.introMode) {
+      if (G.intro <= 0) {
+        G.intro = G.introMax = 9;
+        G.introAt = Date.now();
+      }
+      G.introMode = G.settings.mode;
+    }
     var all = state.shapes || [];
     // Avec des cadres de jeu, le terrain est ramené à plat dans la bande des cadres : un seul monde,
     // que le héros parcourt librement d'un cadre à l'autre.
@@ -698,6 +708,13 @@
   }
 
   function newGame() {
+    // L'explication quand on arrive dans le jeu ou qu'on change de règles, pas quand on rejoue.
+    if (G.wantIntro || G.introMode !== G.settings.mode) {
+      G.intro = G.introMax = 9;
+      G.introAt = Date.now();
+      G.introMode = G.settings.mode;
+    }
+    G.wantIntro = false;
     G.score = 0;
     G.coins = 0;
     G.players.forEach(function (p) {
@@ -823,6 +840,12 @@
     });
     var any = 0;
     Object.keys(pressed).forEach(function (k) { any |= pressed[k]; });
+    if (G.intro > 0) {
+      var waited = G.introMax - G.intro > 0.8 || Date.now() - (G.introAt || 0) > 800; // même si l'écran rame
+      if (waited && (any & (KEY.JUMP | KEY.FIRE))) G.intro = 0;
+      else G.intro = Math.max(0, G.intro - dt);
+      return;
+    }
     if (G.status === 'pause' || G.status === 'empty' || !G.world) return;
     G.shake = Math.max(0, (G.shake || 0) - dt);
     call('always', dt);
@@ -2855,7 +2878,109 @@
     text(c, 'Niveau ' + G.level, G.W - pad, pad + 0.8 * u, 0.34 * u, 'right', '#fff4c2');
   }
 
+  // ---------- l'explication avant de jouer (aussi utilisée par les petits jeux) ----------
+
+  // Coupe un texte en lignes d'au plus n caractères, sans couper les mots.
+  function wrapLines(str, n) {
+    var words = String(str || '').split(' ');
+    var lines = [];
+    var cur = '';
+    for (var i = 0; i < words.length; i++) {
+      var next = cur ? cur + ' ' + words[i] : words[i];
+      if (next.length > n && cur) {
+        lines.push(cur);
+        cur = words[i];
+      } else cur = next;
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  }
+
+  // o : { W, H, u, t, left, max, icon, label, sub, hint, controls, players: [{ n, color }] }.
+  // Les cartes des joueurs clignotent deux fois par seconde, au rythme de leurs manettes.
+  function drawIntro(c, o) {
+    var cx = o.W / 2;
+    var i;
+    // Tout tient dans la zone de jeu, même basse : la taille suit la place disponible.
+    var u = o.u;
+    var lines = [];
+    for (var pass = 0; pass < 2; pass++) {
+      var width = Math.min(o.W * 0.86, 22 * u);
+      lines = wrapLines(o.hint, Math.max(18, Math.floor(width / (0.4 * u * 0.52))));
+      u = Math.min(o.u, o.H / (7.6 + 0.52 * lines.length), o.W / 14);
+    }
+    var total = 7.2 + 0.52 * lines.length;
+    var y = Math.max(0.2 * u, (o.H - total * u) / 2);
+    c.save();
+    c.fillStyle = 'rgba(8,6,24,0.95)';
+    c.fillRect(0, 0, o.W, o.H);
+    c.globalAlpha = Math.min(1, (o.max - o.left) * 3);
+    if (o.icon) text(c, o.icon, cx, y + 0.6 * u, 1 * u, 'center', '#ffffff');
+    text(c, o.label, cx, y + 1.65 * u, Math.min(0.9 * u, o.W / (o.label.length * 0.8)), 'center', '#ffd426', true);
+    if (o.sub) text(c, o.sub, cx, y + 2.35 * u, 0.34 * u, 'center', '#5ff2ff');
+    y += 3.1 * u;
+    for (i = 0; i < lines.length; i++) text(c, lines[i], cx, y + i * 0.52 * u, 0.4 * u, 'center', '#fff4c2');
+    y += lines.length * 0.52 * u + 0.25 * u;
+    if (o.controls) text(c, o.controls, cx, y, Math.min(0.32 * u, o.W / (o.controls.length * 0.55)), 'center', '#ffffff');
+    y += 0.95 * u;
+    var list = (o.players || []).filter(function (p) { return p.n; });
+    if (list.length) {
+      var cw = Math.min(3 * u, (o.W * 0.86) / list.length);
+      var x0 = cx - (list.length * cw) / 2;
+      var on = Math.floor(o.t * 4) % 2 === 0;
+      for (i = 0; i < list.length; i++) {
+        var p = list[i];
+        var color = p.color || PLAYER_COLORS[p.n - 1];
+        var bx = x0 + i * cw + 0.1 * u;
+        c.fillStyle = on ? color : 'rgba(255,255,255,0.08)';
+        c.strokeStyle = color;
+        c.lineWidth = Math.max(2, 0.06 * u);
+        c.fillRect(bx, y - 0.38 * u, cw - 0.2 * u, 0.76 * u);
+        c.strokeRect(bx, y - 0.38 * u, cw - 0.2 * u, 0.76 * u);
+        text(c, 'Joueur ' + p.n, bx + (cw - 0.2 * u) / 2, y + 0.02 * u, 0.34 * u, 'center', on ? '#1a1030' : color, true);
+      }
+      text(c, 'Ta manette clignote de ta couleur', cx, y + 0.7 * u, 0.26 * u, 'center', '#c9c2ff');
+    } else {
+      text(c, 'Ouvre la manette sur ton téléphone pour jouer', cx, y, 0.32 * u, 'center', '#ff8a8a');
+    }
+    y += 1.4 * u;
+    var bw = Math.min(o.W * 0.5, 10 * u);
+    c.fillStyle = 'rgba(255,255,255,0.15)';
+    c.fillRect(cx - bw / 2, y + 0.35 * u, bw, 0.12 * u);
+    c.fillStyle = '#5ff2ff';
+    c.fillRect(cx - bw / 2, y + 0.35 * u, (bw * o.left) / (o.max || 1), 0.12 * u);
+    c.globalAlpha = 0.65 + 0.35 * Math.sin(o.t * 5);
+    text(c, 'Appuie sur Tir pour passer', cx, y, 0.32 * u, 'center', '#ffffff');
+    c.restore();
+  }
+
+  // La règle de chaque mode, et ses boutons.
+  var MODE_HINTS = {
+    aventure: 'On joue ensemble : sautez de meuble en meuble jusqu\'au drapeau, ramassez les pièces et évitez les loups. Tous les 4 niveaux, un boss garde le coin.',
+    course: 'Course au drapeau : le premier qui touche le drapeau gagne la manche.',
+    loup: 'Le loup touche un autre joueur pour lui passer le rôle. À la fin du temps, celui qui est le loup a perdu.',
+    lave: 'Les meubles rougissent puis brûlent : saute vite sur un autre ! Le dernier debout gagne.',
+    roi: 'Reste seul sur la forme couronnée pour marquer : 20 secondes pour gagner.'
+  };
+
+  function introInfo() {
+    var mode = G.settings.mode;
+    return {
+      icon: mode === 'aventure' ? '🏁' : '⚔️', label: WORLD.GAME_MODE_LABELS[mode] || 'Jeu',
+      sub: mode === 'aventure' ? 'Tous ensemble' : 'Chacun pour soi', hint: MODE_HINTS[mode] || ''
+    };
+  }
+
   function drawMessage(c, u) {
+    if (G.intro > 0) {
+      var info = introInfo();
+      drawIntro(c, {
+        W: G.W, H: G.H, u: u, t: G.t, left: G.intro, max: G.introMax, icon: info.icon, label: info.label, sub: info.sub,
+        hint: info.hint, controls: '◀ ▶ pour courir   ·   Saut pour sauter   ·   Tir pour lancer une boule',
+        players: G.players.map(function (p) { return { n: p.n, color: PLAYER_COLORS[p.n - 1] }; })
+      });
+      return;
+    }
     var big = null;
     var small = null;
     var alpha = 1;
@@ -3034,7 +3159,8 @@
 
   function hud() {
     var h = {
-      coins: G.coins, score: G.score, level: G.level, status: G.status, time: G.timeName, mode: G.settings.mode, msg: '',
+      coins: G.coins, score: G.score, level: G.level, status: G.intro > 0 ? 'intro' : G.status, time: G.timeName, mode: G.settings.mode,
+      msg: G.intro > 0 ? MODE_HINTS[G.settings.mode] || '' : '',
       players: G.players.map(function (p) {
         return { n: p.n, src: p.src || '', lives: p.lives, out: p.out, pts: p.wins || 0, tag: !!p.tag };
       })
@@ -3100,6 +3226,7 @@
       Sound.unlock();
       Sound.music(true);
       G.paused = false;
+      G.wantIntro = true;
       newGame();
     },
     leave: function () {
@@ -3150,7 +3277,7 @@
     text: text, drawFrame: drawFrame, has: has, img: img, theme: theme, toast: toast, emit: emit,
     defeat: defeat, makeWolf: makeWolf, makeEagle: makeEagle, heroSheet: heroSheet,
     pathPoly: pathPoly, walkChain: walkChain, offsetChain: offsetChain, star: star, drawCoin: drawCoin, drawHeart: drawHeart,
-    drawHero: drawHero
+    drawHero: drawHero, intro: drawIntro
   };
 
   root.GAME = GAME;

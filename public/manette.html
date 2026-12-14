@@ -213,6 +213,16 @@
     #gmSide { width: auto; }
     #aimSide { flex-direction: row; }
   }
+  /* Avant un petit jeu, la manette clignote de la couleur du joueur : chacun sait qui il est. */
+  #flash { position: fixed; inset: 0; z-index: 5; pointer-events: none; display: none; align-items: center; justify-content: center; }
+  #flash::before { content: ''; position: absolute; inset: 0; background: var(--me); opacity: 0; animation: padFlash 0.5s steps(1) infinite; }
+  #flash span {
+    position: relative; padding: 6px 18px 4px; border: 3px solid var(--ink); border-radius: 12px; background: var(--me);
+    font: 900 clamp(26px, 9vmin, 64px)/1 var(--font-display); color: var(--ink); box-shadow: 0 4px 0 var(--ink);
+  }
+  body.introFlash #flash { display: flex; }
+  @keyframes padFlash { 0% { opacity: 0.55; } 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { #flash::before { animation: none; opacity: 0.3; } }
 </style>
 </head>
 <body>
@@ -239,6 +249,7 @@
     <button id="fs" aria-label="Plein écran">⛶</button>
   </div>
 </header>
+<div id="flash" aria-hidden="true"><span id="flashName"></span></div>
 <p id="turn">Tourne le téléphone à l'horizontale pour jouer plus confortablement.</p>
 <main class="deck">
   <div id="move" aria-label="Glisse le pouce à gauche ou à droite pour courir">
