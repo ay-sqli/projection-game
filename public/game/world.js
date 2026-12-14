@@ -47,7 +47,9 @@
   }
 
   // Réglages communs du jeu, sauvegardés avec le profil.
-  var DEFAULT_SETTINGS = { size: 'm', floor: false, birds: true, music: true, sfx: true };
+  var DEFAULT_SETTINGS = { size: 'm', floor: false, birds: true, music: true, sfx: true, time: 'auto' };
+  // Moment de la journée : « auto » change à chaque niveau (jour, après-midi, fin de journée, nuit).
+  var TIMES = ['auto', 'day', 'afternoon', 'sunset', 'night'];
   var BOOL_SETTINGS = ['floor', 'birds', 'music', 'sfx'];
 
   function cleanSettings(s) {
@@ -55,6 +57,7 @@
     for (var k in DEFAULT_SETTINGS) if (DEFAULT_SETTINGS.hasOwnProperty(k)) out[k] = DEFAULT_SETTINGS[k];
     if (s && typeof s === 'object') {
       if (SIZES.hasOwnProperty(s.size)) out.size = s.size;
+      if (TIMES.indexOf(s.time) >= 0) out.time = s.time;
       for (var i = 0; i < BOOL_SETTINGS.length; i++) {
         if (typeof s[BOOL_SETTINGS[i]] === 'boolean') out[BOOL_SETTINGS[i]] = s[BOOL_SETTINGS[i]];
       }
@@ -549,6 +552,7 @@
     SOLID: SOLID,
     SIZES: SIZES,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+    TIMES: TIMES,
     G: G,
     defaultShapeGame: defaultShapeGame,
     cleanShapeGame: cleanShapeGame,

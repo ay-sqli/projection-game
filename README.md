@@ -2,7 +2,7 @@
 
 Projection mapping dans une pièce avec un mini-projecteur. Les repères sont posés à la main depuis un téléphone, directement sur le mur, puis l'app s'en sert pour deux choses :
 
-- **Jeu** : un jeu de plateforme 2D dont le terrain est fait des formes posées sur le mur. On joue avec une page « manette » sur le téléphone, une manette PS4 ou le clavier.
+- **Jeu** : un jeu de plateforme 2D dont le terrain est fait des formes posées sur le mur. On y joue de 1 à 4 joueurs, chacun avec son téléphone (page « manette »), une manette branchée ou le clavier. Le jeu passe par le jour, l'après-midi, la fin de journée et la nuit, chacun avec son ciel, ses couleurs et ses sons.
 - **Vue 3D immersive** : des scènes en anamorphose sur un coin de pièce, calculées pour la place du spectateur. Par exemple un cube qui flotte devant le coin, ou le coin qui s'ouvre sur une salle derrière le mur.
 
 ## Utiliser l'app
@@ -31,6 +31,17 @@ Pour essayer la version sans PC en local, comme sur GitHub Pages : `npm run page
 2. En mode **Calage**, touche « ▢ + Cadre » et glisse ses 4 coins sur un pan de mur. Pour un coin de pièce, pose un cadre sur chaque mur.
 3. Pour le jeu, ajoute les formes du terrain avec « + Forme », puis choisis leur matière en mode Jeu.
 4. Pour la vue 3D, choisis une scène et touche « Régler mon point de vue » : déplace ton œil sur le plan vu de dessus jusqu'à ce que l'illusion soit juste depuis ta place.
+
+## Jouer à plusieurs
+
+- Chaque téléphone qui ouvre la manette, chaque manette branchée au projecteur et le clavier sont des manettes à part.
+- Une manette rejoint la partie en appuyant sur un bouton, jusqu'à 4 joueurs. Chaque joueur a sa couleur et son repère (J1 à J4) au-dessus de la tête, et ses propres cœurs ; le score est commun.
+- Un joueur sans cœur est KO jusqu'au niveau suivant. La partie s'arrête quand tous les joueurs sont KO.
+- Pour inviter un ami, touche « + Joueur » sur la manette : il scanne le QR code affiché sur ton téléphone.
+
+## Moments de la journée
+
+Dans la télécommande, en mode Jeu, « Moment de la journée » choisit l'ambiance : Jour, Après-midi, Fin de journée ou Nuit. Avec « Auto », chaque niveau passe au moment suivant. Chaque moment a son ciel (soleil, coucher de soleil ou lune et étoiles), la couleur du terrain et de l'eau, ses lucioles le soir, sa musique et son ambiance sonore (oiseaux, cigales, grillons, hibou).
 
 ## Organisation du code
 

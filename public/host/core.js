@@ -463,6 +463,7 @@
         case 'gameSet': {
           const next = Object.assign({}, state.game);
           if (typeof m.size === 'string') next.size = m.size;
+          if (typeof m.time === 'string') next.time = m.time;
           for (const k of ['floor', 'birds', 'music', 'sfx']) if (typeof m[k] === 'boolean') next[k] = m[k];
           state.game = WORLD.cleanSettings(next);
           return 'save';

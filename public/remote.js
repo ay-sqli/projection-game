@@ -230,6 +230,9 @@
     document.querySelectorAll('#sizeSeg button').forEach((b) => {
       b.onclick = () => send({ t: 'gameSet', size: b.dataset.size });
     });
+    document.querySelectorAll('#timeSeg button').forEach((b) => {
+      b.onclick = () => send({ t: 'gameSet', time: b.dataset.time });
+    });
   }
 
   function renderWorld(s) {
@@ -250,6 +253,7 @@
     const settings = WORLD.cleanSettings(state.game);
     document.querySelectorAll('#gameToggles button').forEach((b) => b.classList.toggle('on', !!settings[b.dataset.key]));
     document.querySelectorAll('#sizeSeg button').forEach((b) => b.classList.toggle('on', settings.size === b.dataset.size));
+    document.querySelectorAll('#timeSeg button').forEach((b) => b.classList.toggle('on', settings.time === b.dataset.time));
   }
 
   // ---------- vue 3D : scène, place de l'œil ----------

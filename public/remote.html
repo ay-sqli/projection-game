@@ -43,6 +43,9 @@
   .seg button + button { border-left: none; }
   .seg button:first-child { border-radius: 12px 0 0 12px; }
   .seg button:last-child { border-radius: 0 12px 12px 0; }
+  .seg.wrap { width: 100%; }
+  .seg.wrap button { flex: 1; min-width: 0; padding: 0 4px; font-size: 14px; }
+  #timeHint { margin: 6px 0 10px; color: var(--dim); font-size: 13px; }
 
   #warn { margin: 0; padding: 10px 12px; border-radius: 12px; background: #3a2608; border: 1px solid var(--amber); color: #ffd58a; font-size: 14px; }
   #warn[hidden] { display: none; }
@@ -218,6 +221,17 @@
       <button data-size="l">Grand</button>
     </div>
   </div>
+  <div class="row">
+    <span class="grow">Moment de la journée</span>
+  </div>
+  <div class="seg wrap" id="timeSeg" role="group" aria-label="Moment de la journée">
+    <button data-time="auto">Auto</button>
+    <button data-time="day">Jour</button>
+    <button data-time="afternoon">Après-midi</button>
+    <button data-time="sunset">Fin de journée</button>
+    <button data-time="night">Nuit</button>
+  </div>
+  <p class="hint" id="timeHint">Auto : chaque niveau change de moment, du jour à la nuit.</p>
   <div id="gameToggles" class="grid"></div>
   <div class="row">
     <a id="openPad" class="btnlink" href="manette">Ouvrir la manette</a>

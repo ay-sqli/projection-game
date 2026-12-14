@@ -203,4 +203,7 @@ test('nettoyage des réglages et des matières reçus du réseau', () => {
   assert.strictEqual(s.size, 'm');
   assert.strictEqual(s.floor, false);
   assert.strictEqual(s.birds, false);
+  assert.strictEqual(s.time, 'auto', 'moment de la journée : auto par défaut');
+  assert.strictEqual(WORLD.cleanSettings({ time: 'night' }).time, 'night');
+  assert.strictEqual(WORLD.cleanSettings({ time: 'minuit' }).time, 'auto', 'moment inconnu refusé');
 });

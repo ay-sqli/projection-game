@@ -84,9 +84,13 @@
     var master = null;
     var buffers = {};
     var opts = {};
-    var musicNode = null;
+    var loading = {};
+    var musicNode = null; // { src, gain, name }
+    var ambNode = null;
+    var musicName = 'music'; // musique du moment de la journée
+    var ambName = null; // ambiance du moment (oiseaux, cigales, grillons…)
     var prefs = { sfx: true, music: true };
-    var wantMusic = false;
+    var wantMusic = false; // vrai pendant la partie
 
     function init() {
       if (ctx) return;
@@ -102,17 +106,25 @@
         var list;
         try { list = JSON.parse(xhr.responseText); } catch (e) { return; }
         Object.keys(list).forEach(function (name) {
-          // Chaque entrée est un nom de fichier, ou { file, vol, start, end, loopEnd }.
+          // Chaque entrée est un nom de fichier, ou { file, vol, start, end, loopEnd, lazy }.
+          // « lazy » : chargé seulement quand on en a besoin (musiques et ambiances des autres moments).
           var o = typeof list[name] === 'string' ? { file: list[name] } : list[name];
           if (!o || !o.file) return;
           opts[name] = o;
-          load(name, o.file);
+          if (!o.lazy) load(name, o.file);
         });
+        updateMusic();
       };
       xhr.send();
     }
 
+    function need(name) {
+      if (!ctx || !name || buffers[name] || loading[name] || !opts[name]) return;
+      load(name, opts[name].file);
+    }
+
     function load(name, file) {
+      loading[name] = true;
       var xhr = new XMLHttpRequest();
       xhr.open('GET', 'game/sounds/' + encodeURIComponent(file));
       xhr.responseType = 'arraybuffer';
@@ -120,7 +132,7 @@
         if (xhr.status !== 200) return;
         ctx.decodeAudioData(xhr.response, function (buf) {
           buffers[name] = buf;
-          if (name === 'music') updateMusic();
+          updateMusic();
         }, function () {});
       };
       xhr.send();
@@ -219,30 +231,60 @@
         src.start(t0, start, end - start);
         return;
       }
+      need(name); // son chargé à la demande : il jouera la prochaine fois
       if (SYNTH[name]) SYNTH[name]();
     }
 
+    // Une boucle (musique ou ambiance) qui arrive en fondu.
+    function loopNode(name, defVol) {
+      var o = opts[name] || {};
+      var buf = buffers[name];
+      var src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      if (o.loopEnd > 0 && o.loopEnd < buf.duration) {
+        src.loopStart = o.loopStart > 0 && o.loopStart < o.loopEnd ? o.loopStart : 0;
+        src.loopEnd = o.loopEnd;
+      }
+      var g = ctx.createGain();
+      var vol = typeof o.vol === 'number' ? o.vol : defVol;
+      var t = ctx.currentTime;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + 1.2);
+      src.connect(g);
+      g.connect(master);
+      src.start();
+      return { src: src, gain: g, name: name };
+    }
+
+    function fadeOut(node) {
+      try {
+        var t = ctx.currentTime;
+        node.gain.gain.cancelScheduledValues(t);
+        node.gain.gain.setValueAtTime(node.gain.gain.value, t);
+        node.gain.gain.linearRampToValueAtTime(0.0001, t + 1.2);
+        node.src.stop(t + 1.3);
+      } catch (e) { /* déjà arrêtée */ }
+    }
+
     function updateMusic() {
-      var on = wantMusic && prefs.music && running() && !!buffers.music;
-      if (on && !musicNode) {
-        var mo = opts.music || {};
-        var src = ctx.createBufferSource();
-        src.buffer = buffers.music;
-        src.loop = true;
-        if (mo.loopEnd > 0 && mo.loopEnd < buffers.music.duration) {
-          src.loopStart = mo.loopStart > 0 && mo.loopStart < mo.loopEnd ? mo.loopStart : 0;
-          src.loopEnd = mo.loopEnd;
-        }
-        var g = ctx.createGain();
-        g.gain.value = typeof mo.vol === 'number' ? mo.vol : 0.3;
-        src.connect(g);
-        g.connect(master);
-        src.start();
-        musicNode = src;
-      } else if (!on && musicNode) {
-        try { musicNode.stop(); } catch (e) { /* déjà arrêtée */ }
+      if (!ctx) return;
+      if (wantMusic && prefs.music) need(musicName);
+      var on = wantMusic && prefs.music && running() && !!buffers[musicName];
+      if (musicNode && (!on || musicNode.name !== musicName)) {
+        fadeOut(musicNode);
         musicNode = null;
       }
+      if (on && !musicNode) musicNode = loopNode(musicName, 0.3);
+      // L'ambiance du moment suit le réglage des bruitages.
+      var amb = wantMusic && prefs.sfx ? ambName : null;
+      if (amb) need(amb);
+      var ambOn = !!amb && running() && !!buffers[amb];
+      if (ambNode && (!ambOn || ambNode.name !== amb)) {
+        fadeOut(ambNode);
+        ambNode = null;
+      }
+      if (ambOn && !ambNode) ambNode = loopNode(amb, 0.25);
     }
 
     return {
@@ -258,9 +300,82 @@
         prefs.sfx = s.sfx;
         prefs.music = s.music;
         updateMusic();
+      },
+      // Musique et ambiance du moment de la journée ; elles changent en fondu.
+      setTheme: function (music, amb) {
+        musicName = music || 'music';
+        ambName = amb || null;
+        updateMusic();
       }
     };
   })();
+
+  // ---------- moments de la journée ----------
+  // Chaque moment a son ciel, son soleil ou sa lune, ses nuages, la couleur du terrain et de l'eau,
+  // ses petites bêtes (oiseaux, lucioles), sa musique et son ambiance sonore.
+
+  var TIME_ORDER = ['day', 'afternoon', 'sunset', 'night'];
+  var TIMES = {
+    day: {
+      label: 'Jour',
+      sky: [[0, '#3aa6f2'], [0.6, '#8fd2fb'], [1, '#d4f0ff']],
+      sun: { x: 0.86, y: 0.15, r: 0.55, color: '#fff6cf', glow: '255,245,200' },
+      hills: ['rgba(140,200,190,0.35)', 'rgba(120,190,160,0.32)'],
+      cloud: '#ffffff', cloudShade: 'rgba(150,186,222,0.6)', cloudAlpha: 1,
+      tint: null, water: ['rgba(90,185,255,0.95)', 'rgba(25,100,205,0.95)', '#d4f0ff'],
+      birds: true, stars: 0, flies: 0, light: 0,
+      music: 'music', amb: 'amb_day'
+    },
+    afternoon: {
+      label: 'Après-midi',
+      sky: [[0, '#2f8fe0'], [0.5, '#93cbf0'], [0.82, '#f3e0b2'], [1, '#ffd796']],
+      sun: { x: 0.6, y: 0.3, r: 0.62, color: '#fff0b8', glow: '255,222,150' },
+      hills: ['rgba(176,190,138,0.42)', 'rgba(150,172,104,0.4)'],
+      cloud: '#fffaf0', cloudShade: 'rgba(214,176,132,0.55)', cloudAlpha: 1,
+      tint: 'rgba(255,180,80,0.1)', water: ['rgba(98,178,238,0.95)', 'rgba(36,100,186,0.95)', '#f6ecd2'],
+      birds: true, stars: 0, flies: 0, light: 0,
+      music: 'music', amb: 'amb_afternoon'
+    },
+    sunset: {
+      label: 'Fin de journée',
+      sky: [[0, '#2a2d6e'], [0.36, '#7a4a9a'], [0.64, '#ec7868'], [0.85, '#ffb067'], [1, '#ffd98e']],
+      sun: { x: 0.2, y: 0.8, r: 1.0, color: '#ffd07c', glow: '255,140,70' },
+      hills: ['rgba(120,62,112,0.55)', 'rgba(84,40,92,0.62)'],
+      cloud: '#ffc6b0', cloudShade: 'rgba(168,78,128,0.65)', cloudAlpha: 0.92,
+      tint: 'rgba(255,96,56,0.2)', water: ['rgba(238,140,122,0.92)', 'rgba(86,58,140,0.95)', '#ffd4b4'],
+      birds: true, stars: 0.35, flies: 6, light: 0.4,
+      music: 'music_night', amb: 'amb_sunset'
+    },
+    night: {
+      label: 'Nuit',
+      sky: [[0, '#03081c'], [0.55, '#0d1b45'], [1, '#1d3268']],
+      moon: { x: 0.8, y: 0.17, r: 0.6 },
+      hills: ['rgba(32,48,98,0.78)', 'rgba(18,30,70,0.85)'],
+      cloud: '#5d6a96', cloudShade: 'rgba(20,30,70,0.6)', cloudAlpha: 0.5,
+      tint: 'rgba(8,16,56,0.5)', water: ['rgba(40,82,152,0.95)', 'rgba(10,25,70,0.95)', '#a8bfff'],
+      birds: false, stars: 1, flies: 16, light: 1,
+      music: 'music_night', amb: 'amb_night', owl: true
+    }
+  };
+
+  // « Auto » : le moment change à chaque niveau, du jour à la nuit, puis recommence.
+  function timeName() {
+    var t = G.settings.time;
+    return TIMES[t] ? t : TIME_ORDER[(Math.max(1, G.level) - 1) % TIME_ORDER.length];
+  }
+
+  function theme() {
+    return TIMES[G.timeName] || TIMES.day;
+  }
+
+  function applyTime() {
+    var name = timeName();
+    if (name === G.timeName) return;
+    G.timeName = name;
+    G.skyKey = '';
+    if (G.world) makeCloudSprites();
+    Sound.setTheme(theme().music, theme().amb);
+  }
 
   // ---------- état ----------
 
@@ -287,6 +402,10 @@
     clouds: [],
     cloudSprites: [],
     birds: [],
+    stars: [],
+    flies: [],
+    owlT: 12,
+    timeName: '',
     level: 1,
     score: 0,
     coins: 0,
@@ -455,6 +574,7 @@
       // Le terrain a changé : on reprend le niveau en cours (score et vies conservés).
       if (G.status !== 'over') startLevel(G.level);
     }
+    applyTime();
   }
 
   function newGame() {
@@ -469,6 +589,7 @@
 
   function startLevel(n) {
     G.level = n;
+    applyTime();
     G.orbs = [];
     G.booms = [];
     G.parts = [];
@@ -1089,7 +1210,7 @@
 
   // ---------- ciel, nuages, oiseaux ----------
 
-  function makeCloudSprite(u, dpr, seed) {
+  function makeCloudSprite(u, dpr, seed, th) {
     var r = WORLD.rng(seed);
     var w = (2.6 + r() * 1.8) * u;
     var h = w * 0.5;
@@ -1098,7 +1219,7 @@
     cv.height = Math.ceil(h * dpr);
     var c = cv.getContext('2d');
     c.scale(dpr, dpr);
-    c.fillStyle = '#ffffff';
+    c.fillStyle = th.cloud;
     var n = 4 + Math.floor(r() * 3);
     var i;
     for (i = 0; i < n; i++) {
@@ -1117,16 +1238,21 @@
     c.globalCompositeOperation = 'source-atop';
     var g = c.createLinearGradient(0, h * 0.35, 0, h * 0.9);
     g.addColorStop(0, 'rgba(255,255,255,0)');
-    g.addColorStop(1, 'rgba(150,186,222,0.6)');
+    g.addColorStop(1, th.cloudShade);
     c.fillStyle = g;
     c.fillRect(0, 0, w, h);
     return { cv: cv, w: w, h: h };
   }
 
+  function makeCloudSprites() {
+    G.cloudSprites = [];
+    for (var i = 0; i < 3; i++) G.cloudSprites.push(makeCloudSprite(G.world.u, G.dpr, 101 + i * 37, theme()));
+  }
+
   function makeAmbience() {
     var u = G.world.u;
-    G.cloudSprites = [];
-    for (var i = 0; i < 3; i++) G.cloudSprites.push(makeCloudSprite(u, G.dpr, 101 + i * 37));
+    makeCloudSprites();
+    var i;
     var r = WORLD.rng(7);
     G.clouds = [];
     var n = Math.max(3, Math.round(G.W / (4 * u)));
@@ -1139,6 +1265,16 @@
     G.birds = [];
     for (i = 0; i < 3; i++) {
       G.birds.push({ x: r() * G.W, y: G.H * (0.08 + 0.25 * r()), dir: r() < 0.5 ? -1 : 1, speed: (0.9 + r() * 0.6) * u, phase: r() * 10 });
+    }
+    // Étoiles (fin de journée et nuit) et lucioles qui flottent au-dessus du terrain.
+    G.stars = [];
+    var ns = Math.max(30, Math.round(G.W * G.H / (2.2 * u * u)));
+    for (i = 0; i < Math.min(ns, 160); i++) {
+      G.stars.push({ x: r() * G.W, y: r() * G.H * 0.62, s: (0.025 + r() * 0.05) * u, ph: r() * 6.3, sp: 0.8 + r() * 2.2 });
+    }
+    G.flies = [];
+    for (i = 0; i < 16; i++) {
+      G.flies.push({ x: r() * G.W, y: G.H * (0.3 + 0.6 * r()), ph: r() * 6.3, vx: (r() - 0.5) * 0.7 * u, vy: (r() - 0.5) * 0.35 * u });
     }
   }
 
@@ -1158,10 +1294,27 @@
       if (b.x > G.W + u) b.x = -u;
       if (b.x < -u) b.x = G.W + u;
     }
+    var th = theme();
+    for (i = 0; i < Math.min(th.flies, G.flies.length); i++) {
+      var f = G.flies[i];
+      f.x += (f.vx + Math.sin(G.t * 0.9 + f.ph) * 0.4 * u) * dt;
+      f.y += (f.vy + Math.cos(G.t * 1.3 + f.ph) * 0.3 * u) * dt;
+      if (f.x < -u) f.x = G.W + u;
+      if (f.x > G.W + u) f.x = -u;
+      if (f.y < G.H * 0.2 || f.y > G.H * 0.95) f.vy = -f.vy;
+    }
+    // La nuit, un hibou hulule de temps en temps.
+    if (th.owl && (G.status === 'play' || G.status === 'ready')) {
+      G.owlT -= dt;
+      if (G.owlT <= 0) {
+        G.owlT = 14 + Math.random() * 16;
+        Sound.play('owl');
+      }
+    }
   }
 
   function paintSky() {
-    var key = [G.W, G.H, G.dpr, G.world ? G.world.u : 0].join(',');
+    var key = [G.W, G.H, G.dpr, G.world ? G.world.u : 0, G.timeName].join(',');
     if (key === G.skyKey && G.sky) return;
     G.skyKey = key;
     var cv = G.sky || document.createElement('canvas');
@@ -1172,28 +1325,54 @@
     var W = G.W;
     var H = G.H;
     var u = G.world ? G.world.u : H * 0.075;
+    var th = theme();
     var g = c.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#3aa6f2');
-    g.addColorStop(0.6, '#8fd2fb');
-    g.addColorStop(1, '#d4f0ff');
+    for (var i = 0; i < th.sky.length; i++) g.addColorStop(th.sky[i][0], th.sky[i][1]);
     c.fillStyle = g;
     c.fillRect(0, 0, W, H);
-    // Soleil pâle.
-    var sx = W * 0.86;
-    var sy = H * 0.15;
-    var glow = c.createRadialGradient(sx, sy, 0, sx, sy, 2.2 * u);
-    glow.addColorStop(0, 'rgba(255,250,220,0.95)');
-    glow.addColorStop(0.3, 'rgba(255,245,200,0.5)');
-    glow.addColorStop(1, 'rgba(255,245,200,0)');
-    c.fillStyle = glow;
-    c.fillRect(sx - 2.2 * u, sy - 2.2 * u, 4.4 * u, 4.4 * u);
-    c.fillStyle = '#fff6cf';
-    c.beginPath();
-    c.arc(sx, sy, 0.55 * u, 0, Math.PI * 2);
-    c.fill();
+    var gr;
+    if (th.sun) {
+      // Soleil, avec un halo plus large quand il est bas.
+      var sx = W * th.sun.x;
+      var sy = H * th.sun.y;
+      var sr = th.sun.r * u;
+      gr = 4 * sr;
+      var glow = c.createRadialGradient(sx, sy, 0, sx, sy, gr);
+      glow.addColorStop(0, 'rgba(' + th.sun.glow + ',0.95)');
+      glow.addColorStop(0.3, 'rgba(' + th.sun.glow + ',0.45)');
+      glow.addColorStop(1, 'rgba(' + th.sun.glow + ',0)');
+      c.fillStyle = glow;
+      c.fillRect(sx - gr, sy - gr, 2 * gr, 2 * gr);
+      c.fillStyle = th.sun.color;
+      c.beginPath();
+      c.arc(sx, sy, sr, 0, Math.PI * 2);
+      c.fill();
+    }
+    if (th.moon) {
+      // Lune pleine, avec son halo et quelques taches.
+      var mx = W * th.moon.x;
+      var my = H * th.moon.y;
+      var mr = th.moon.r * u;
+      gr = 3.2 * mr;
+      var mg = c.createRadialGradient(mx, my, 0, mx, my, gr);
+      mg.addColorStop(0, 'rgba(200,215,255,0.4)');
+      mg.addColorStop(1, 'rgba(200,215,255,0)');
+      c.fillStyle = mg;
+      c.fillRect(mx - gr, my - gr, 2 * gr, 2 * gr);
+      c.fillStyle = '#f4f1dc';
+      c.beginPath();
+      c.arc(mx, my, mr, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = 'rgba(178,172,150,0.45)';
+      [[-0.3, -0.2, 0.22], [0.25, 0.1, 0.16], [-0.05, 0.38, 0.12], [0.35, -0.35, 0.09]].forEach(function (k) {
+        c.beginPath();
+        c.arc(mx + k[0] * mr, my + k[1] * mr, k[2] * mr, 0, Math.PI * 2);
+        c.fill();
+      });
+    }
     // Collines lointaines, pâles pour ne pas ressembler à des plateformes.
-    hills(c, W, H, 0.17, 0.035, 1.3, 'rgba(140,200,190,0.35)');
-    hills(c, W, H, 0.1, 0.025, 2.1, 'rgba(120,190,160,0.32)');
+    hills(c, W, H, 0.17, 0.035, 1.3, th.hills[0]);
+    hills(c, W, H, 0.1, 0.025, 2.1, th.hills[1]);
     G.sky = cv;
   }
 
@@ -1321,7 +1500,7 @@
     c.setTransform(G.dpr, 0, 0, G.dpr, 0, 0);
     c.clearRect(0, 0, G.W, G.H);
     G.terrain = cv;
-    G.paintedKey = G.decoKey;
+    G.paintedKey = G.decoKey + '|' + G.timeName;
     var w = G.world;
     if (!w) return;
     var u = w.u;
@@ -1338,6 +1517,14 @@
     for (i = 0; i < w.pieces.length; i++) paintDecos(c, w.pieces[i], u, 'back');
     for (i = 0; i < w.pieces.length; i++) paintPiece(c, w.pieces[i], u, pats);
     for (i = 0; i < w.pieces.length; i++) paintDecos(c, w.pieces[i], u, 'front');
+    // Lumière du moment : chaude l'après-midi, orangée le soir, bleue et sombre la nuit.
+    var tint = theme().tint;
+    if (tint) {
+      c.globalCompositeOperation = 'source-atop';
+      c.fillStyle = tint;
+      c.fillRect(0, 0, G.W, G.H);
+      c.globalCompositeOperation = 'source-over';
+    }
   }
 
   function paintPiece(c, p, u, pats) {
@@ -1555,15 +1742,16 @@
 
   function drawWater(c, u) {
     var w = G.world;
+    var wc = theme().water;
     for (var i = 0; i < w.hazards.length; i++) {
       var p = w.hazards[i];
       var g = c.createLinearGradient(0, p.bbox.y0, 0, p.bbox.y1);
-      g.addColorStop(0, 'rgba(90,185,255,0.95)');
-      g.addColorStop(1, 'rgba(25,100,205,0.95)');
+      g.addColorStop(0, wc[0]);
+      g.addColorStop(1, wc[1]);
       c.fillStyle = g;
       pathPoly(c, p.poly, true);
       c.fill();
-      c.strokeStyle = '#d4f0ff';
+      c.strokeStyle = wc[2];
       c.lineWidth = 0.07 * u;
       c.lineCap = 'round';
       for (var k = 0; k < p.tops.length; k++) {
@@ -1705,6 +1893,16 @@
       c.fill();
       text(c, 'J' + p.n, h.x, top - 0.2 * u, 0.3 * u, 'center', color);
     }
+    var light = theme().light;
+    if (light) {
+      var lr = 1.7 * u;
+      var cy = h.y - 0.5 * u;
+      var lg = c.createRadialGradient(h.x, cy, 0, h.x, cy, lr);
+      lg.addColorStop(0, 'rgba(255,226,160,' + (0.3 * light).toFixed(2) + ')');
+      lg.addColorStop(1, 'rgba(255,226,160,0)');
+      c.fillStyle = lg;
+      c.fillRect(h.x - lr, cy - lr, 2 * lr, 2 * lr);
+    }
     if (h.inv > 0 && Math.floor(G.t * 12) % 2 === 0) return;
     if (h.onGround) {
       c.fillStyle = 'rgba(0,0,0,0.22)';
@@ -1724,6 +1922,22 @@
     if (!drawFrame(c, heroSheet(p.n), f, h.x, h.y + 0.02 * u, 1.06 * u, h.face < 0)) {
       c.fillStyle = p.n > 1 ? PLAYER_COLORS[p.n - 1] : '#e8f4ff';
       c.fillRect(h.x - h.w / 2, h.y - h.h, h.w, h.h);
+    }
+  }
+
+  function drawFlies(c, u) {
+    var n = Math.min(theme().flies, G.flies.length);
+    for (var i = 0; i < n; i++) {
+      var f = G.flies[i];
+      var a = 0.5 + 0.5 * Math.sin(G.t * 2.4 + f.ph * 3);
+      if (a < 0.08) continue;
+      var r = 0.32 * u;
+      var g = c.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
+      g.addColorStop(0, 'rgba(230,255,150,' + (0.95 * a).toFixed(2) + ')');
+      g.addColorStop(0.25, 'rgba(200,255,110,' + (0.45 * a).toFixed(2) + ')');
+      g.addColorStop(1, 'rgba(200,255,110,0)');
+      c.fillStyle = g;
+      c.fillRect(f.x - r, f.y - r, 2 * r, 2 * r);
     }
   }
 
@@ -1787,7 +2001,7 @@
     var small = null;
     var alpha = 1;
     if (G.status === 'ready') {
-      big = 'Niveau ' + G.level;
+      big = 'Niveau ' + G.level + ' · ' + theme().label;
       small = G.players.length < MAX_PLAYERS
         ? 'Rejoins le drapeau ! Pour jouer à plusieurs, appuie sur un bouton d\'une autre manette.'
         : 'Rejoignez le drapeau !';
@@ -1818,9 +2032,10 @@
     var i;
     drawBackdrop(c, u);
     if (!G.world) return;
-    if (G.paintedKey !== G.decoKey) paintTerrain();
+    if (G.paintedKey !== G.decoKey + '|' + G.timeName) paintTerrain();
     c.drawImage(G.terrain, 0, 0, G.W, G.H);
     drawWater(c, u);
+    drawFlies(c, u);
     if (G.goal && G.status !== 'empty') drawGoal(c, u);
     for (i = 0; i < G.coinList.length; i++) {
       var co = G.coinList[i];
@@ -1904,12 +2119,25 @@
   function drawBackdrop(c, u) {
     paintSky();
     c.drawImage(G.sky, 0, 0, G.W, G.H);
-    for (var i = 0; i < G.clouds.length; i++) {
+    var th = theme();
+    var i;
+    if (th.stars) {
+      c.fillStyle = '#ffffff';
+      for (i = 0; i < G.stars.length; i++) {
+        var st = G.stars[i];
+        c.globalAlpha = th.stars * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(G.t * st.sp + st.ph)));
+        c.fillRect(st.x - st.s / 2, st.y - st.s / 2, st.s, st.s);
+      }
+      c.globalAlpha = 1;
+    }
+    c.globalAlpha = th.cloudAlpha;
+    for (i = 0; i < G.clouds.length; i++) {
       var cl = G.clouds[i];
       var sp = G.cloudSprites[cl.sprite];
       if (sp) c.drawImage(sp.cv, cl.x, cl.y, sp.w * cl.scale, sp.h * cl.scale);
     }
-    if (G.settings.birds) {
+    c.globalAlpha = 1;
+    if (G.settings.birds && th.birds) {
       c.globalAlpha = 0.5;
       for (i = 0; i < G.birds.length; i++) {
         var b = G.birds[i];
@@ -1923,7 +2151,7 @@
 
   function hud() {
     return {
-      coins: G.coins, score: G.score, level: G.level, status: G.status,
+      coins: G.coins, score: G.score, level: G.level, status: G.status, time: G.timeName,
       players: G.players.map(function (p) { return { n: p.n, src: p.src || '', lives: p.lives, out: p.out }; })
     };
   }

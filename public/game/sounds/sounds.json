@@ -8,5 +8,11 @@
   "oneup":  { "file": "oneup.mp3",  "vol": 1.0, "start": 0.16 },
   "win":    { "file": "win.mp3",    "vol": 0.9, "start": 0.08 },
   "lose":   { "file": "lose.mp3",   "vol": 1.8, "start": 0.04 },
-  "music":  { "file": "music.mp3",  "vol": 0.3, "loopEnd": 71.0 }
+  "owl":    { "file": "owl.mp3",    "vol": 0.55, "lazy": true },
+  "music":  { "file": "music.mp3",  "vol": 0.3, "loopEnd": 71.0 },
+  "music_night":   { "file": "music_night.mp3",   "vol": 0.32, "lazy": true },
+  "amb_day":       { "file": "amb_day.mp3",       "vol": 0.55, "lazy": true },
+  "amb_afternoon": { "file": "amb_afternoon.mp3", "vol": 0.5,  "lazy": true },
+  "amb_sunset":    { "file": "amb_sunset.mp3",    "vol": 0.5,  "lazy": true },
+  "amb_night":     { "file": "amb_night.mp3",     "vol": 0.6,  "lazy": true }
 }
