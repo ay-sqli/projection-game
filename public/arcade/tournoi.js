@@ -1,6 +1,9 @@
 // Petit jeu « Tournoi » : six combats de suite contre l'ordinateur, chaque adversaire plus fort que le
 // précédent ; le dernier est le champion, deux fois plus grand. Les joueurs (un à quatre) sont dans la
 // même équipe ; la vie ne revient qu'en partie entre deux combats. Moteur : arcade/combat/moteur.js. ES5.
+// Règles (télécommande, A.rules) : nombre de combats (fights : 3 ou 6 ; à trois, les adversaires montent
+// plus vite jusqu'au même champion), difficulté (diff : facile = adversaires moins adroits, plus faibles
+// et plus lents à réagir ; normale ; difficile = plus adroits et plus forts), combattants au hasard (pick).
 (function (root) {
   'use strict';
 
@@ -9,7 +12,8 @@
   if (!ARCADE || !M) return;
   var X = ARCADE.kit;
   var A = X.A;
-  var STAGES = 6;
+  var STAGES = 6; // règle « fights »
+  var COUNT = { 3: 'Trois', 6: 'Six' };
 
   var T = { stage: 0, ladder: [] };
 
@@ -20,10 +24,14 @@
     sky: ['#1a0d24', '#4a1f5a', '#ffcf5a'],
     edge: '#ffd426',
     moon: '#ffe08a',
+    start: function (E) {
+      STAGES = E.rule('fights', 6);
+    },
     pickSub: function () {
-      return 'Six adversaires de plus en plus forts';
+      return (COUNT[STAGES] || STAGES) + ' adversaires de plus en plus forts';
     },
     begin: function (E) {
+      STAGES = E.rule('fights', 6);
       var mine = E.S.fighters.map(function (f) { return f.id; });
       var free = M.ORDER.filter(function (id) { return mine.indexOf(id) < 0; });
       T.ladder = [];
@@ -63,6 +71,8 @@
     var players = S.fighters.filter(function (f) { return !f.bot; });
     var many = 1 + 0.6 * (players.length - 1);
     var last = i === STAGES - 1;
+    // Le niveau de cet adversaire sur l'échelle des six : à trois combats, on monte plus vite.
+    var lv = STAGES > 1 ? i * 5 / (STAGES - 1) : 5;
     S.fighters = players;
     // Entre deux combats, un peu de vie revient ; un joueur K.O. revient avec la moitié.
     players.forEach(function (f) {
@@ -70,11 +80,11 @@
       E.reset(f);
       f.hp = i === 0 ? f.maxHp : hp;
     });
-    E.addBot({
+    E.addBot(E.botLevel({
       id: T.ladder[i], label: last ? 'Champion' : 'Combat ' + (i + 1), team: 'tournoi', color: last ? '#ffd426' : '#f4f4f8',
-      lvl: Math.min(0.95, 0.15 + i * 0.16), power: 0.75 + i * 0.09, hp: Math.round((70 + i * 18) * many * (last ? 1.6 : 1)),
+      lvl: Math.min(0.95, 0.15 + lv * 0.16), power: 0.75 + lv * 0.09, hp: Math.round((70 + lv * 18) * many * (last ? 1.6 : 1)),
       scale: last ? 1.6 : 1
-    });
+    }, E.rule('diff', 'normal'), true));
     var keep = players.map(function (f) { return f.hp; });
     E.resetAll();
     players.forEach(function (f, k) { f.hp = keep[k]; });
@@ -113,7 +123,7 @@
       foe ? { label: M.PERSOS[foe.id].label, color: '#f4f4f8' } : false);
   }
 
-  // Le tableau du tournoi : les six adversaires en petit, ceux battus barrés, le prochain allumé.
+  // Le tableau du tournoi : les adversaires en petit, ceux battus barrés, le prochain allumé.
   function drawLadder(c, u) {
     var n = T.ladder.length;
     var size = 0.9 * u;

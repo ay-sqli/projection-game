@@ -42,7 +42,12 @@
   var connected = false;
   var W = 0;
   var H = 0;
-  var dpr = 1;
+  var dpr = 1; // pixels du canevas par pixel CSS (limité par la qualité graphique)
+  var deviceDpr = 1; // pixels de l'écran par pixel CSS
+  // Taille de l'image en pixels de l'écran, annoncée au serveur pour le calcul de la 3D. Elle ne dépend
+  // pas de la qualité graphique : changer la qualité ne refait pas le calage.
+  var devW = 0;
+  var devH = 0;
 
   // ---------- connexion ----------
 
@@ -56,7 +61,7 @@
     ws.onopen = function () {
       connected = true;
       versionSent = false;
-      send({ t: 'hello', role: 'projector', w: canvas.width, h: canvas.height });
+      send({ t: 'hello', role: 'projector', w: devW, h: devH });
       updateOverlay();
     };
     ws.onmessage = function (e) {
@@ -75,28 +80,37 @@
           send({ t: 'version', v: codeVersion });
         }
         var prevMode = effMode();
+        var prevState = state;
         state = m.state;
         var mode = effMode();
         if (mode !== prevMode) {
           leaveMode(prevMode);
           enterMode(mode);
         }
+        if (stateActivity(prevState, state)) wake();
         syncPads();
         updateOverlay();
       } else if (m.t === 'input') {
         // Chaque téléphone est une manette à part : il a son héros, jusqu'à 4 joueurs.
         if (m.gone) padGone(m.src || 'tel');
-        else setInput(m.src || 'tel', m.k);
+        else {
+          if (m.k) wake();
+          setInput(m.src || 'tel', m.k);
+        }
       } else if (m.t === 'gameCmd') {
+        wake();
         if (effMode() === 'arcade') ARCADE.command(m.cmd);
         else GAME.command(m.cmd);
       } else if (m.t === 'choice') {
         // Jeux de table : une carte ou un bouton touché sur une manette.
+        wake();
         if (window.ARCADE && effMode() === 'arcade') ARCADE.choice(m.src || 'tel', m.i);
       } else if (m.t === 'aim') {
-        // Pointeur d'un téléphone (lampe, viseur, raquette).
+        // Pointeur d'un téléphone (lampe, viseur, raquette). Il ne rallume pas l'écran en veille : le
+        // gyroscope d'un téléphone posé sur la table en envoie sans qu'on y touche.
         if (window.ARCADE) ARCADE.aim(m.src || 'tel', m.x, m.y);
       } else if (m.t === 'gm') {
+        wake();
         GAME.gm(m.src || 'tel', m);
       } else if (m.t === 'audio') {
         if (window.AMBI) AMBI.audio(m.v, m.beat);
@@ -252,13 +266,35 @@
 
   // ---------- dessin ----------
 
+  // Qualité graphique (reglages.js) : le canevas a moins de pixels sur un projecteur peu puissant.
+  // Basse : 1 pixel par pixel CSS ; moyenne : 1,5 au plus ; haute : la finesse de l'écran.
+  var appliedQuality = '';
+  function qualityLevel() {
+    var R = window.REGLAGES;
+    return R && R.quality ? R.quality() : 'haute';
+  }
+
+  function capDpr(device, level) {
+    if (level === 'basse') return Math.min(device, 1);
+    if (level === 'moyenne') return Math.min(device, 1.5);
+    return device;
+  }
+
   function resize() {
-    dpr = window.devicePixelRatio || 1;
+    deviceDpr = window.devicePixelRatio || 1;
+    appliedQuality = qualityLevel();
+    dpr = capDpr(deviceDpr, appliedQuality);
     W = window.innerWidth;
     H = window.innerHeight;
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
-    send({ t: 'size', w: canvas.width, h: canvas.height });
+    var w = Math.round(W * deviceDpr);
+    var h = Math.round(H * deviceDpr);
+    if (w !== devW || h !== devH) {
+      devW = w;
+      devH = h;
+      send({ t: 'size', w: devW, h: devH });
+    }
   }
 
   function pt(shape, i) {
@@ -1132,36 +1168,370 @@
     ctx.restore();
   }
 
-  // Réglages généraux (reglages.js), à chaque image : volumes de chaque piste, flashs et tremblements
-  // lus par les jeux, son suspendu pendant une pause, et sous-titre de la voix en bas du mur.
-  var captionEl = document.getElementById('caption');
-  var captionShown = '';
-  function applySettings(mode) {
-    var R = window.REGLAGES;
-    var Sound = GAME.kit && GAME.kit.Sound;
-    if (!R || !state) return;
-    R.use(state.settings);
-    if (!Sound) return;
-    Sound.setVolumes(R.live);
-    var paused = (mode === 'game' && GAME.isPaused()) || (mode === 'arcade' && window.ARCADE && ARCADE.isPaused());
-    Sound.hold(paused);
-    var text = R.live.subs ? Sound.caption() : '';
-    if (text !== captionShown) {
-      captionShown = text;
-      if (text) captionEl.textContent = text;
-      captionEl.classList.toggle('on', !!text);
+  // ---------- réglages de l'image, qualité auto, veille, temps de jeu ----------
+
+  var stageEl = document.getElementById('stage');
+  var sleepEl = document.getElementById('sleep');
+  var limitEl = document.getElementById('limit');
+  var warnEl = document.getElementById('playWarn');
+
+  // Correction de l'image (« Luminosité », « Niveau du noir », « Couleur du mur », « Mode nuit ») : un
+  // seul filtre CSS sur le canevas, posé seulement quand un réglage change, et aucun filtre (none) quand
+  // tout est d'origine : un filtre coûte au processeur graphique à chaque image.
+  //  - luminosité : brightness(0,70 à 1,30), × 0,85 en mode nuit ;
+  //  - niveau du noir : contrast(1,12) ou contrast(1,25) (pivot au gris moyen) creuse les gris sombres
+  //    vers le noir ; la luminosité remonte de 3 % ou 6 % pour garder les tons moyens ;
+  //  - mur gris : contraste × 1,08 (un mur gris ternit l'image) ;
+  //  - mur crème, jaune pâle, bleuté : gain par couleur primaire (filtres SVG #mur-… dans index.html :
+  //    une rotation de teinte ne changerait pas le blanc, qui est justement ce que le mur colore), plus
+  //    saturate(1,05) sur le crème et le jaune pâle, qui ternissent un peu les couleurs.
+  var BLACK_CONTRAST = [1, 1.12, 1.25];
+  var BLACK_LIFT = [1, 1.03, 1.06];
+  var WALL_FILTER = { creme: true, jaune: true, bleu: true };
+  var urlFilters = (function () {
+    try {
+      return !window.CSS || !CSS.supports || CSS.supports('filter', 'url(#mur-creme)');
+    } catch (e) {
+      return true;
+    }
+  })();
+  var imageFilter = '';
+  var imageScale = '';
+
+  function filterFor(s) {
+    var black = BLACK_CONTRAST[s.black] ? s.black : 0;
+    var contrast = BLACK_CONTRAST[black] * (s.wall === 'gris' ? 1.08 : 1);
+    var bright = ((s.bright || 100) / 100) * (s.night ? 0.85 : 1) * BLACK_LIFT[black];
+    var out = [];
+    if (Math.abs(contrast - 1) > 0.001) out.push('contrast(' + contrast.toFixed(3) + ')');
+    if (Math.abs(bright - 1) > 0.001) out.push('brightness(' + bright.toFixed(3) + ')');
+    if (WALL_FILTER[s.wall] && urlFilters) out.push('url(#mur-' + s.wall + ')');
+    if (s.wall === 'creme' || s.wall === 'jaune') out.push('saturate(1.05)');
+    return out.length ? out.join(' ') : 'none';
+  }
+
+  function applyImage(s) {
+    var f = filterFor(s);
+    if (f !== imageFilter) {
+      imageFilter = f;
+      canvas.style.filter = f;
+      canvas.style.webkitFilter = f;
+    }
+    // « Marge au bord de l'image » : toute l'image (canevas et textes posés dessus) rétrécit autour de
+    // son centre ; la souris suit grâce à canvasPoint.
+    var m = s.margin || 0;
+    var t = m > 0 ? 'scale(' + (1 - m / 100).toFixed(3) + ')' : 'none';
+    if (t !== imageScale && stageEl) {
+      imageScale = t;
+      stageEl.style.transform = t;
+      stageEl.style.webkitTransform = t;
     }
   }
 
+  // Lueurs (shadowBlur, très coûteux) de l'accueil selon la qualité : moitié en moyenne, aucune en basse.
+  function glowK() {
+    return appliedQuality === 'basse' ? 0 : appliedQuality === 'moyenne' ? 0.5 : 1;
+  }
+
+  // Qualité « Auto » : on compte les images par seconde, comparées à la meilleure cadence que cet écran
+  // a tenue sur 1 s depuis le chargement (entre 30 et 120 : un écran à 30 Hz ne descend donc pas en
+  // basse pour rien). Moins de 0,67 × ce maximum pendant 3 s : un cran plus bas (haute → moyenne →
+  // basse). Plus de 0,95 × ce maximum pendant 20 s : un cran plus haut. Si l'image saccade de nouveau
+  // moins d'une minute après être remontée, il faut ensuite 3 fois plus longtemps (jusqu'à 5 min)
+  // avant de remonter : la qualité ne fait pas le yo-yo. Le maximum se mesure tout le temps (même
+  // pendant la veille, où presque rien n'est dessiné) ; les crans ne changent qu'en Auto, hors veille et
+  // hors écran « temps de jeu fini ».
+  var QUALITY_ORDER = ['basse', 'moyenne', 'haute'];
+  var perf = { at: 0, frames: 0, best: 0, low: 0, high: 0, settle: 0, upNeed: 20, upAt: -1e9 };
+
+  function measureFps(now, idle) {
+    var R = window.REGLAGES;
+    if (document.hidden) {
+      perf.at = 0;
+      perf.low = perf.high = 0;
+      return;
+    }
+    if (!perf.at) {
+      perf.at = now;
+      perf.frames = 0;
+      return;
+    }
+    perf.frames++;
+    var span = now - perf.at;
+    if (span < 1000) return;
+    var fps = (perf.frames * 1000) / span;
+    perf.at = now;
+    perf.frames = 0;
+    // Une longue coupure (onglet caché, chargement) ne dit rien de la vitesse du dessin.
+    if (span > 2500) {
+      perf.low = perf.high = 0;
+      return;
+    }
+    if (fps > perf.best) perf.best = fps;
+    var top = Math.max(30, Math.min(120, perf.best));
+    if (!R || !R.setAuto || R.live.quality !== 'auto' || idle || now < perf.settle) {
+      perf.low = perf.high = 0;
+      return;
+    }
+    perf.low = fps < 0.67 * top ? perf.low + span / 1000 : 0;
+    perf.high = fps > 0.95 * top ? perf.high + span / 1000 : 0;
+    var i = QUALITY_ORDER.indexOf(R.quality());
+    if (perf.low >= 3 && i > 0) {
+      if (now - perf.upAt < 60000) perf.upNeed = Math.min(300, perf.upNeed * 3);
+      R.setAuto(QUALITY_ORDER[i - 1]);
+    } else if (perf.high >= perf.upNeed && i >= 0 && i < QUALITY_ORDER.length - 1) {
+      perf.upAt = now;
+      R.setAuto(QUALITY_ORDER[i + 1]);
+    } else {
+      return;
+    }
+    perf.low = perf.high = 0;
+    perf.settle = now + 2000; // le temps que le canevas change de taille
+  }
+
+  // Mise en veille des ambiances (« Mise en veille des ambiances ») : sans rien de nouveau venu de la
+  // télécommande ou des manettes pendant ce temps, l'image s'éteint en fondu (#sleep), les bruits
+  // d'ambiance se coupent et on ne dessine plus. Le moindre changement, une touche ou un clic ici
+  // rallume.
+  var SLEEP_FADE = 3000; // durée du fondu au noir, la même que dans index.html
+  var sleep = { last: Date.now(), on: false, since: 0, muted: false, key: '' };
+  // Ce qui change dans l'état sans que personne n'y touche : taille de l'écran, téléphones qui se
+  // coupent, version du code.
+  var QUIET_KEYS = { proj: true, remotes: true, pads: true, padList: true, profiles: true, version: true, screens: true };
+
+  function stateKey(s) {
+    var o = {};
+    for (var k in s) if (Object.prototype.hasOwnProperty.call(s, k) && !QUIET_KEYS[k]) o[k] = s[k];
+    try {
+      return JSON.stringify(o);
+    } catch (e) {
+      return String(Date.now());
+    }
+  }
+
+  // Le nouvel état vient-il d'un geste de quelqu'un ? Comparé seulement dans les ambiances (ailleurs la
+  // veille ne compte pas) : quelque chose a changé, ou un téléphone de plus s'est connecté.
+  function stateActivity(prev, next) {
+    if (!next || next.app !== 'ambiance') {
+      sleep.key = '';
+      return true;
+    }
+    var key = stateKey(next);
+    var changed = key !== sleep.key;
+    sleep.key = key;
+    var more = !!prev && ((next.remotes || 0) > (prev.remotes || 0) || (next.pads || 0) > (prev.pads || 0));
+    return changed || more;
+  }
+
+  function wake() {
+    sleep.last = Date.now();
+    if (!sleep.on) return;
+    sleep.on = false;
+    if (sleepEl) sleepEl.classList.remove('on');
+    if (sleep.muted) {
+      sleep.muted = false;
+      // Les bruits d'ambiance reprennent (AMBI.enter les rallume et repart d'une image propre).
+      if (effMode() === 'ambiance' && window.AMBI) AMBI.enter();
+    }
+  }
+
+  // Vrai quand l'écran est éteint (fondu terminé) : on ne dessine plus rien.
+  function checkSleep(L) {
+    var minutes = L.sleep || 0;
+    if (!state || state.app !== 'ambiance' || !minutes) {
+      if (sleep.on) wake();
+      return false;
+    }
+    var now = Date.now();
+    if (!sleep.on && now - sleep.last >= minutes * 60000) {
+      sleep.on = true;
+      sleep.since = now;
+      if (sleepEl) sleepEl.classList.add('on');
+    }
+    if (!sleep.on || now - sleep.since < SLEEP_FADE) return false;
+    if (!sleep.muted) {
+      sleep.muted = true;
+      var Sound = GAME.kit && GAME.kit.Sound;
+      if (Sound) {
+        Sound.loop('feu', 0);
+        if (Sound.loopsOn) Sound.loopsOn(false);
+      }
+    }
+    return true;
+  }
+
+  // Temps de jeu par jour (« Temps de jeu par jour ») : les secondes passées à jouer (le jeu ou les
+  // petits jeux avec au moins un joueur, hors pause et hors calage) sont comptées dans ce navigateur, une case par jour
+  // (localStorage « pg-jeu-AAAA-MM-JJ », en secondes, date locale). Limite atteinte : le jeu se met en
+  // pause sous l'écran #limit. Un réglage plus long (ou « Sans limite ») lève l'écran aussitôt ; le jeu
+  // reste en pause, les joueurs le relancent. Petit bandeau 5 min puis 1 min avant la fin.
+  var PLAY_PREFIX = 'pg-jeu-';
+  var WARN_SHOW = 12000;
+  var play = { day: '', used: 0, saved: 0, pending: 0, lastAt: 0, tickAt: 0, over: false, shown: false, settings: null, warn: { max: -1, w5: false, w1: false } };
+  var warnTimer = null;
+
+  function pad2(n) {
+    return (n < 10 ? '0' : '') + n;
+  }
+
+  function today() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  function loadPlay(day) {
+    try {
+      var v = parseFloat(window.localStorage.getItem(PLAY_PREFIX + day));
+      return isFinite(v) && v > 0 ? v : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function savePlay() {
+    if (!play.day) return;
+    play.used += play.pending;
+    play.pending = 0;
+    try {
+      window.localStorage.setItem(PLAY_PREFIX + play.day, String(Math.round(play.used)));
+    } catch (e) { /* stockage plein ou interdit : le compte reste en mémoire */ }
+    play.saved = play.used;
+  }
+
+  // Les jours passés ne servent plus : on les efface.
+  function forgetOldDays(day) {
+    try {
+      var ls = window.localStorage;
+      for (var i = ls.length - 1; i >= 0; i--) {
+        var k = ls.key(i);
+        if (k && k.indexOf(PLAY_PREFIX) === 0 && k !== PLAY_PREFIX + day) ls.removeItem(k);
+      }
+    } catch (e) { /* stockage interdit : rien à effacer */ }
+  }
+
+  function showWarn(text) {
+    if (!warnEl) return;
+    warnEl.textContent = text;
+    warnEl.classList.add('on');
+    clearTimeout(warnTimer);
+    warnTimer = setTimeout(function () { warnEl.classList.remove('on'); }, WARN_SHOW);
+  }
+
+  // Une fois par seconde (et dès qu'un réglage change) : le jour, la sauvegarde, la limite, l'avertissement.
+  function playTick(mode, L) {
+    var day = today();
+    if (day !== play.day) {
+      if (play.day) savePlay();
+      play.day = day;
+      play.used = loadPlay(day);
+      play.saved = play.used;
+      forgetOldDays(day);
+    }
+    play.used += play.pending;
+    play.pending = 0;
+    if (play.used - play.saved >= 5) savePlay();
+    var max = (L.playMax || 0) * 60;
+    var over = max > 0 && play.used >= max;
+    if (over && !play.over) savePlay();
+    play.over = over;
+    if (play.warn.max !== max) play.warn = { max: max, w5: false, w1: false };
+    var left = max - play.used;
+    if (max > 0 && !over && (mode === 'game' || mode === 'arcade')) {
+      if (left <= 60 && !play.warn.w1) {
+        play.warn.w1 = play.warn.w5 = true;
+        showWarn('⏰ Plus qu\'une minute de jeu aujourd\'hui');
+      } else if (left <= 300 && !play.warn.w5) {
+        play.warn.w5 = true;
+        showWarn('⏰ Encore ' + Math.max(1, Math.ceil(left / 60)) + ' min de jeu aujourd\'hui');
+      }
+    }
+  }
+
+  // Met le jeu en cours en pause (la commande « pause » des jeux bascule : seulement s'il tourne).
+  function pauseForLimit(mode) {
+    if (mode === 'game') {
+      if (!GAME.isPaused()) GAME.command('pause');
+    } else if (mode === 'arcade' && window.ARCADE && !ARCADE.isPaused()) {
+      ARCADE.command('pause');
+    }
+  }
+
+  // À chaque image : compte le temps de jeu ; vrai quand l'écran « temps de jeu fini » couvre le jeu.
+  function playTime(mode, paused, L) {
+    var now = Date.now();
+    var gap = play.lastAt ? Math.min(1, Math.max(0, (now - play.lastAt) / 1000)) : 0;
+    play.lastAt = now;
+    var gaming = mode === 'game' || mode === 'arcade';
+    // Seulement quand quelqu'un joue (au moins un joueur dans la partie), pas devant l'écran d'attente.
+    if (gaming && !paused && !play.over && hudPlayers.length && !document.hidden) play.pending += gap;
+    if (now - play.tickAt >= 1000 || L !== play.settings) {
+      play.tickAt = now;
+      play.settings = L;
+      playTick(mode, L);
+    }
+    var block = play.over && gaming;
+    if (block !== play.shown) {
+      play.shown = block;
+      if (limitEl) limitEl.classList.toggle('on', block);
+      if (block && warnEl) warnEl.classList.remove('on');
+    }
+    if (block) pauseForLimit(mode);
+    return block;
+  }
+
+  window.addEventListener('pagehide', savePlay);
+  window.addEventListener('beforeunload', savePlay);
+
+  // Réglages généraux (reglages.js), à chaque image : volumes de chaque piste, flashs et tremblements
+  // lus par les jeux, son suspendu pendant une pause, sous-titre de la voix en bas du mur, correction de
+  // l'image, qualité, veille et temps de jeu. Renvoie 'limit' ou 'sleep' quand un écran couvre tout
+  // (rien d'autre à dessiner), sinon ''.
+  var captionEl = document.getElementById('caption');
+  var captionShown = '';
+  var liveSeen = null;
+  function applySettings(mode) {
+    var R = window.REGLAGES;
+    var Sound = GAME.kit && GAME.kit.Sound;
+    if (!R || !state) return '';
+    R.use(state.settings);
+    var L = R.live;
+    if (L !== liveSeen) {
+      liveSeen = L;
+      applyImage(L);
+    }
+    if (qualityLevel() !== appliedQuality) resize();
+    var paused = (mode === 'game' && GAME.isPaused()) || (mode === 'arcade' && window.ARCADE && ARCADE.isPaused());
+    var limited = playTime(mode, paused, L);
+    var dark = checkSleep(L);
+    if (Sound) {
+      Sound.setVolumes(L);
+      Sound.hold(paused || limited || dark);
+      var text = L.subs && !limited && !dark ? Sound.caption() : '';
+      if (text !== captionShown) {
+        captionShown = text;
+        if (text) captionEl.textContent = text;
+        captionEl.classList.toggle('on', !!text);
+      }
+    }
+    return limited ? 'limit' : dark ? 'sleep' : '';
+  }
+
   function frame(now) {
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, W, H);
     var dt = Math.min(0.04, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
     var mode = effMode();
-    applySettings(mode);
+    // Avant de dessiner : un changement de qualité redimensionne le canevas (ce qui remet son contexte à zéro).
+    var cover = applySettings(mode);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    measureFps(now, !!cover);
     checkAway();
+    if (cover) {
+      // Écran en veille ou temps de jeu fini : il couvre tout, rien d'autre à dessiner.
+      requestAnimationFrame(frame);
+      return;
+    }
     if (mode === 'home') {
       drawHome(now / 1000);
     } else if (mode === 'game') {
@@ -1237,7 +1607,7 @@
   function drawAmbianceIcon(x, y, s, t) {
     ctx.save();
     ctx.lineWidth = Math.max(2, s * 0.05);
-    ctx.shadowBlur = s * 0.15;
+    ctx.shadowBlur = s * 0.15 * glowK();
     var shapes = [[-0.55, -0.1, 0.5, 0.55], [0.1, -0.4, 0.45, 0.85]];
     shapes.forEach(function (r, i) {
       var hue = (t * 60 + i * 140) % 360;
@@ -1432,7 +1802,7 @@
         var ring = bw * 2.2;
         ctx.save();
         ctx.shadowColor = RETRO.yellow;
-        ctx.shadowBlur = h * 0.18;
+        ctx.shadowBlur = h * 0.18 * glowK();
         roundRect(x - ring, y - ring, w + ring * 2, h + ring * 2, r + ring);
         ctx.fillStyle = RETRO.yellow;
         ctx.fill();
@@ -1542,6 +1912,18 @@
   };
   if (window.ARCADE) ARCADE.onHud = GAME.onHud;
 
+  // Fin d'un petit jeu : le résultat part au serveur (records, parties jouées, points de la Soirée).
+  // En Soirée, Tir sur l'écran de fin demande le jeu suivant.
+  if (window.ARCADE) {
+    ARCADE.onResult = function (res) {
+      if (!res) return;
+      send({ t: 'result', game: res.game, players: res.players, best: res.best, lost: !!res.lost, team: !!res.team });
+    };
+    ARCADE.onNext = function () {
+      send({ t: 'partyNext' });
+    };
+  }
+
   // Manette (PS4 ou autre) reliée au projecteur ou au PC : croix directionnelle ou stick gauche,
   // croix ou rond pour sauter, carré, triangle ou gâchettes pour tirer, Options pour la pause.
   // Chaque manette branchée est un joueur à part.
@@ -1619,6 +2001,7 @@
 
   document.addEventListener('keydown', function (e) {
     GAME.unlockAudio();
+    wake();
     if (effMode() === 'home') {
       // Accueil : ← → pour choisir, OK (Entrée) pour lancer.
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -1673,10 +2056,10 @@
     var step = (e.shiftKey ? 10 : 1);
     var handled = true;
     switch (e.key) {
-      case 'ArrowLeft': send({ t: 'move', dx: -step / canvas.width, dy: 0 }); break;
-      case 'ArrowRight': send({ t: 'move', dx: step / canvas.width, dy: 0 }); break;
-      case 'ArrowUp': send({ t: 'move', dx: 0, dy: -step / canvas.height }); break;
-      case 'ArrowDown': send({ t: 'move', dx: 0, dy: step / canvas.height }); break;
+      case 'ArrowLeft': send({ t: 'move', dx: -step / devW, dy: 0 }); break;
+      case 'ArrowRight': send({ t: 'move', dx: step / devW, dy: 0 }); break;
+      case 'ArrowUp': send({ t: 'move', dx: 0, dy: -step / devH }); break;
+      case 'ArrowDown': send({ t: 'move', dx: 0, dy: step / devH }); break;
       case 'Tab': case 'n': case 'N': send({ t: 'next', dir: e.shiftKey ? -1 : 1 }); break;
       case 'p': case 'P': send({ t: 'next', dir: -1 }); break;
       case 'g': case 'G': if (state) send({ t: 'grid', on: !state.grid }); break;
@@ -1694,23 +2077,44 @@
     if (handled) e.preventDefault();
   });
 
+  // Position de la souris dans l'image (pixels CSS du canevas, comme W et H), même quand la « Marge au
+  // bord de l'image » la rétrécit : getBoundingClientRect donne la place réelle du canevas à l'écran.
+  function canvasPoint(e) {
+    var r = canvas.getBoundingClientRect();
+    return [
+      r.width ? ((e.clientX - r.left) * W) / r.width : e.clientX,
+      r.height ? ((e.clientY - r.top) * H) / r.height : e.clientY
+    ];
+  }
+
   // Souris sur l'écran : pointeur et tir dans les petits jeux (pour essayer sans téléphone).
   document.addEventListener('mousedown', function (e) {
-    if (effMode() === 'arcade' && window.ARCADE && e.button === 0) ARCADE.mouse(e.clientX, e.clientY, true);
+    wake();
+    if (effMode() === 'arcade' && window.ARCADE && e.button === 0) {
+      var p = canvasPoint(e);
+      ARCADE.mouse(p[0], p[1], true);
+    }
   });
   document.addEventListener('mouseup', function (e) {
-    if (effMode() === 'arcade' && window.ARCADE && e.button === 0) ARCADE.mouse(e.clientX, e.clientY, false);
+    if (effMode() === 'arcade' && window.ARCADE && e.button === 0) {
+      var p = canvasPoint(e);
+      ARCADE.mouse(p[0], p[1], false);
+    }
   });
   document.addEventListener('mousemove', function (e) {
-    if (effMode() === 'arcade' && window.ARCADE) ARCADE.mouse(e.clientX, e.clientY, null);
+    if (effMode() === 'arcade' && window.ARCADE) {
+      var p = canvasPoint(e);
+      ARCADE.mouse(p[0], p[1], null);
+    }
   });
 
   document.addEventListener('click', function (e) {
     GAME.unlockAudio();
     fullscreen();
     if (effMode() !== 'home') return;
+    var p = canvasPoint(e);
     homeCards().forEach(function (cd, i) {
-      if (e.clientX >= cd.x && e.clientX <= cd.x + cd.w && e.clientY >= cd.y && e.clientY <= cd.y + cd.h) chooseApp(i);
+      if (p[0] >= cd.x && p[0] <= cd.x + cd.w && p[1] >= cd.y && p[1] <= cd.y + cd.h) chooseApp(i);
     });
   });
 

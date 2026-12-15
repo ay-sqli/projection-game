@@ -69,8 +69,69 @@
   // Réglages communs du jeu, sauvegardés avec le profil.
   var DEFAULT_SETTINGS = {
     size: 'm', floor: false, birds: true, music: true, sfx: true, time: 'auto',
-    mode: 'aventure', weather: 'clair', travel: true
+    mode: 'aventure', weather: 'clair', travel: true,
+    diff: 'normal', lives: 3, levels: 0, boss: true, aim: true, resume: false
   };
+
+  // Réglages de la partie montrés par la télécommande : chacun a sa liste de [valeur, libellé] et sa valeur
+  // d'origine (celle d'avant ces réglages). Valeurs simples (texte, nombre, oui/non) : elles passent par le réseau.
+  var YES_NO = [[false, 'Non'], [true, 'Oui']];
+  var PLAY_CHOICES = [
+    {
+      k: 'diff', label: 'Difficulté', def: 'normal',
+      opts: [['facile', 'Facile'], ['normal', 'Normale'], ['difficile', 'Difficile']],
+      hint: 'Facile : ennemis plus lents et moins nombreux, plus de cœurs. Difficile : plus d\'ennemis, plus rapides.'
+    },
+    {
+      k: 'lives', label: 'Cœurs au départ', def: 3,
+      opts: [[3, '3 cœurs'], [5, '5 cœurs'], [7, '7 cœurs']],
+      hint: 'Les cœurs de chaque joueur au début de la partie, et quand il revient après un KO.'
+    },
+    {
+      k: 'levels', label: 'Fin de la partie', def: 0,
+      opts: [[0, 'Sans fin'], [3, 'Après 3 niveaux'], [5, 'Après 5 niveaux'], [10, 'Après 10 niveaux']],
+      hint: 'Après le dernier niveau, la partie est gagnée : le score final s\'affiche.'
+    },
+    {
+      k: 'boss', label: 'Boss', def: true, opts: YES_NO,
+      hint: 'Le Golem du coin garde un niveau sur quatre (mode Aventure).'
+    },
+    {
+      k: 'aim', label: 'Visée automatique', def: true, opts: YES_NO,
+      hint: 'Les boules visent toutes seules l\'ennemi le plus proche. Sinon, elles partent tout droit.'
+    },
+    {
+      k: 'resume', label: 'Reprendre au dernier niveau', def: false, opts: YES_NO,
+      hint: 'Une nouvelle partie repart du niveau atteint la dernière fois sur ce projecteur.'
+    }
+  ];
+
+  // Ce que change la difficulté. « normal » est le jeu d'origine.
+  //  foe : vitesse des loups, des aigles et des boules de feu du boss ;
+  //  wolves, eagles : ennemis en plus (ou en moins) à chaque niveau, au plus maxWolves et maxEagles ;
+  //  hearts : cœurs posés dans un niveau, avant le niveau 3 puis à partir du niveau 3 ;
+  //  warn : temps entre le « ! » d'un aigle et son plongeon ; rest : repos d'un aigle entre deux plongeons ;
+  //  inv : invincibilité après un coup ; drop : chance qu'un aigle abattu lâche un cœur ;
+  //  bossHp, bossRate : points de vie et rythme des attaques du boss ;
+  //  lavaWarn, lavaGap : mode « sol de lave », temps avant qu'un meuble brûle et entre deux meubles.
+  var DIFFICULTY = {
+    facile: {
+      foe: 0.7, wolves: -1, maxWolves: 4, eagles: -1, maxEagles: 2, hearts: [2, 3], warn: 0.9, rest: 1.4,
+      inv: 2.4, drop: 0.9, bossHp: 0.7, bossRate: 0.75, lavaWarn: 2.5, lavaGap: 1.3
+    },
+    normal: {
+      foe: 1, wolves: 0, maxWolves: 6, eagles: 0, maxEagles: 3, hearts: [1, 2], warn: 0.55, rest: 1,
+      inv: 1.6, drop: 0.6, bossHp: 1, bossRate: 1, lavaWarn: 1.8, lavaGap: 1
+    },
+    difficile: {
+      foe: 1.25, wolves: 1, maxWolves: 8, eagles: 1, maxEagles: 4, hearts: [1, 1], warn: 0.4, rest: 0.75,
+      inv: 1.1, drop: 0.4, bossHp: 1.3, bossRate: 1.25, lavaWarn: 1.3, lavaGap: 0.8
+    }
+  };
+
+  function difficulty(name) {
+    return DIFFICULTY[name] || DIFFICULTY.normal;
+  }
   // Moment de la journée : « auto » change à chaque niveau (jour, après-midi, fin de journée, nuit).
   var TIMES = ['auto', 'day', 'afternoon', 'sunset', 'night'];
   // Règles de la partie : l'aventure à plusieurs, ou un mode où les joueurs s'affrontent.
@@ -93,6 +154,11 @@
       if (WEATHERS.indexOf(s.weather) >= 0) out.weather = s.weather;
       for (var i = 0; i < BOOL_SETTINGS.length; i++) {
         if (typeof s[BOOL_SETTINGS[i]] === 'boolean') out[BOOL_SETTINGS[i]] = s[BOOL_SETTINGS[i]];
+      }
+      // Réglages de la partie : seulement une des valeurs de leur liste.
+      for (var c = 0; c < PLAY_CHOICES.length; c++) {
+        var ch = PLAY_CHOICES[c];
+        for (var o = 0; o < ch.opts.length; o++) if (ch.opts[o][0] === s[ch.k]) out[ch.k] = s[ch.k];
       }
     }
     return out;
@@ -531,9 +597,10 @@
 
   // Niveau n : départ et arrivée aux deux bouts du monde (inversés un niveau sur deux),
   // pièces au-dessus des sols, loups sur les sols assez larges, aigles à partir du niveau 2,
-  // et des cœurs qui rendent une vie.
-  function layout(world, level) {
+  // et des cœurs qui rendent une vie. diff : la difficulté ('facile', 'normal' par défaut, 'difficile').
+  function layout(world, level, diff) {
     var u = world.u;
+    var D = difficulty(diff);
     var all = spots(world);
     if (!all.length) return null;
     var r = rng(level * 7919 + 13);
@@ -561,7 +628,7 @@
     }
 
     var wolves = [];
-    var nWolves = Math.min(6, level + 1);
+    var nWolves = Math.min(D.maxWolves, level + 1 + D.wolves);
     var cands = shuffle(steady.filter(function (p) {
       if (Math.abs(p.x - start.x) < 3.2 * u) return false;
       if (near(p, goal, 1.3 * u, 2 * u)) return false;
@@ -575,18 +642,18 @@
     }
 
     var eagles = [];
-    for (i = 0; i < Math.min(3, level - 1); i++) {
+    for (i = 0; i < Math.min(D.maxEagles, level - 1 + D.eagles); i++) {
       eagles.push({
         y: world.H * (0.14 + 0.36 * r()),
         dir: r() < 0.5 ? -1 : 1,
         delay: 2 + i * 3.5 + r() * 2,
-        speed: (2.2 + level * 0.2) * u
+        speed: (2.2 + level * 0.2) * u * D.foe
       });
     }
 
-    // Cœurs à ramasser : un par niveau, deux à partir du niveau 3, loin du départ.
+    // Cœurs à ramasser : un par niveau, deux à partir du niveau 3 (selon la difficulté), loin du départ.
     var hearts = [];
-    var nHearts = level >= 3 ? 2 : 1;
+    var nHearts = D.hearts[level >= 3 ? 1 : 0];
     var hc = shuffle(all.filter(function (p) {
       return Math.abs(p.x - start.x) > 3 * u && !near(p, goal, 1.5 * u, 2 * u);
     }), r);
@@ -721,6 +788,9 @@
     THICK: THICK,
     SIZES: SIZES,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+    PLAY_CHOICES: PLAY_CHOICES,
+    DIFFICULTY: DIFFICULTY,
+    difficulty: difficulty,
     TIMES: TIMES,
     GAME_MODES: GAME_MODES,
     GAME_MODE_LABELS: GAME_MODE_LABELS,

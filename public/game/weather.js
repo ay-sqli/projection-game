@@ -33,6 +33,12 @@
     acc: 0
   };
 
+  // Part des gouttes, flocons et feuilles gardés selon la qualité graphique (1 en qualité haute).
+  function amount() {
+    var q = K.quality ? K.quality() : null;
+    return q ? q.parts : 1;
+  }
+
   function kindFor(level) {
     var s = G.settings.weather;
     if (s === 'auto') return ORDER[(Math.max(1, level) - 1) % ORDER.length];
@@ -74,10 +80,11 @@
   function stepRain(dt) {
     var u = G.world.u;
     var w = G.world;
-    M.acc += dt * Math.min(220, (G.W / u) * 9);
+    var f0 = amount();
+    M.acc += dt * Math.min(220, (G.W / u) * 9) * f0;
     while (M.acc >= 1) {
       M.acc -= 1;
-      if (M.drops.length > 260) break;
+      if (M.drops.length > 260 * f0) break;
       M.drops.push({ x: Math.random() * (G.W + 4 * u) - 2 * u, y: -0.5 * u, vy: (13 + Math.random() * 4) * u, vx: (G.wind * 0.6 - 0.8) * u });
     }
     var i;
@@ -90,7 +97,7 @@
         d.dead = true;
         if (Math.random() < 0.35) K.particle(nx, hit.y - 0.03 * u, (Math.random() - 0.5) * 1.6 * u, -Math.random() * 1.6 * u, 0.25, 'rgba(190,220,255,0.8)', 0.035 * u, 10 * u);
         // Une partie de l'eau reste sur la forme et ruisselle vers le bas de la pente.
-        if (Math.random() < 0.45 && M.runs.length < 140 && !hit.floor.oneWay) {
+        if (Math.random() < 0.45 && M.runs.length < 140 * f0 && !hit.floor.oneWay) {
           var f = hit.floor;
           var slope = (f.by - f.ay) / Math.max(1, f.bx - f.ax);
           var dir = Math.abs(slope) < 0.04 ? (Math.random() < 0.5 ? -1 : 1) : slope > 0 ? 1 : -1;
@@ -144,10 +151,11 @@
     var u = G.world.u;
     var w = G.world;
     if (M.worldRef !== G.world) buildSnow();
-    M.acc += dt * Math.min(120, (G.W / u) * 4);
+    var f0 = amount();
+    M.acc += dt * Math.min(120, (G.W / u) * 4) * f0;
     while (M.acc >= 1) {
       M.acc -= 1;
-      if (M.flakes.length > 220) break;
+      if (M.flakes.length > 220 * f0) break;
       M.flakes.push({ x: Math.random() * G.W, y: -0.3 * u, vy: (0.9 + Math.random() * 0.8) * u, r: (0.03 + Math.random() * 0.05) * u, ph: Math.random() * 6.3 });
     }
     for (var i = 0; i < M.flakes.length; i++) {
@@ -209,7 +217,7 @@
     var goal = M.calm > 0 ? 0 : M.target || 1.5;
     M.gust += (goal - M.gust) * Math.min(1, dt * 1.5);
     G.wind = M.dir * M.gust;
-    if (M.leaves.length < 40 && Math.random() < dt * 8 * (0.3 + M.gust / 3)) {
+    if (M.leaves.length < 40 * amount() && Math.random() < dt * 8 * (0.3 + M.gust / 3)) {
       M.leaves.push({
         x: M.dir > 0 ? -0.5 * u : G.W + 0.5 * u, y: Math.random() * G.H * 0.85, vx: 0, vy: 0,
         rot: Math.random() * 6.3, spin: (Math.random() - 0.5) * 8, hue: Math.random() < 0.5 ? 90 + Math.random() * 30 : 25 + Math.random() * 20
@@ -333,7 +341,8 @@
   function drawHud(c, u) {
     if (M.kind !== 'vent') return;
     var x = G.W - 0.35 * u;
-    var y = 1.35 * u;
+    // Sous le score et le niveau, qui s'écartent avec le texte agrandi (réglages généraux).
+    var y = 0.35 * u + 1.0 * u * (K.textScale ? K.textScale() : 1);
     var label = 'Vent ' + (G.wind > 0.2 ? '→' : G.wind < -0.2 ? '←' : '·');
     K.text(c, label, x, y, 0.32 * u, 'right', '#d8f0ff');
   }

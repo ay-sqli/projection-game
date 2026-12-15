@@ -1,7 +1,8 @@
 // Petit jeu « Lampe torche » : la pièce est plongée dans le noir, le pointeur de chaque téléphone est
 // un faisceau de lumière. On cherche les gemmes cachées sur et autour des meubles (Tir pour les
 // ramasser) et on attrape les fantômes en les gardant dans sa lumière. Saut : un éclair qui illumine
-// tout un instant (et fige les fantômes). Écrit en ES5.
+// tout un instant (et fige les fantômes). Avec l'aide, la lampe du joueur éclaire plus large et il
+// attrape de plus loin. Écrit en ES5.
 (function (root) {
   'use strict';
   // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
@@ -15,9 +16,22 @@
 
   var GEM_COLORS = ['#ff5ad1', '#5affc8', '#ffd25a', '#7aa8ff', '#ff7a5a'];
   var S = { gems: [], ghosts: [], flash: 0, dark: null, darkCtx: null, spawnT: 0, creakT: 5 };
+  // Aide à la visée (aide 0, 1 ou 2) : la lumière et la prise de ce joueur sont plus larges.
+  var AIM = [1, 1.35, 1.7];
 
-  function beam() {
-    return 2.3 * A.u;
+  function help(p) {
+    return p && X.help ? Math.max(0, Math.min(2, X.help(p) || 0)) : 0;
+  }
+  function aim(p) {
+    return AIM[help(p)] || 1;
+  }
+  function label(p) {
+    return X.label ? X.label(p) : 'J' + p.n;
+  }
+
+  // Le rayon de la lumière d'un joueur (sans joueur : celui d'une lampe ordinaire).
+  function beam(p) {
+    return 2.3 * A.u * (p ? aim(p) : 1);
   }
 
   function freeSpot() {
@@ -54,13 +68,13 @@
 
   // Le faisceau qui éclaire le plus ce point (null s'il est dans le noir).
   function lightAt(x, y) {
-    var R = beam();
     var best = null;
-    var bd = R * R;
+    var bd = Infinity;
     for (var i = 0; i < A.players.length; i++) {
       var p = A.players[i];
+      var R = beam(p);
       var d = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y);
-      if (d < bd) {
+      if (d < R * R && d < bd) {
         bd = d;
         best = p;
       }
@@ -69,6 +83,7 @@
   }
 
   ARCADE.add('lampe', {
+    state: S, // pour les tests
     duration: 90,
     start: function () {
       S.flash = 0;
@@ -79,7 +94,8 @@
       A.players.forEach(function (p) { p.flashCool = 0; });
     },
     press: function (A, p, bit) {
-      var u = A.u;
+      // La distance de prise : plus grande avec l'aide.
+      var u = A.u * aim(p);
       if (bit === X.KEY.FIRE) {
         for (var i = 0; i < S.gems.length; i++) {
           var g = S.gems[i];
@@ -239,9 +255,10 @@
       d.fillStyle = 'rgba(0,0,6,' + Math.max(0.15, night).toFixed(3) + ')';
       d.fillRect(0, 0, A.W, A.H);
       d.globalCompositeOperation = 'destination-out';
-      var R = beam();
+      var R;
       for (var i = 0; i < A.players.length; i++) {
         var p = A.players[i];
+        R = beam(p);
         var lg = d.createRadialGradient(p.x, p.y, R * 0.15, p.x, p.y, R);
         lg.addColorStop(0, 'rgba(0,0,0,1)');
         lg.addColorStop(0.7, 'rgba(0,0,0,0.85)');
@@ -256,6 +273,7 @@
       // Lumière chaude de chaque lampe, et les yeux des fantômes qui brillent dans le noir.
       for (i = 0; i < A.players.length; i++) {
         var q = A.players[i];
+        R = beam(q);
         var wg = c.createRadialGradient(q.x, q.y, 0, q.x, q.y, R);
         wg.addColorStop(0, 'rgba(255,240,200,0.12)');
         wg.addColorStop(1, 'rgba(255,240,200,0)');
@@ -296,7 +314,7 @@
     p.pts += 25;
     X.Sound.play('secret');
     X.sparks(g.x, g.y, '#e8f4ff', 18);
-    X.toast('Joueur ' + p.n + ' attrape un fantôme ! +25', p.color);
+    X.toast(label(p) + ' attrape un fantôme ! +25', p.color);
   }
 
   function drawGhost(c, g, u, alpha) {

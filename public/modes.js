@@ -105,6 +105,139 @@
     'chaine', 'course', 'peche', 'enigme', 'fenetre', 'piegeur', 'combat', 'colline',
     'survie', 'tournoi', 'ejection', 'cartes', 'chevaux'];
 
+  // ---------- règles de chaque petit jeu (écran « Règles » de la télécommande) ----------
+  // Chaque règle : k (nom), label, opts (liste de [valeur, libellé]), def (la valeur d'origine du jeu),
+  // hint (facultatif). La valeur par défaut est toujours celle du jeu d'avant : rien ne change tant
+  // qu'on ne touche pas aux règles. Les petits jeux lisent A.rules (voir arcade.js).
+  var LEN = { k: 'len', label: 'Durée de la partie', opts: [['court', 'Courte'], ['normal', 'Normale'], ['long', 'Longue']], def: 'normal' };
+  var LEN_FACTOR = { court: 0.6, normal: 1, long: 1.6 };
+  var CPU = { k: 'cpu', label: 'Niveau de l\'ordinateur', opts: [['facile', 'Facile'], ['normal', 'Normal'], ['fort', 'Fort']], def: 'normal' };
+  var PICK = { k: 'pick', label: 'Choix du combattant', opts: [['choix', 'Chacun choisit'], ['hasard', 'Au hasard']], def: 'choix' };
+  var BOTS = {
+    k: 'bots', label: 'Robots', def: 'auto',
+    opts: [['auto', 'Seulement si on est seul'], [0, 'Aucun'], [1, '1'], [2, '2'], [3, '3']],
+    hint: 'Les robots prennent les places libres autour de la table (4 places en tout).'
+  };
+  var BOT_LVL = { k: 'botLvl', label: 'Niveau des robots', opts: [['facile', 'Facile'], ['normal', 'Normal'], ['fort', 'Fort']], def: 'normal' };
+  function onOff(k, label, def, hint) {
+    return { k: k, label: label, opts: [[false, 'Non'], [true, 'Oui']], def: def, hint: hint };
+  }
+  var RULES = {
+    combat: [
+      { k: 'rounds', label: 'Manches pour gagner', opts: [[1, '1'], [2, '2'], [3, '3']], def: 2 },
+      { k: 'time', label: 'Chrono de chaque manche', opts: [[45, '45 s'], [60, '60 s'], [99, '99 s'], [0, 'Sans chrono']], def: 60 },
+      { k: 'hp', label: 'Points de vie', opts: [[70, '70'], [100, '100'], [150, '150']], def: 100 },
+      CPU,
+      onOff('teams', 'À 4 : deux contre deux', false, 'J1 et J3 contre J2 et J4.'),
+      PICK
+    ],
+    ejection: [
+      { k: 'lives', label: 'Vies', opts: [[1, '1'], [2, '2'], [3, '3'], [5, '5']], def: 3 },
+      CPU,
+      onOff('teams', 'À 4 : deux contre deux', false, 'J1 et J3 contre J2 et J4.'),
+      PICK
+    ],
+    colline: [
+      { k: 'goal', label: 'Points pour gagner', opts: [[15, '15'], [25, '25'], [40, '40']], def: 25 },
+      PICK
+    ],
+    survie: [
+      { k: 'lives', label: 'Vies de chacun', opts: [[1, '1'], [3, '3'], [5, '5']], def: 3 },
+      { k: 'diff', label: 'Difficulté des vagues', opts: [['facile', 'Facile'], ['normal', 'Normale'], ['difficile', 'Difficile']], def: 'normal' },
+      PICK
+    ],
+    tournoi: [
+      { k: 'fights', label: 'Nombre de combats', opts: [[3, '3'], [6, '6']], def: 6 },
+      { k: 'diff', label: 'Difficulté', opts: [['facile', 'Facile'], ['normal', 'Normale'], ['difficile', 'Difficile']], def: 'normal' },
+      PICK
+    ],
+    cartes: [
+      onOff('stack', 'Cumuler les +2 et les +4', false, 'On répond à un +2 par un +2 ou un +4, à un +4 par un +4 : le premier qui ne peut pas pioche le tout.'),
+      onOff('drawUntil', 'Piocher jusqu\'à pouvoir jouer', false),
+      onOff('sevenZero', 'Règle du 7-0', false, 'Un 7 échange sa main avec un joueur, un 0 fait tourner toutes les mains.'),
+      onOff('challenge', 'Contester un +4', false, 'Si celui qui a posé le +4 avait une carte de la couleur demandée, c\'est lui qui pioche 4. Sinon, celui qui conteste pioche 6.'),
+      { k: 'hand', label: 'Cartes au départ', opts: [[5, '5'], [7, '7'], [10, '10']], def: 7 },
+      { k: 'goal', label: 'Fin de la partie', opts: [[0, 'Une seule manche'], [100, '100 points'], [200, '200 points']], def: 0, hint: 'En points : le gagnant de chaque manche marque les cartes qui restent aux autres.' },
+      BOTS, BOT_LVL
+    ],
+    chevaux: [
+      { k: 'exit', label: 'Sortir un pion', opts: [[6, 'Sur un 6'], [5, 'Sur un 5 (Parchís)']], def: 6 },
+      onOff('walls', 'Barrages', false, 'Deux pions sur la même case font un mur que personne ne passe.'),
+      { k: 'pawns', label: 'Pions par joueur', opts: [[2, '2'], [3, '3'], [4, '4']], def: 4 },
+      BOTS, BOT_LVL
+    ],
+    quiz: [
+      { k: 'count', label: 'Nombre de questions', opts: [[5, '5'], [10, '10'], [15, '15'], [20, '20']], def: 10 },
+      { k: 'time', label: 'Temps par question', opts: [[10, '10 s'], [14, '14 s'], [20, '20 s'], [30, '30 s']], def: 14 },
+      {
+        k: 'theme', label: 'Thème', def: 'tout',
+        opts: [['tout', 'Tous'], ['geo', 'Géographie'], ['nature', 'Animaux et nature'], ['sciences', 'Sciences et calcul'], ['culture', 'Culture et vie de tous les jours'], ['miennes', 'Mes questions']]
+      }
+    ],
+    course: [
+      { k: 'laps', label: 'Nombre de tours', opts: [[1, '1'], [3, '3'], [5, '5']], def: 3 },
+      { k: 'bot', label: 'Robot', opts: [['auto', 'Seulement si on est seul'], ['toujours', 'Toujours'], ['jamais', 'Jamais']], def: 'auto' },
+      BOT_LVL,
+      LEN
+    ]
+  };
+  // Les petits jeux qui ont un chrono : la durée de la partie au choix.
+  ['bille', 'chaine', 'cibles', 'couleurs', 'enigme', 'fenetre', 'lampe', 'peche', 'serpent'].forEach(function (id) {
+    RULES[id] = [LEN];
+  });
+
+  function sameValue(a, b) {
+    return a === b || (typeof a === 'number' && typeof b === 'string' && String(a) === b);
+  }
+
+  // Les règles d'un jeu, chacune ramenée à une valeur permise (sinon la valeur d'origine).
+  function cleanRules(id, r) {
+    r = r && typeof r === 'object' ? r : {};
+    var list = RULES[id] || [];
+    var out = {};
+    for (var i = 0; i < list.length; i++) {
+      var rule = list[i];
+      var v = rule.def;
+      for (var j = 0; j < rule.opts.length; j++) {
+        if (sameValue(rule.opts[j][0], r[rule.k])) v = rule.opts[j][0];
+      }
+      out[rule.k] = v;
+    }
+    return out;
+  }
+
+  // L'explication d'un jeu avec ses règles du moment (« Trois tours » devient « Cinq tours »…).
+  var NUM = ['zéro', 'une', 'deux', 'trois', 'quatre', 'cinq', 'six'];
+  var NUM_M = ['zéro', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six'];
+  function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+  function hintFor(id, rules) {
+    var info = ARCADE[id];
+    if (!info) return '';
+    var r = cleanRules(id, rules);
+    var h = info.hint;
+    if (id === 'combat') {
+      h = h.replace('Deux manches pour gagner.', r.rounds === 1 ? 'Une manche pour gagner.' : cap(NUM[r.rounds] || String(r.rounds)) + ' manches pour gagner.');
+      if (r.teams) h += ' À quatre : deux contre deux.';
+    } else if (id === 'ejection' || id === 'survie') {
+      var lives = r.lives === 1 ? 'Une vie' : cap(NUM[r.lives] || String(r.lives)) + ' vies';
+      h = h.replace('Trois vies chacun', lives + ' chacun');
+    } else if (id === 'colline') {
+      h = h.replace('25 points pour gagner', r.goal + ' points pour gagner');
+    } else if (id === 'tournoi') {
+      h = h.replace('Six adversaires', cap(NUM_M[r.fights] || String(r.fights)) + ' adversaires');
+    } else if (id === 'course') {
+      h = h.replace('Trois tours de circuit', r.laps === 1 ? 'Un tour de circuit' : cap(NUM_M[r.laps] || String(r.laps)) + ' tours de circuit');
+    } else if (id === 'chevaux') {
+      h = h.replace('Un 6 fait sortir un pion', 'Un ' + r.exit + ' fait sortir un pion');
+      h = h.replace('ses quatre pions', 'ses ' + (NUM_M[r.pawns] || r.pawns) + ' pions');
+      if (r.walls) h += ' Deux pions sur la même case font un barrage : personne ne passe.';
+    } else if (id === 'cartes') {
+      if (r.stack) h += ' On peut répondre à un +2 par un +2 ou un +4, et à un +4 par un +4 : le premier qui ne peut pas pioche le tout.';
+      if (r.goal) h = h.replace('Le premier qui n\'a plus de carte gagne.', 'Le gagnant de chaque manche marque les cartes des autres : le premier à ' + r.goal + ' points gagne.');
+    }
+    return h;
+  }
+
   // Ambiances : rien à gagner, des animations qui suivent les formes calées.
   var AMBIANCE = {
     neon: { label: 'Néon', icon: '💡', hint: 'Des lignes lumineuses parcourent le contour de chaque forme.' },
@@ -134,6 +267,7 @@
     ARCADE: ARCADE, ARCADE_ORDER: ARCADE_ORDER,
     AMBIANCE: AMBIANCE, AMBIANCE_ORDER: AMBIANCE_ORDER,
     PALETTES: PALETTES, PALETTE_ORDER: PALETTE_ORDER,
+    RULES: RULES, LEN_FACTOR: LEN_FACTOR, cleanRules: cleanRules, hintFor: hintFor,
     cleanArcade: cleanArcade, cleanAmbiance: cleanAmbiance
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = MODES;

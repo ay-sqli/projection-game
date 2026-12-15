@@ -3,6 +3,15 @@
 // combattants, coups, tirs, protection, l'ordinateur, le dessin de l'arène et des combattants.
 // Chaque jeu y ajoute ses règles par des crochets (begin, rules, tick, onKO, onFall, drawUnder, drawHud…).
 // Les personnages viennent de public/arcade/combat (bandes de poses, voir persos.js). Écrit en ES5.
+// Ce que le moteur fait aussi pour tous les jeux de combat :
+// - les règles choisies sur la télécommande (A.rules, voir MODES.RULES) : E.rule(k, def) les lit, avec
+//   la valeur d'origine si elle manque ; « pick: hasard » saute le choix des combattants (chacun en reçoit
+//   un tiré au sort, tous différents) ; cfg.teamRule + « teams » : à quatre, deux contre deux (J1 + J3
+//   contre J2 + J4), on ne peut pas toucher son équipier, anneau et cadre de barre à la couleur de l'équipe ;
+// - le niveau de l'ordinateur (E.botLevel : facile, normal tel quel, fort / difficile) ;
+// - l'aide donnée à un joueur (X.help) : +25 % de vie et −20 % de coups reçus par cran, +1 vie par cran
+//   dans les jeux à vies, et 🛟 à côté de son nom ;
+// - deux combattants avec le même personnage : le second a d'autres couleurs (bande de poses recolorée).
 (function (root) {
   'use strict';
   // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
@@ -43,6 +52,124 @@
     }
   }
 
+  // Deux combattants avec le même personnage : le second (puis le troisième…) a d'autres couleurs. La
+  // bande de poses est recolorée une seule fois (teinte tournée, plus un léger voile de la couleur du
+  // joueur pour les personnages gris), puis gardée : rien de plus à calculer à chaque image.
+  var HUES = [0, 180, 100, 260];
+  var VARIANTS = {};
+  function sheet(id, alt, tint) {
+    var im = image(id);
+    if (!alt || !im) return im;
+    var key = id + '|' + alt + '|' + (tint || '');
+    if (VARIANTS[key] === undefined) VARIANTS[key] = recolor(im, HUES[alt % HUES.length], tint);
+    return VARIANTS[key] || im;
+  }
+
+  function recolor(im, deg, tint) {
+    if (typeof document === 'undefined' || !document.createElement) return null;
+    try {
+      var cv = document.createElement('canvas');
+      cv.width = im.naturalWidth || im.width;
+      cv.height = im.naturalHeight || im.height;
+      var g = cv.getContext('2d');
+      g.drawImage(im, 0, 0);
+      try {
+        var data = g.getImageData(0, 0, cv.width, cv.height);
+        hueRotate(data.data, deg);
+        g.putImageData(data, 0, 0);
+      } catch (e) {
+        // Image illisible (page ouverte comme un fichier) : seulement le voile de couleur.
+      }
+      if (tint) {
+        g.globalCompositeOperation = 'source-atop';
+        g.globalAlpha = 0.22;
+        g.fillStyle = tint;
+        g.fillRect(0, 0, cv.width, cv.height);
+      }
+      return cv;
+    } catch (e2) {
+      return null;
+    }
+  }
+
+  // Tourne la teinte de chaque pixel (comme le filtre CSS hue-rotate) ; les gris ne changent pas.
+  function hueRotate(d, deg) {
+    var a = deg * Math.PI / 180;
+    var cs = Math.cos(a);
+    var sn = Math.sin(a);
+    var m0 = 0.213 + cs * 0.787 - sn * 0.213;
+    var m1 = 0.715 - cs * 0.715 - sn * 0.715;
+    var m2 = 0.072 - cs * 0.072 + sn * 0.928;
+    var m3 = 0.213 - cs * 0.213 + sn * 0.143;
+    var m4 = 0.715 + cs * 0.285 + sn * 0.140;
+    var m5 = 0.072 - cs * 0.072 - sn * 0.283;
+    var m6 = 0.213 - cs * 0.213 - sn * 0.787;
+    var m7 = 0.715 - cs * 0.715 + sn * 0.715;
+    var m8 = 0.072 + cs * 0.928 + sn * 0.072;
+    for (var i = 0; i < d.length; i += 4) {
+      if (!d[i + 3]) continue;
+      var r = d[i];
+      var g = d[i + 1];
+      var b = d[i + 2];
+      d[i] = r * m0 + g * m1 + b * m2;
+      d[i + 1] = r * m3 + g * m4 + b * m5;
+      d[i + 2] = r * m6 + g * m7 + b * m8;
+    }
+  }
+
+  // ---------- règles, aide, niveau de l'ordinateur ----------
+
+  // Une règle du jeu en cours (écran « Règles » de la télécommande, voir MODES.RULES) ; def si elle
+  // manque (tests, vieilles pages).
+  function rule(k, def) {
+    var r = A.rules;
+    return r && r[k] != null ? r[k] : def;
+  }
+
+  function randomPick() {
+    return rule('pick', 'choix') === 'hasard';
+  }
+
+  // Le nom d'un joueur : son pseudo, sinon J1, J2…
+  function playerLabel(p) {
+    return X.label ? X.label(p) : 'J' + p.n;
+  }
+
+  // L'aide donnée à un joueur sur la télécommande : 0 aucune, 1 un peu, 2 beaucoup.
+  function helpOf(p) {
+    var h = p && X.help ? +X.help(p) || 0 : 0;
+    return Math.max(0, Math.min(2, Math.round(h)));
+  }
+
+  // Le niveau de l'ordinateur (règle « cpu », ou « diff » pour les vagues et le tournoi). « normal » garde
+  // les réglages du jeu tels quels ; facile : moins adroit, frappe moins fort, réagit en retard ;
+  // fort (ou difficile) : plus adroit et plus fort. withHp : la vie des adversaires suit aussi.
+  var LEVELS = {
+    facile: { lvl: 0.45, add: 0, power: 0.75, hp: 0.8, react: 0.32 },
+    fort: { lvl: 1.3, add: 0.15, power: 1.15, hp: 1.2, react: 0 }
+  };
+  LEVELS.difficile = LEVELS.fort;
+  function botLevel(opts, level, withHp) {
+    opts = opts || {};
+    var k = LEVELS[level];
+    if (!k) return opts;
+    var lvl = opts.lvl != null ? opts.lvl : 0.5;
+    opts.lvl = Math.min(0.98, lvl * k.lvl + k.add);
+    opts.power = (opts.power || 1) * k.power;
+    if (withHp && opts.hp) opts.hp = Math.max(1, Math.round(opts.hp * k.hp));
+    if (k.react) opts.react = k.react;
+    return opts;
+  }
+
+  // « Au hasard » : un combattant tiré au sort, différent de ceux déjà pris tant qu'il en reste.
+  function drawPick(taken) {
+    var free = [];
+    for (var i = 0; i < ORDER.length; i++) if (taken.indexOf(i) < 0) free.push(i);
+    var k = free.length ? pickRandom(free) : Math.floor(Math.random() * Math.max(1, ORDER.length));
+    taken.push(k);
+    return k;
+  }
+
   function gridCols() {
     var n = ORDER.length;
     return n > 12 ? Math.ceil(n / 3) : Math.min(6, n);
@@ -61,19 +188,29 @@
 
     // ---------- combattants ----------
 
-    // opts : bot, team, lvl (adresse de l'ordinateur, 0 à 1), power (force des coups), scale (taille), hp, label, color.
+    // opts : bot, team, lvl (adresse de l'ordinateur, 0 à 1), power (force des coups), react (temps de
+    // réaction de l'ordinateur), scale (taille), hp, label, color.
+    // Un joueur aidé (X.help) a plus de vie (+25 % par cran), encaisse moins (take) et a des vies en plus.
+    // cfg.lives : vies de chacun (nombre, ou fonction (E) qui lit les règles).
     function fighter(p, id, opts) {
       opts = opts || {};
       var sc = opts.scale || 1;
-      var hp = opts.hp || 100;
+      var help = opts.bot ? 0 : helpOf(p);
+      var hp = Math.round((opts.hp || 100) * (1 + 0.25 * help));
+      var lives = (typeof cfg.lives === 'function' ? cfg.lives(E) : cfg.lives) || 0;
+      if (lives && !opts.bot) lives += help;
+      // Déjà pris par un autre combattant : une autre couleur (alt 1, 2…).
+      var alt = 0;
+      for (var i = 0; i < S.fighters.length; i++) if (S.fighters[i].id === id) alt++;
       var f = {
         p: p, bot: !!opts.bot, id: id, team: opts.team != null ? opts.team : null,
         x: A.W / 2, y: A.H / 2, vx: 0, vy: 0, w: 0.7 * A.u * sc, h: 1.6 * A.u * sc, onGround: false, floor: null,
-        scale: sc, maxHp: hp, hp: hp, pct: 0, lives: cfg.lives || 0, out: false, score: 0,
-        lvl: opts.lvl != null ? opts.lvl : 0.5, power: opts.power || 1,
+        scale: sc, maxHp: hp, hp: hp, pct: 0, lives: lives, maxLives: lives, out: false, score: 0,
+        lvl: opts.lvl != null ? opts.lvl : 0.5, power: opts.power || 1, react: opts.react || 0,
+        help: help, take: 1 - 0.2 * help, alt: alt,
         face: 1, state: 'idle', st: 0, combo: 0, comboT: 0, hitDone: [], jumps: 0, inv: 0, hold: 0, charged: false,
         shotCd: 0, wins: 0, botT: 0, botJumpT: 0, flash: 0, respawnT: 0,
-        label: opts.label != null ? opts.label : opts.bot ? 'Robot' : 'J' + p.n,
+        label: opts.label != null ? opts.label : opts.bot ? 'Robot' : playerLabel(p),
         color: opts.color || (opts.bot ? '#f4f4f8' : p.color)
       };
       S.fighters.push(f);
@@ -114,6 +251,51 @@
 
     function humans() {
       return S.fighters.filter(function (f) { return !f.bot; });
+    }
+
+    // ---------- deux contre deux ----------
+
+    // La règle « teams » (Combat, Éjection : cfg.teamRule) : seulement à quatre joueurs, sans ordinateur.
+    function teamsPlanned() {
+      return !!(cfg.teamRule && rule('teams', false) && S.mode !== 'bot' && A.players.length === 4);
+    }
+
+    function teamMembers(n) {
+      return S.fighters.filter(function (f) { return f.team === n && !f.bot; });
+    }
+
+    function teamColor(n) {
+      for (var i = 0; S.teams && i < S.teams.length; i++) if (S.teams[i].n === n) return S.teams[i].color;
+      return '#ffffff';
+    }
+
+    // « L'équipe 1 (J1 + J3) »
+    function teamTitle(n) {
+      return 'L\'équipe ' + n + ' (' + teamMembers(n).map(function (f) { return f.label; }).join(' + ') + ')';
+    }
+
+    // Le gagnant donné à la fin de partie : toute l'équipe (team) est fêtée.
+    function teamWho(n) {
+      return { label: 'Équipe ' + n, color: teamColor(n), team: true, members: teamMembers(n).map(function (f) { return f.p; }) };
+    }
+
+    // Le nombre de camps parmi ces combattants : en deux contre deux, une équipe compte pour un ;
+    // sinon chacun pour soi.
+    function sides(list) {
+      var keys = [];
+      list.forEach(function (f, i) {
+        var k = S.teams && f.team != null ? 'T' + f.team : 'F' + i;
+        if (keys.indexOf(k) < 0) keys.push(k);
+      });
+      return keys.length;
+    }
+
+    // Les combattants rangés équipe par équipe (barres de vie, places de départ).
+    function byTeam(list) {
+      if (!S.teams) return list;
+      return list.slice().sort(function (a, b) {
+        return (a.team || 0) - (b.team || 0) || S.fighters.indexOf(a) - S.fighters.indexOf(b);
+      });
     }
 
     // Les points de départ : des sols bien répartis de gauche à droite.
@@ -159,9 +341,9 @@
       f.respawnT = 0;
     }
 
-    // Tout le monde remis en forme et à sa place, face à face.
+    // Tout le monde remis en forme et à sa place, face à face (en deux contre deux, chaque équipe de son côté).
     function resetAll() {
-      var list = S.fighters.filter(function (f) { return !f.out; });
+      var list = byTeam(S.fighters.filter(function (f) { return !f.out; }));
       var pts = spawnPoints(list.length);
       list.forEach(function (f, i) {
         reset(f);
@@ -217,6 +399,7 @@
       S.chooseT = 25;
       S.fighters = [];
       S.shots = [];
+      S.teams = null;
       A.players.forEach(function (p, i) {
         if (p.pick == null) p.pick = (i * 5) % Math.max(1, ORDER.length);
         p.ready = false;
@@ -229,10 +412,15 @@
       return 1;
     }
 
+    // cfg.hp : la vie de départ des joueurs (nombre, ou fonction (E) qui lit les règles ; 100 sinon).
     function startMatch() {
       S.fighters = [];
-      A.players.forEach(function (p) {
-        fighter(p, ORDER[p.pick] || ORDER[0], { team: cfg.team ? cfg.team : null });
+      S.teams = teamsPlanned() ? [{ n: 1, color: A.players[0].color }, { n: 2, color: A.players[1].color }] : null;
+      var hp = typeof cfg.hp === 'function' ? cfg.hp(E) : cfg.hp;
+      A.players.forEach(function (p, i) {
+        var t = S.teams ? S.teams[i % 2] : null;
+        var f = fighter(p, ORDER[p.pick] || ORDER[0], { team: t ? t.n : cfg.team ? cfg.team : null, hp: hp });
+        if (t) f.teamColor = t.color;
       });
       A.round = 1;
       cfg.begin(E);
@@ -270,6 +458,16 @@
 
     function choosePick(dt) {
       var need = minPlayers();
+      if (randomPick()) {
+        // Combattants au hasard : pas de grille, on part dès qu'il y a assez de joueurs.
+        A.players.forEach(function (p) { p.pressed = 0; });
+        if (A.players.length >= need) {
+          var taken = [];
+          A.players.forEach(function (p) { p.pick = drawPick(taken); });
+          startMatch();
+        }
+        return;
+      }
       // À deux, le compte à rebours attend que le joueur 2 soit là.
       if (A.players.length >= need) S.chooseT -= dt;
       var cols = gridCols();
@@ -345,6 +543,13 @@
       var u = A.u;
       if (t.inv > 0 || !alive(t)) return false;
       if (by) dmg *= by.power;
+      var big = dmg >= 12;
+      // Un joueur aidé encaisse moins : dégâts et recul réduits (le répit après un gros coup reste).
+      if (t.take < 1) {
+        dmg *= t.take;
+        kx *= t.take;
+        ky *= t.take;
+      }
       // Se protéger : sur le sol, tourné vers le coup, en reculant.
       var blocked = t.blocking && t.face === -dir;
       if (blocked) {
@@ -354,8 +559,8 @@
         X.Sound.play('bonk');
         X.sparks(t.x - dir * 0.3 * u, t.y - t.h * 0.6, '#ffffff', 8);
       } else {
-        X.Sound.play(dmg >= 12 ? 'hit' : 'punch');
-        X.sparks(t.x - dir * 0.2 * u, t.y - t.h * 0.6, by ? by.color : '#ffffff', dmg >= 12 ? 20 : 10);
+        X.Sound.play(big ? 'hit' : 'punch');
+        X.sparks(t.x - dir * 0.2 * u, t.y - t.h * 0.6, by ? by.color : '#ffffff', big ? 20 : 10);
       }
       var boost;
       if (cfg.percent) {
@@ -376,10 +581,10 @@
       t.flash = 0.15;
       if (!blocked) {
         t.state = 'hurt';
-        t.st = dmg >= 12 ? 0.45 : 0.22;
+        t.st = big ? 0.45 : 0.22;
         if (cfg.percent) t.st += Math.min(0.5, t.pct / 400);
         // Après un gros coup, un court répit : pas d'enfermement dans les enchaînements.
-        if (dmg >= 12) t.inv = Math.max(t.inv, 0.6);
+        if (big) t.inv = Math.max(t.inv, 0.6);
         t.hold = 0;
         t.charged = false;
       }
@@ -452,7 +657,7 @@
     function fall(f) {
       X.Sound.play(cfg.percent ? 'explode' : 'splash');
       if (cfg.onFall && cfg.onFall(E, f)) return;
-      f.hp = Math.max(0, f.hp - 25);
+      f.hp = Math.max(0, f.hp - 25 * (f.take || 1));
       if (f.hp <= 0) {
         ko(f, f.lastBy);
         f.y = A.H + 3 * A.u;
@@ -586,7 +791,20 @@
 
     // L'ordinateur : il s'approche, frappe, saute et se protège ; lvl règle son adresse.
     // cfg.botTarget peut lui donner un endroit où aller (la couronne du Roi de la colline).
+    // react (ordinateur facile) : il ne décide qu'une fois de temps en temps et garde sa direction entre-temps.
     function botMask(f, dt) {
+      if (!(f.react > 0)) return botThink(f, dt);
+      f.botWait = (f.botWait || 0) + dt;
+      f.botNext = (f.botNext || 0) - dt;
+      if (f.botNext > 0) return { m: f.botM || 0, pressed: 0 };
+      f.botNext = f.react * (0.6 + 0.8 * Math.random());
+      var b = botThink(f, f.botWait);
+      f.botWait = 0;
+      f.botM = b.m;
+      return b;
+    }
+
+    function botThink(f, dt) {
       var u = A.u;
       var foe = nearest(f);
       var goal = cfg.botTarget ? cfg.botTarget(E, f) : null;
@@ -671,6 +889,10 @@
         return;
       }
       if (S.phase === 'over') return;
+      // Un pseudo changé en cours de partie s'affiche tout de suite.
+      for (i = 0; i < S.fighters.length; i++) {
+        if (S.fighters[i].p && !S.fighters[i].bot) S.fighters[i].label = playerLabel(S.fighters[i].p);
+      }
       var fighting = S.phase === 'fight' || (S.phase === 'wait' && S.live);
       var n = Math.max(1, Math.ceil(dt / 0.012));
       for (var k = 0; k < n; k++) {
@@ -803,9 +1025,10 @@
       }
     }
 
-    function drawSprite(c, id, frame, x, y, height, face, alpha) {
+    // alt, tint : les autres couleurs d'un personnage pris deux fois (voir sheet).
+    function drawSprite(c, id, frame, x, y, height, face, alpha, alt, tint) {
       var meta = PERSOS[id];
-      var im = image(id);
+      var im = sheet(id, alt, tint);
       var k = height / meta.height;
       c.save();
       if (alpha != null) c.globalAlpha = alpha;
@@ -826,13 +1049,21 @@
       if (!meta || f.out) return;
       if (f.inv > 0 && f.state !== 'ko' && Math.floor(f.inv * FX.hz(6) * 2) % 2) return;
       var scale = (2.2 * u * f.scale) / meta.height;
-      var im = image(f.id);
+      var im = sheet(f.id, f.alt, f.color);
       var bob = f.state === 'idle' ? Math.sin(A.t * 4 + f.x) * 0.03 * u : 0;
       if (f.onGround) {
         c.fillStyle = 'rgba(0,0,0,0.3)';
         c.beginPath();
         c.ellipse(f.x, f.y, 0.45 * u * f.scale, 0.1 * u, 0, 0, Math.PI * 2);
         c.fill();
+        if (f.teamColor && f.state !== 'ko') {
+          // Deux contre deux : un anneau à la couleur de l'équipe sous les pieds.
+          c.strokeStyle = f.teamColor;
+          c.lineWidth = 0.07 * u;
+          c.beginPath();
+          c.ellipse(f.x, f.y, 0.58 * u * f.scale, 0.16 * u, 0, 0, Math.PI * 2);
+          c.stroke();
+        }
       }
       c.save();
       c.translate(f.x, f.y + bob);
@@ -848,7 +1079,7 @@
           c.drawImage(im, idx * meta.fw, 0, meta.fw, meta.fh, -meta.footX, -meta.footY, meta.fw, meta.fh);
         }
       } else {
-        c.fillStyle = meta.color;
+        c.fillStyle = f.alt ? f.color : meta.color;
         c.fillRect(-meta.height * 0.2, -meta.height, meta.height * 0.4, meta.height);
       }
       c.restore();
@@ -872,7 +1103,15 @@
         c.fill();
         c.restore();
       }
-      if (f.label) X.text(c, f.label, f.x, f.y - 2.45 * u * f.scale, 0.28 * u, 'center', f.color);
+      if (f.label) {
+        var ly = f.y - 2.45 * u * f.scale;
+        X.text(c, f.label, f.x, ly, 0.28 * u, 'center', f.color);
+        if (f.teamColor) {
+          // Et un trait à la couleur de l'équipe sous le nom.
+          c.fillStyle = f.teamColor;
+          c.fillRect(f.x - 0.3 * u, ly + 0.2 * u, 0.6 * u, 0.07 * u);
+        }
+      }
       if (cfg.drawOver) cfg.drawOver(E, c, f, u);
     }
 
@@ -908,9 +1147,10 @@
     }
 
     // Les barres de vie en haut, façon borne de combat. opts : wins (manches à gagner), timer, list (combattants montrés).
+    // En deux contre deux, rangées par équipe, avec un cadre à la couleur de l'équipe ; 🛟 : joueur aidé.
     function drawBars(c, u, opts) {
       opts = opts || {};
-      var list = opts.list || S.fighters;
+      var list = byTeam(opts.list || S.fighters);
       var n = list.length;
       if (!n) return;
       var top = opts.top || 1.0 * u;
@@ -925,11 +1165,16 @@
         c.globalAlpha = f.out ? 0.35 : 1;
         c.fillStyle = 'rgba(0,0,0,0.55)';
         c.fillRect(x - 0.06 * u, top - 0.06 * u, w + 0.12 * u, 0.42 * u);
+        if (f.teamColor) {
+          c.strokeStyle = f.teamColor;
+          c.lineWidth = 0.07 * u;
+          c.strokeRect(x - 0.06 * u, top - 0.06 * u, w + 0.12 * u, 0.42 * u);
+        }
         var frac = Math.max(0, f.hp / f.maxHp);
         c.fillStyle = frac > 0.5 ? '#2fd16a' : frac > 0.25 ? '#ffd426' : '#ff4a4a';
         if (right) c.fillRect(x + w * (1 - frac), top, w * frac, 0.3 * u);
         else c.fillRect(x, top, w * frac, 0.3 * u);
-        var name = (f.label ? f.label + ' · ' : '') + PERSOS[f.id].label;
+        var name = (f.label ? f.label + (f.help ? ' 🛟' : '') + ' · ' : '') + PERSOS[f.id].label;
         X.text(c, name, right ? x + w : x, top + 0.62 * u, 0.26 * u, right ? 'right' : 'left', f.color);
         // Les points sous la barre : manches gagnées, ou vies qui restent.
         var dots = opts.wins ? opts.wins : opts.lives ? f.maxLives || 3 : 0;
@@ -978,7 +1223,7 @@
         X.text(c, cards[i].sub, x + w / 2, y + 2.2 * u, Math.min(0.26 * u, w / (cards[i].sub.length * 0.5)), 'center', '#fff4c2');
       }
       var lead = A.players[0];
-      X.text(c, lead ? 'J' + lead.n + ' : ◀ ▶ pour choisir, Frapper pour valider' : 'Prends une manette pour jouer', A.W / 2, y + h + 0.7 * u, 0.32 * u, 'center', '#fff4c2');
+      X.text(c, lead ? playerLabel(lead) + ' : ◀ ▶ pour choisir, Frapper pour valider' : 'Prends une manette pour jouer', A.W / 2, y + h + 0.7 * u, 0.32 * u, 'center', '#fff4c2');
     }
 
     // L'écran de choix : tous les personnages en vignettes, un cadre par joueur.
@@ -995,7 +1240,8 @@
       var cell = Math.min(2.2 * u, (A.W * 0.9) / cols, (A.H * 0.6) / rows);
       var x0 = A.W / 2 - (cols * cell) / 2;
       var y0 = A.H * 0.24;
-      X.text(c, 'Choisis ton combattant', A.W / 2, y0 - 0.95 * u, 0.6 * u, 'center', '#ffffff', true);
+      var hasard = randomPick();
+      X.text(c, hasard ? 'Combattants tirés au hasard' : 'Choisis ton combattant', A.W / 2, y0 - 0.95 * u, 0.6 * u, 'center', '#ffffff', true);
       var sub = cfg.pickSub ? cfg.pickSub(E) : '';
       if (sub) X.text(c, sub, A.W / 2, y0 - 0.35 * u, 0.3 * u, 'center', '#5ff2ff');
       for (var i = 0; i < n; i++) {
@@ -1008,7 +1254,13 @@
         drawSprite(c, id, meta.roles.idle, cx + cell / 2, cy + cell * 0.9, cell * 0.78, 1);
         X.text(c, meta.label, cx + cell / 2, cy + cell * 0.95, Math.min(0.22 * u, cell / (meta.label.length * 0.6)), 'center', '#ffffff');
       }
-      // Les cadres des joueurs (décalés s'ils choisissent le même).
+      // Les cadres des joueurs (décalés s'ils choisissent le même) ; pas de cadre au hasard.
+      if (hasard) {
+        var who = !A.players.length ? 'Prends une manette pour jouer' :
+          'Joueur ' + (A.players.length + 1) + ' : prends une deuxième manette et appuie sur un bouton';
+        X.text(c, who, A.W / 2, y0 + rows * cell + 0.5 * u, 0.3 * u, 'center', '#fff4c2');
+        return;
+      }
       A.players.forEach(function (p, j) {
         var k = p.pick || 0;
         var cx = x0 + (k % cols) * cell;
@@ -1023,7 +1275,7 @@
         }
         c.strokeRect(cx + inset, cy + inset, cell - inset * 2, cell - inset * 2);
         c.restore();
-        X.text(c, 'J' + p.n + (p.ready ? ' ✓' : ''), cx + 0.3 * u + j * 0.05 * u, cy + 0.3 * u + j * 0.3 * u, 0.26 * u, 'left', p.color);
+        X.text(c, playerLabel(p) + (p.ready ? ' ✓' : ''), cx + 0.3 * u + j * 0.05 * u, cy + 0.3 * u + j * 0.3 * u, 0.26 * u, 'left', p.color);
       });
       var waiting = A.players.filter(function (p) { return !p.ready; }).length;
       var need = minPlayers();
@@ -1048,6 +1300,7 @@
         },
         join: function (A, p) {
           p.pick = (A.players.indexOf(p) * 5) % Math.max(1, ORDER.length);
+          if (randomPick()) p.pick = drawPick(S.fighters.map(function (f) { return ORDER.indexOf(f.id); }));
           p.ready = false;
           // Arrivé en plein combat d'équipe : il entre dans l'arène.
           if (S.phase !== 'choose' && S.phase !== 'over' && cfg.team) {
@@ -1102,6 +1355,7 @@
         },
         padMsg: function () {
           if (S.phase === 'choose' && S.step === 'mode') return '◀ ▶ pour choisir, Frapper pour valider.';
+          if (S.phase === 'choose' && randomPick()) return 'Les combattants sont tirés au hasard.';
           if (S.phase === 'choose') return '◀ ▶ pour choisir ton combattant, Saut pour descendre d\'une ligne, Frapper pour valider.';
           return cfg.fightMsg || 'Frapper (3 fois de suite pour envoyer loin), garde-le appuyé puis lâche pour tirer. Recule pour te protéger.';
         }
@@ -1130,8 +1384,18 @@
     E.drawBars = drawBars;
     E.drawSprite = drawSprite;
     E.spec = spec;
+    E.rule = rule;
+    E.botLevel = botLevel;
+    E.playerLabel = playerLabel;
+    E.teamsPlanned = teamsPlanned;
+    E.teamMembers = teamMembers;
+    E.teamColor = teamColor;
+    E.teamTitle = teamTitle;
+    E.teamWho = teamWho;
+    E.sides = sides;
+    E.byTeam = byTeam;
     return E;
   }
 
-  root.COMBAT_MOTEUR = { make: make, DUEL: DUEL, PERSOS: PERSOS, ORDER: ORDER, image: image, pick: pickRandom };
+  root.COMBAT_MOTEUR = { make: make, DUEL: DUEL, PERSOS: PERSOS, ORDER: ORDER, image: image, pick: pickRandom, rule: rule, botLevel: botLevel };
 })(this);

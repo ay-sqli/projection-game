@@ -55,9 +55,57 @@
     border: .3vmin solid var(--ink); font: 700 2.4vmin/1.25 var(--font-body); text-align: center;
   }
   #away.on { display: block; }
+  /* Toute l'image du projecteur. « Marge au bord de l'image » la rétrécit autour de son centre (transform
+     posé par projector.js) : le noir du fond l'entoure. */
+  #stage { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; transform-origin: 50% 50%; }
+  /* Mise en veille des ambiances : l'image s'éteint en fondu (3 s), un petit mot discret reste. */
+  #sleep {
+    position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 20; background: #000;
+    display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6vmin; box-sizing: border-box;
+    color: rgba(201, 194, 240, .45); font: 600 2.2vmin/1.3 var(--font-body); text-align: center;
+    opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s .6s; pointer-events: none;
+  }
+  #sleep.on { opacity: 1; visibility: visible; transition: opacity 3s, visibility 0s; }
+  /* Temps de jeu du jour écoulé : tout l'écran, le jeu est en pause dessous. */
+  #limit {
+    position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 19; display: none;
+    flex-direction: column; align-items: center; justify-content: center; gap: 4vmin; padding: 6vmin;
+    box-sizing: border-box; background: var(--ink, #020203); text-align: center;
+  }
+  #limit.on { display: flex; }
+  #limit .big {
+    margin: 0; max-width: 90vw; font: 900 5.6vmin/1.15 var(--font-display); text-transform: uppercase; color: var(--yellow);
+  }
+  #limit .small { margin: 0; max-width: 80vw; font: 600 3.2vmin/1.35 var(--font-body); color: #d9d4f5; }
+  /* Plus que 5 minutes (puis 1 minute) de jeu aujourd'hui : petit bandeau discret en haut à droite. */
+  #playWarn {
+    position: absolute; right: 2vmin; top: 2vmin; z-index: 18; max-width: 60vw;
+    padding: .7vmin 1.6vmin; border-radius: 1.2vmin; background: rgba(2, 2, 3, .78); color: var(--yellow);
+    border: .25vmin solid var(--yellow); font: 700 2.2vmin/1.25 var(--font-body);
+    opacity: 0; transition: opacity .4s; pointer-events: none;
+  }
+  #playWarn.on { opacity: 1; }
 </style>
 </head>
 <body>
+<!-- Correction de la couleur du mur (réglage « Couleur du mur ») : gain de chaque couleur primaire, en
+     sRGB. Un mur teinté renvoie moins certaines couleurs ; on baisse un peu les autres pour que le blanc
+     redevienne neutre, à mi-chemin seulement (corriger tout assombrirait trop l'image). -->
+<svg id="murs" width="0" height="0" style="position: absolute; width: 0; height: 0" aria-hidden="true" focusable="false">
+  <!-- Crème : le mur renvoie moins de bleu, l'image tire sur le jaune → rouge −6 %, vert −4 %. -->
+  <filter id="mur-creme" color-interpolation-filters="sRGB">
+    <feColorMatrix type="matrix" values="0.94 0 0 0 0  0 0.96 0 0 0  0 0 1 0 0  0 0 0 1 0"/>
+  </filter>
+  <!-- Jaune pâle : encore moins de bleu renvoyé → rouge −10 %, vert −7 %. -->
+  <filter id="mur-jaune" color-interpolation-filters="sRGB">
+    <feColorMatrix type="matrix" values="0.90 0 0 0 0  0 0.93 0 0 0  0 0 1 0 0  0 0 0 1 0"/>
+  </filter>
+  <!-- Bleuté : l'image tire sur le bleu → on la réchauffe un peu : vert −2 %, bleu −7 %. -->
+  <filter id="mur-bleu" color-interpolation-filters="sRGB">
+    <feColorMatrix type="matrix" values="1 0 0 0 0  0 0.98 0 0 0  0 0 0.93 0 0  0 0 0 1 0"/>
+  </filter>
+</svg>
+<div id="stage">
 <canvas id="c"></canvas>
 <div id="qr">
   <p class="title">Télécommande</p>
@@ -73,6 +121,13 @@
 <div id="status"></div>
 <div id="caption" aria-hidden="true"></div>
 <div id="away" aria-hidden="true"></div>
+<div id="playWarn" aria-live="polite"></div>
+<div id="limit">
+  <p class="big">⏰ Le temps de jeu d'aujourd'hui est fini</p>
+  <p class="small">À demain ! (un adulte peut changer la limite dans ⚙ Réglages)</p>
+</div>
+<div id="sleep"><span>🌙 En veille — touche la télécommande pour rallumer</span></div>
+</div>
 <script src="config.js"></script>
 <script src="vendor/peerjs.min.js"></script>
 <script src="vendor/qrcode.js"></script>

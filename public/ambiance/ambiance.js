@@ -118,10 +118,39 @@
     return 'hsla(' + Math.round(h) + ',100%,' + Math.round(l) + '%,' + (a == null ? 1 : a.toFixed(3)) + ')';
   }
 
+  // ---------- qualité graphique ----------
+  // Réglage « Qualité graphique » (reglages.js, « Auto » suit l'écran du projecteur). Haute : comme
+  // toujours. Moyenne : lueurs (shadowBlur) divisées par deux, 60 % des particules. Basse : aucune lueur
+  // floue (un trait large et transparent la remplace là où elle compte), 30 % des particules, moins
+  // d'étoiles et de bandes d'aurore.
+  //  glow : facteur du shadowBlur ; parts : nombre de particules ; size : leur taille (un peu plus
+  //  grosses quand il y en a moins) ; stars : part des étoiles dessinées ; tail : longueur en points des
+  //  comètes du néon ; step : largeur des bandes d'aurore ; layers : nombre de rideaux d'aurore.
+  var QUALITY = {
+    haute: { glow: 1, parts: 1, size: 1, stars: 1, tail: 14, step: 1, layers: 3 },
+    moyenne: { glow: 0.5, parts: 0.6, size: 1.1, stars: 0.7, tail: 10, step: 1.5, layers: 3 },
+    basse: { glow: 0, parts: 0.3, size: 1.25, stars: 0.45, tail: 6, step: 2.5, layers: 2 }
+  };
+  var Q = QUALITY.haute;
+
+  function readQuality() {
+    var R = root.REGLAGES;
+    Q = QUALITY[R && R.quality ? R.quality() : 'haute'] || QUALITY.haute;
+  }
+
+  function glow(c, blur) {
+    c.shadowBlur = blur * Q.glow;
+  }
+
+  // Nombre de particules à lancer selon la qualité (au moins une s'il en fallait).
+  function many(n) {
+    return n > 0 ? Math.max(1, Math.round(n * Q.parts)) : 0;
+  }
+
   // ---------- particules ----------
 
   function particle(x, y, vx, vy, life, h, l, r, g) {
-    if (AM.parts.length > 900) return;
+    if (AM.parts.length > 900 * Q.parts) return;
     AM.parts.push({ x: x, y: y, vx: vx, vy: vy, life: life, max: life, h: h, l: l, r: r, g: g || 0 });
   }
 
@@ -146,7 +175,7 @@
       var l = fire ? 22 + 55 * k * k : p.l;
       c.fillStyle = col(h, l, Math.min(1, k * 2) * (fire ? 0.32 : 0.9));
       c.beginPath();
-      c.arc(p.x, p.y, p.r * (fire ? 0.25 + 0.75 * k : 1), 0, Math.PI * 2);
+      c.arc(p.x, p.y, p.r * Q.size * (fire ? 0.25 + 0.75 * k : 1), 0, Math.PI * 2);
       c.fill();
     }
     c.restore();
@@ -159,24 +188,33 @@
     c.save();
     c.lineJoin = 'round';
     c.lineCap = 'round';
+    var n = Q.tail;
     for (var i = 0; i < AM.outlines.length; i++) {
       var o = AM.outlines[i];
       var h = hueFor(pal, i, AM.t);
       c.shadowColor = col(h, 60);
-      c.shadowBlur = 2.2 * u;
+      glow(c, 2.2 * u);
+      if (!Q.glow) {
+        // Sans flou : un trait large et transparent sous le néon fait la lueur.
+        c.strokeStyle = col(h, 60, 0.16);
+        c.lineWidth = 1.8 * u;
+        path(c, o.pts, o.closed);
+        c.stroke();
+      }
       c.strokeStyle = col(h, 55, 0.55);
       c.lineWidth = 0.45 * u;
       path(c, o.pts, o.closed);
       c.stroke();
-      // Trois comètes qui font le tour.
-      c.shadowBlur = 3 * u;
+      // Trois comètes qui font le tour (moins de points en qualité réduite, pour la même longueur).
+      glow(c, 3 * u);
       for (var k = 0; k < 3; k++) {
         var head = AM.t * Math.max(80, o.total * 0.18) + (k * o.total) / 3;
-        for (var j = 0; j < 14; j++) {
-          var q = along(o, head - j * 0.9 * u);
-          c.fillStyle = col(h, 75 + j, 1 - j / 14);
+        for (var j = 0; j < n; j++) {
+          var f = (j * 14) / n; // position dans la queue, comme sur 14 points
+          var q = along(o, head - f * 0.9 * u);
+          c.fillStyle = col(h, 75 + f, 1 - f / 14);
           c.beginPath();
-          c.arc(q[0], q[1], (0.65 - j * 0.035) * u, 0, Math.PI * 2);
+          c.arc(q[0], q[1], (0.65 - f * 0.035) * u, 0, Math.PI * 2);
           c.fill();
         }
       }
@@ -201,7 +239,7 @@
         c.strokeStyle = col(h, 65);
         c.lineWidth = 0.35 * u;
         c.shadowColor = col(h, 60);
-        c.shadowBlur = 1.5 * u;
+        glow(c, 1.5 * u);
         c.beginPath();
         var steps = Math.max(2, Math.ceil(len / (0.8 * u)));
         for (var k = 0; k <= steps; k++) {
@@ -211,7 +249,7 @@
         }
         c.stroke();
         var tip = along(o, len);
-        if (Math.random() < 0.6) particle(tip[0], tip[1], (Math.random() - 0.5) * 12 * u, (Math.random() - 0.5) * 12 * u, 0.4, h, 80, 0.25 * u, 20 * u);
+        if (Math.random() < 0.6 * Q.parts) particle(tip[0], tip[1], (Math.random() - 0.5) * 12 * u, (Math.random() - 0.5) * 12 * u, 0.4, h, 80, 0.25 * u, 20 * u);
       } else if (ph < 0.75) {
         var fill = Math.min(1, (ph - 0.32) / 0.15);
         var shimmer = ph > 0.47 ? 0.15 * Math.sin(AM.t * 6 + i) : 0;
@@ -226,14 +264,14 @@
         c.strokeStyle = col(h, 70);
         c.lineWidth = 0.35 * u;
         c.shadowColor = col(h, 60);
-        c.shadowBlur = 1.5 * u;
+        glow(c, 1.5 * u);
         path(c, o.pts, o.closed);
         c.stroke();
         c.shadowBlur = 0;
       } else if (ph < 0.8 && !o.dusted) {
         // Tout part en poussière de lumière.
         o.dusted = true;
-        for (var d = 0; d < 90; d++) {
+        for (var d = 0, dn = many(90); d < dn; d++) {
           var p = along(o, Math.random() * o.total);
           particle(p[0], p[1], (Math.random() - 0.5) * 6 * u, -Math.random() * 6 * u, 1.2 + Math.random() * 1.2, h, 70, 0.3 * u, 4 * u);
         }
@@ -275,7 +313,7 @@
     c.lineCap = 'round';
     c.strokeStyle = 'rgba(255,90,30,' + (0.7 * flick).toFixed(3) + ')';
     c.shadowColor = '#ff5a1f';
-    c.shadowBlur = 2 * u;
+    glow(c, 2 * u);
     c.lineWidth = 0.6 * u;
     o.tops.forEach(function (chain) {
       path(c, chain, false);
@@ -283,7 +321,7 @@
     });
     c.restore();
     // Les flammes : des particules qui montent du dessus de la forme.
-    var rate = 420 * dt;
+    var rate = 420 * dt * Q.parts;
     o.tops.forEach(function (chain) {
       var L = lengthOf(chain, false);
       var tmp = { pts: chain, segs: L.segs, total: L.total };
@@ -334,25 +372,28 @@
     sky.addColorStop(1, '#06122a');
     c.fillStyle = sky;
     c.fillRect(0, 0, W, H);
-    for (var i = 0; i < AM.stars.length; i++) {
+    var nStars = Math.round(AM.stars.length * Q.stars);
+    for (var i = 0; i < nStars; i++) {
       var s = AM.stars[i];
       var tw = 0.5 + 0.5 * Math.sin(AM.t * 2 + s.ph);
       c.fillStyle = 'rgba(255,255,255,' + (0.3 + 0.7 * tw).toFixed(3) + ')';
       c.fillRect(s.x, s.y, s.r, s.r);
     }
-    // Rideaux de lumière : des bandes verticales qui ondulent.
+    // Rideaux de lumière : des bandes verticales qui ondulent. En qualité réduite, des bandes plus
+    // larges (moins de dégradés à créer), et en basse deux rideaux un peu plus lumineux au lieu de trois.
     c.globalCompositeOperation = 'lighter';
     var hues = pal === 'chaud' ? [330, 20] : pal === 'fete' ? [300, 190] : pal === 'froid' ? [190, 230] : [130, 280];
-    for (var layer = 0; layer < 3; layer++) {
+    var boost = 3 / Q.layers;
+    for (var layer = 0; layer < Q.layers; layer++) {
       var base = H * (0.25 + layer * 0.1);
       var hue = hues[layer % 2];
-      var step = Math.max(3, W / 160);
+      var step = Math.max(3, W / 160) * Q.step;
       for (var x = 0; x < W; x += step) {
         var w1 = Math.sin(x * 0.004 + AM.t * 0.35 + layer * 1.7);
         var w2 = Math.sin(x * 0.011 - AM.t * 0.6 + layer);
         var y = base + (w1 * 0.08 + w2 * 0.03) * H;
         var hgt = H * (0.18 + 0.12 * (0.5 + 0.5 * Math.sin(x * 0.007 + AM.t * 0.8 + layer * 2)));
-        var a = 0.14 + 0.16 * (0.5 + 0.5 * Math.sin(x * 0.02 + AM.t * 1.3 + layer)) * (0.6 + 0.4 * Math.sin(x * 0.003 - AM.t * 0.2));
+        var a = boost * (0.14 + 0.16 * (0.5 + 0.5 * Math.sin(x * 0.02 + AM.t * 1.3 + layer)) * (0.6 + 0.4 * Math.sin(x * 0.003 - AM.t * 0.2)));
         var g = c.createLinearGradient(0, y - hgt, 0, y + hgt * 0.2);
         g.addColorStop(0, col(hue + 40, 60, 0));
         g.addColorStop(0.7, col(hue, 60, a));
@@ -448,19 +489,19 @@
         c.fill();
       }
       c.shadowColor = col(h, 60);
-      c.shadowBlur = (1 + bass * 4) * u;
+      glow(c, (1 + bass * 4) * u);
       c.strokeStyle = col(h, 55 + high * 30);
       c.lineWidth = (0.25 + bass * 1.1) * u;
       path(c, o.pts, o.closed);
       c.stroke();
       c.shadowBlur = 0;
       // Des étincelles sur les aigus.
-      if (high > 0.55 && Math.random() < high * 0.5) {
+      if (high > 0.55 && Math.random() < high * 0.5 * Q.parts) {
         var q = along(o, Math.random() * o.total);
         particle(q[0], q[1], (Math.random() - 0.5) * 14 * u, (Math.random() - 0.5) * 14 * u, 0.5, h, 80, 0.3 * u, 0);
       }
       if (L.beat) {
-        for (var k = 0; k < 10; k++) {
+        for (var k = 0, kn = many(10); k < kn; k++) {
           var p = along(o, Math.random() * o.total);
           particle(p[0], p[1], (Math.random() - 0.5) * 20 * u, (Math.random() - 0.5) * 20 * u, 0.6, h, 75, 0.35 * u, 0);
         }
@@ -488,6 +529,7 @@
   var AMBI = {
     frame: function (c, W, H, dt, state, dpr) {
       void dpr;
+      readQuality();
       ensure(state, W, H);
       AM.t += dt;
       var a = MODES.cleanAmbiance(state.ambiance);

@@ -223,7 +223,10 @@
       view: SPACE.cleanView(null), // vue 3D : scène, place de l'œil du spectateur, angle du coin
       arcade: MODESLIST.cleanArcade(null), // petit jeu choisi
       ambiance: MODESLIST.cleanAmbiance(null), // ambiance choisie et ses couleurs
-      plan: '' // plan tout prêt (mur blanc) dont viennent les formes, '' pour un calage fait à la main
+      plan: '', // plan tout prêt (mur blanc) dont viennent les formes, '' pour un calage fait à la main
+      lockJoin: false, // nouvelles manettes bloquées (elles regardent sans jouer)
+      party: null, // mode Soirée : { list, i, totals, done, scored }
+      newRecord: null // dernier record battu : { game, n } (l'écran de fin le fête)
     };
     function applyProfile(p) {
       state.plan = p.plan;
@@ -372,6 +375,64 @@
     // Rang d'arrivée de chaque manette, par identifiant : une manette qui revient garde son rang.
     let arrivals = 0;
     const padSince = new Map();
+    // Pseudo et couleur choisis sur chaque manette, l'aide donnée par l'hôte, et les manettes mises sur
+    // le banc (elles regardent sans jouer), par identifiant : une manette qui revient les retrouve.
+    const padMeta = new Map();
+    function meta(src) {
+      if (!padMeta.has(src)) padMeta.set(src, { name: '', color: '', help: 0, bench: false });
+      return padMeta.get(src);
+    }
+    function benched(c) {
+      return !!(c && c.src && padMeta.has(c.src) && padMeta.get(c.src).bench);
+    }
+    const COLOR_SET = new Set(REGLAGES.PLAYER_COLORS.map((x) => x[0]));
+    function padName(v) {
+      return typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12) : '';
+    }
+    function sendYou(c) {
+      if (c && c.readyState === 1 && c.src) c.send(JSON.stringify({ t: 'you', src: c.src, bench: benched(c) }));
+    }
+    function padClients(src) {
+      return [...clients].filter((c) => c.role === 'pad' && c.src === src && c.readyState === 1);
+    }
+
+    // Points de la Soirée selon la place : 3 au premier, 2 au deuxième, 1 au troisième.
+    function partyScore(res) {
+      const P = state.party;
+      if (!P || P.done || res.game !== P.list[P.i] || P.scored.includes(P.i)) return;
+      P.scored.push(P.i);
+      const many = res.players.length > 1;
+      for (const r of res.players) {
+        let pts = 0;
+        if (res.lost) pts = 0;
+        else if (res.team) pts = r.won ? 3 : 0;
+        else if (many) pts = Math.max(0, 4 - r.place);
+        else pts = r.pts > 0 ? 3 : 0;
+        let e = P.totals.find((x) => x.key === r.src);
+        if (!e) {
+          e = { key: r.src, name: r.name, color: r.color, pts: 0 };
+          P.totals.push(e);
+        }
+        e.name = r.name;
+        e.color = r.color;
+        e.pts += pts;
+      }
+      P.totals.sort((a, b) => b.pts - a.pts);
+      if (P.i >= P.list.length - 1) P.done = true;
+    }
+
+    function cleanResult(m) {
+      const players = (Array.isArray(m.players) ? m.players : []).slice(0, 8).filter((x) => x && typeof x === 'object').map((x) => ({
+        src: typeof x.src === 'string' ? x.src.slice(0, 24) : '',
+        name: padName(x.name) || 'Joueur',
+        color: typeof x.color === 'string' && /^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#ffffff',
+        pts: Math.round(clamp(num(x.pts), -99999, 99999)),
+        place: Math.round(clamp(num(x.place), 1, 8)),
+        won: !!x.won
+      }));
+      const best = m.best && typeof m.best === 'object' ? { label: padName(m.best.label) || 'Joueur', pts: Math.round(clamp(num(m.best.pts), 0, 999999)) } : null;
+      return { game: typeof m.game === 'string' ? m.game : '', players, best, lost: !!m.lost, team: !!m.team };
+    }
 
     // Une manette se reconnecte (téléphone sorti de veille, Wi-Fi coupé, page rechargée) avec
     // l'identifiant qu'elle s'est donné : elle reprend sa place, donc son joueur. Une ancienne connexion
@@ -447,7 +508,7 @@
       const gm = lastHud.gm;
       return {
         coins: lastHud.coins, score: lastHud.score, level: lastHud.level, status: lastHud.status,
-        player: me ? me.n : 0, lives: me ? me.lives : 0, out: me ? me.out : false,
+        player: me ? me.n : 0, color: me ? me.color : '', lives: me ? me.lives : 0, out: me ? me.out : false,
         pts: me ? me.pts : 0, tag: me ? me.tag : false, won: me ? !!me.won : false,
         // Manette propre à ce joueur dans certains petits jeux (le piégeur vise, les autres courent).
         pad: me ? me.pad : '', a: me ? me.a : '', b: me ? me.b : '',
@@ -504,8 +565,20 @@
           ws.role = m.role === 'projector' || m.role === 'pad' ? m.role : 'remote';
           ws.since = Date.now();
           ws.order = ++arrivals;
-          if (ws.role === 'pad' && typeof m.id === 'string' && PAD_ID_RE.test(m.id)) adoptPadId(ws, 'pad' + m.id);
-          if (ws.role !== 'projector' && !ws.src) ws.src = (ws.role === 'pad' ? 'pad' : 'tel') + ++srcCount;
+          if (ws.role === 'pad' && typeof m.id === 'string' && PAD_ID_RE.test(m.id)) {
+            // Une manette inconnue qui arrive alors que les arrivées sont bloquées : elle regarde.
+            if (state.lockJoin && !padSince.has('pad' + m.id)) meta('pad' + m.id).bench = true;
+            adoptPadId(ws, 'pad' + m.id);
+          }
+          if (ws.role !== 'projector' && !ws.src) {
+            ws.src = (ws.role === 'pad' ? 'pad' : 'tel') + ++srcCount;
+            if (ws.role === 'pad' && state.lockJoin) meta(ws.src).bench = true;
+          }
+          if (ws.role === 'pad') {
+            const info = meta(ws.src);
+            if (typeof m.name === 'string') info.name = padName(m.name);
+            if (typeof m.color === 'string') info.color = COLOR_SET.has(m.color) ? m.color : '';
+          }
         // fallthrough : un écran de projecteur annonce aussi sa taille
         case 'size':
           if (ws.role === 'projector' && num(m.w) >= 100 && num(m.h) >= 100) {
@@ -652,21 +725,137 @@
           const next = Object.assign({}, state.game);
           for (const k of ['size', 'time', 'mode', 'weather']) if (typeof m[k] === 'string') next[k] = m[k];
           for (const k of ['floor', 'birds', 'music', 'sfx', 'travel']) if (typeof m[k] === 'boolean') next[k] = m[k];
+          // Règles de la partie (difficulté, vies, fin après N niveaux…) : voir WORLD.PLAY_CHOICES.
+          for (const ch of WORLD.PLAY_CHOICES || []) if (['number', 'string', 'boolean'].includes(typeof m[ch.k])) next[ch.k] = m[ch.k];
           state.game = WORLD.cleanSettings(next);
           return 'save';
         }
         case 'settingsSet': {
-          // Réglages généraux : un volume ({ vol: { music: 6 } }), un interrupteur, ou tout remettre.
-          const next = m.reset === true ? REGLAGES.defaults() : JSON.parse(JSON.stringify(state.settings));
+          // Réglages généraux : un volume ({ vol: { music: 6 } }), un interrupteur, un choix, les règles
+          // d'un petit jeu, un favori, un jeu masqué, une question du quiz, ou tout remettre.
+          const next = m.reset === true ? REGLAGES.reset(state.settings) : JSON.parse(JSON.stringify(state.settings));
           if (m.vol && typeof m.vol === 'object') {
             for (const k of REGLAGES.VOLUMES) if (typeof m.vol[k] === 'number') next.vol[k] = m.vol[k];
           }
           for (const k of REGLAGES.TOGGLES) if (typeof m[k] === 'boolean') next[k] = m[k];
+          for (const ch of REGLAGES.CHOICES) if (['number', 'string'].includes(typeof m[ch.k])) next[ch.k] = m[ch.k];
           if (typeof m.track === 'string') next.track = m.track; // musique de fond choisie
+          // Règles d'un petit jeu : { rules: { game, k, v } }, ou { rulesReset: game }.
+          if (m.rules && typeof m.rules === 'object' && typeof m.rules.game === 'string' && MODESLIST.RULES[m.rules.game] && typeof m.rules.k === 'string') {
+            const g = m.rules.game;
+            next.rules[g] = Object.assign({}, next.rules[g], { [m.rules.k]: m.rules.v });
+          }
+          if (typeof m.rulesReset === 'string') delete next.rules[m.rulesReset];
+          // Favori ou jeu masqué : { fav: 'quiz' } ou { hide: 'quiz' } ajoute ou retire.
+          for (const [key, list] of [['fav', 'fav'], ['hide', 'hidden']]) {
+            if (typeof m[key] !== 'string') continue;
+            const i = next[list].indexOf(m[key]);
+            if (i >= 0) next[list].splice(i, 1);
+            else next[list].push(m[key]);
+          }
+          // Questions du quiz : { qAdd: { q, a: [bonne, autres…] } } ou { qDel: rang }.
+          if (m.qAdd && typeof m.qAdd === 'object') next.questions.push(m.qAdd);
+          if (typeof m.qDel === 'number') next.questions.splice(Math.round(m.qDel), 1);
           state.settings = REGLAGES.clean(next);
           saveSettings();
           return 'show';
         }
+        case 'result': {
+          // Fin d'un petit jeu (envoyée par le projecteur) : record, parties jouées, points de la Soirée.
+          if (ws.role !== 'projector') return null;
+          const res = cleanResult(m);
+          if (!MODESLIST.ARCADE[res.game]) return null;
+          const next = JSON.parse(JSON.stringify(state.settings));
+          const rec = next.records[res.game] || { best: 0, by: '', at: 0, plays: 0 };
+          rec.plays++;
+          if (res.best && res.best.pts > rec.best) {
+            rec.best = res.best.pts;
+            rec.by = res.best.label;
+            rec.at = Date.now();
+            state.newRecord = { game: res.game, n: (state.newRecord ? state.newRecord.n : 0) + 1 };
+          }
+          next.records[res.game] = rec;
+          state.settings = REGLAGES.clean(next);
+          saveSettings();
+          partyScore(res);
+          return 'show';
+        }
+        case 'partyStart': {
+          // Mode Soirée : plusieurs petits jeux à la suite, avec un classement qui s'additionne.
+          const list = (Array.isArray(m.list) ? m.list : []).filter((id) => typeof id === 'string' && MODESLIST.ARCADE[id]).slice(0, 12);
+          if (list.length < 2) return null;
+          state.party = { list, i: 0, totals: [], done: false, scored: [] };
+          state.arcade = MODESLIST.cleanArcade(Object.assign({}, state.arcade, { game: list[0] }));
+          state.app = 'arcade';
+          state.mode = 'arcade';
+          return 'store';
+        }
+        case 'partyNext': {
+          const P = state.party;
+          if (!P) return null;
+          if (P.done) {
+            state.party = null;
+            return 'show';
+          }
+          P.i = Math.min(P.i + 1, P.list.length - 1);
+          state.arcade = MODESLIST.cleanArcade(Object.assign({}, state.arcade, { game: P.list[P.i] }));
+          state.app = 'arcade';
+          state.mode = 'arcade';
+          return 'store';
+        }
+        case 'partyStop':
+          state.party = null;
+          return 'show';
+        case 'padInfo': {
+          // Pseudo et couleur choisis sur la manette.
+          if (ws.role !== 'pad' || !ws.src) return null;
+          const info = meta(ws.src);
+          if (typeof m.name === 'string') info.name = padName(m.name);
+          if (typeof m.color === 'string') info.color = COLOR_SET.has(m.color) ? m.color : '';
+          return 'show';
+        }
+        case 'join':
+          // Une manette qui regardait demande à jouer (refusé tant que les arrivées sont bloquées).
+          if (ws.role !== 'pad' || !ws.src || state.lockJoin) return null;
+          meta(ws.src).bench = false;
+          padClients(ws.src).forEach(sendYou);
+          return 'show';
+        case 'padKick':
+        case 'padBack':
+        case 'padHelp':
+        case 'padMove': {
+          // Écran « Qui joue ? » de la télécommande : retirer ou remettre une manette, son aide, son rang.
+          if (ws.role === 'pad' || ws.role === 'projector' || typeof m.src !== 'string') return null;
+          const info = meta(m.src);
+          if (m.t === 'padKick' || m.t === 'padBack') {
+            info.bench = m.t === 'padKick';
+            for (const c of padClients(m.src)) {
+              c.keys = 0;
+              forwardInput(c, false); // ses boutons ne restent pas appuyés
+              sendYou(c);
+            }
+          } else if (m.t === 'padHelp') {
+            info.help = Math.round(clamp(num(m.help), 0, 2));
+          } else {
+            // Échange de rang avec la manette d'à côté.
+            const list = padOrderList();
+            const i = list.indexOf(m.src);
+            const j = i + (num(m.dir) < 0 ? -1 : 1);
+            if (i < 0 || j < 0 || j >= list.length) return null;
+            const a = padSince.get(list[i]);
+            const b = padSince.get(list[j]);
+            if (!a || !b) return null;
+            const t = a.order;
+            a.order = b.order;
+            b.order = t;
+            for (const c of clients) if (c.src && padSince.has(c.src)) c.order = padSince.get(c.src).order;
+          }
+          return 'show';
+        }
+        case 'lockJoin':
+          if (ws.role === 'pad' || ws.role === 'projector') return null;
+          state.lockJoin = !!m.on;
+          return 'show';
         case 'arcadeSet':
           // Petit jeu choisi : on y va tout de suite.
           state.arcade = MODESLIST.cleanArcade(Object.assign({}, state.arcade, { game: m.game }));
@@ -684,12 +873,12 @@
         }
         case 'choice':
           // Jeux de table : la carte ou le bouton touché sur la manette (son numéro).
-          if (ws.role === 'projector' || !ws.src) return null;
+          if (ws.role === 'projector' || !ws.src || benched(ws)) return null;
           sendTo('projector', { t: 'choice', src: ws.src, i: Math.round(clamp(num(m.i), 0, 199)) });
           return null;
         case 'aim':
           // Pointeur d'un téléphone (lampe, viseur, raquette) : position de 0 à 1 dans le jeu.
-          if (ws.role === 'projector' || !ws.src) return null;
+          if (ws.role === 'projector' || !ws.src || benched(ws)) return null;
           sendTo('projector', { t: 'aim', src: ws.src, x: clamp01(num(m.x)), y: clamp01(num(m.y)) });
           return null;
         case 'gm': {
@@ -716,6 +905,7 @@
         case 'input':
           // Boutons de la manette : relayés tout de suite au projecteur, sans renvoyer l'état.
           if (ws.role === 'projector') return null;
+          if (benched(ws)) return null; // une manette sur le banc regarde sans jouer
           ws.keys = Math.floor(num(m.k)) & 63; // ◀ ▶ Saut Tir ▲ ▼
           forwardInput(ws, false);
           return null;
@@ -731,6 +921,7 @@
             status: typeof m.hud.status === 'string' ? m.hud.status.slice(0, 12) : '',
             players: (Array.isArray(m.hud.players) ? m.hud.players : []).slice(0, 4).filter((p) => p && typeof p === 'object').map((p) => ({
               n: Math.round(clamp(num(p.n), 1, 4)), src: typeof p.src === 'string' ? p.src.slice(0, 24) : '',
+              color: typeof p.color === 'string' && /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '',
               lives: Math.round(clamp(num(p.lives), 0, 9)), out: !!p.out,
               pts: Math.round(clamp(num(p.pts), -99999, 99999)), tag: !!p.tag, won: !!p.won,
               pad: p.pad === 'aim' || p.pad === 'move' || p.pad === 'cards' ? p.pad : '',
@@ -781,6 +972,17 @@
       }
     }
 
+    // Les manettes qui jouent, dans l'ordre choisi (arrivée, ou écran « Qui joue ? »).
+    function padOrderList() {
+      const list = [];
+      for (const c of clients) {
+        if (c.readyState !== 1 || c.role !== 'pad' || c.stale || !c.src || c.gm || benched(c)) continue;
+        list.push({ src: c.src, order: c.order || 0 });
+      }
+      list.sort((a, b) => a.order - b.order);
+      return list.map((p) => p.src);
+    }
+
     // ---------- diffusion ----------
 
     // Écrans de projecteur connectés, et ceux qui affichent une ancienne version de la page
@@ -802,23 +1004,30 @@
       let pads = 0;
       // Les manettes branchées, dans l'ordre d'arrivée : le projecteur en fait les joueurs 1, 2, 3, 4
       // sans attendre un appui (le maître du jeu n'est pas un joueur).
-      const padList = [];
+      const bench = [];
       for (const c of clients) {
         if (c.readyState !== 1) continue;
         if (c.role === 'remote') remotes++;
         else if (c.role === 'pad' && !c.stale) {
-          pads++;
-          if (c.src && !c.gm) padList.push({ src: c.src, order: c.order || 0 });
+          if (benched(c)) {
+            if (!bench.some((b) => b.src === c.src)) bench.push({ src: c.src, name: meta(c.src).name });
+          } else pads++;
         }
       }
-      padList.sort((a, b) => a.order - b.order);
+      const padList = padOrderList();
+      // Pseudo, couleur et aide de chaque manette qui joue.
+      const padInfo = {};
+      for (const src of padList) {
+        const info = meta(src);
+        padInfo[src] = { name: info.name, color: info.color, help: info.help };
+      }
       const screens = screensInfo();
       lastScreens = JSON.stringify(screens);
       // Le profil en cours figure toujours dans la liste, même avant sa première sauvegarde.
       const profiles = profilesCache.includes(state.profile) ? profilesCache : profilesCache.concat([state.profile]);
       const msg = JSON.stringify({
         t: 'state',
-        state: Object.assign({}, state, { proj, remotes, pads, padList: padList.map((p) => p.src), profiles, version: appVersion, screens })
+        state: Object.assign({}, state, { proj, remotes, pads, padList, padInfo, bench, profiles, version: appVersion, screens })
       });
       for (const c of clients) if (c.readyState === 1) c.send(msg);
     }
@@ -849,7 +1058,7 @@
         // Une manette qui arrive reçoit tout de suite le score en cours.
         if (m.t === 'hello' && client.role === 'pad' && client.readyState === 1) {
           // La manette apprend qui elle est : elle trouve son numéro de joueur dans la liste des manettes.
-          client.send(JSON.stringify({ t: 'you', src: client.src }));
+          sendYou(client);
           if (lastHud) client.send(JSON.stringify({ t: 'hud', hud: padHud(client), events: [] }));
         }
         if (!result) {

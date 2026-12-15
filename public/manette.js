@@ -59,6 +59,46 @@
     } catch (e) { /* pas de vibreur */ }
   };
 
+  // Une valeur gardée dans le téléphone, si elle fait partie des choix permis ; sinon celle d'origine.
+  function pick(map, v, def) {
+    return typeof v === 'string' && Object.prototype.hasOwnProperty.call(map, v) ? v : def;
+  }
+
+  // Profil du joueur : son pseudo (12 lettres au plus ; vide = « Joueur N ») et sa couleur (une de
+  // REGLAGES.PLAYER_COLORS ; vide = automatique). Gardés dans ce téléphone, envoyés au projecteur.
+  var NAME_KEY = 'pg-pseudo';
+  var COLOR_KEY = 'pg-couleur';
+  var PALETTE = window.REGLAGES && Array.isArray(REGLAGES.PLAYER_COLORS) ? REGLAGES.PLAYER_COLORS : [];
+  function cleanName(v) {
+    return String(v || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 12).replace(/[\ud800-\udbff]$/, '').trim();
+  }
+  function paletteColor(v) {
+    if (typeof v !== 'string') return '';
+    for (var i = 0; i < PALETTE.length; i++) if (PALETTE[i][0].toLowerCase() === v.toLowerCase()) return PALETTE[i][0];
+    return '';
+  }
+  var pseudo = cleanName(lsGet(NAME_KEY));
+  var couleur = paletteColor(lsGet(COLOR_KEY));
+  var sentInfo = ''; // pseudo et couleur déjà connus du projecteur
+
+  // Commandes : Tir et Saut échangés, pupitre en miroir (stick à droite), sensibilité du viseur et zone
+  // morte du stick. Les valeurs d'origine gardent la manette telle qu'elle était.
+  var SWAP_KEY = 'pg-inverser';
+  var MIRROR_KEY = 'pg-stick-droite';
+  var SENS_KEY = 'pg-viseur';
+  var DEAD_KEY = 'pg-zone-morte';
+  var SENS = { basse: 0.6, normale: 1, haute: 1.6 }; // multiplie les mouvements du viseur
+  var DEAD = { petite: 0.05, normale: 0.1, grande: 0.18 }; // rayon du milieu sans direction, en part de la zone
+  var swapAB = lsGet(SWAP_KEY) === '1';
+  var mirror = lsGet(MIRROR_KEY) === '1';
+  var sens = pick(SENS, lsGet(SENS_KEY), 'normale');
+  var dead = pick(DEAD, lsGet(DEAD_KEY), 'normale');
+
+  // Sur le banc : la manette est branchée mais ne joue pas (le projecteur l'a retirée des joueurs, ou
+  // les nouvelles manettes sont bloquées pendant la partie). Aucun appui ne part tant qu'on y est.
+  var bench = false;
+  var joinAt = 0; // moment où l'on a demandé à rejoindre la partie
+
   // Identifiant de cette manette, gardé le temps de l'onglet : après une coupure (veille, Wi-Fi, page
   // rechargée), elle le redonne au projecteur et retrouve son joueur, sa couleur et sa place.
   const padId = (() => {
@@ -82,7 +122,9 @@
     ws.onopen = () => {
       connected = true;
       sentMask = -1;
-      send({ t: 'hello', role: 'pad', id: padId });
+      // Le pseudo et la couleur partent avec le bonjour : le projecteur les a dès l'arrivée.
+      send({ t: 'hello', role: 'pad', id: padId, name: pseudo, color: couleur });
+      sentInfo = pseudo + '|' + couleur;
       flush();
       render();
     };
@@ -104,6 +146,7 @@
         render();
       } else if (m.t === 'you') {
         mySrc = m.src;
+        setBench(m.bench === true);
         render();
       } else if (m.t === 'hud') {
         hud = m.hud;
@@ -143,8 +186,13 @@
     const inGame = !!state && state.app === 'game' && state.mode === 'game';
     const inArcade = !!state && state.mode === 'arcade' && state.app === 'arcade';
     const arcade = inArcade && window.MODES ? MODES.ARCADE[(state.arcade && state.arcade.game) || 'lampe'] : null;
+    // Sur le banc : un écran « Tu regardes la partie » par-dessus tout (pas pour le maître du jeu,
+    // qui n'est pas un joueur mais garde sa carte).
+    var benchNow = connected && bench && !gmOn;
+    $('benchBox').hidden = !benchNow;
+    if (benchNow) renderBench();
     // À l'accueil, la manette sert à choisir dans le menu : pas de bandeau par-dessus.
-    $('banner').hidden = !connected || !state || inGame || inArcade || (state.app || 'home') === 'home';
+    $('banner').hidden = !connected || !state || inGame || inArcade || (state.app || 'home') === 'home' || benchNow;
     if (gmOn && !inGame) setGm(false);
 
     const h = hud || { player: 0, lives: 0, coins: 0, score: 0, level: 1, status: '' };
@@ -186,17 +234,22 @@
     // Mon numéro : celui du jeu en cours, sinon ma place dans la liste des manettes branchées.
     const order = state && Array.isArray(state.padList) ? state.padList.indexOf(mySrc) : -1;
     const me = inGame || inArcade ? h.player || 0 : 0;
-    const badge = me || (order >= 0 && order < 4 ? order + 1 : 0);
+    // Sur le banc, on n'est pas un joueur : pas de numéro, pas de clignotement.
+    const badge = benchNow ? 0 : me || (order >= 0 && order < 4 ? order + 1 : 0);
+    // Même repère et même couleur que sur le mur : le pseudo (sinon « Joueur N »), la couleur choisie
+    // (sinon celle du numéro), et 🛟 quand l'hôte donne un coup de pouce à ce joueur.
+    var info = myInfo();
+    var meName = info.name || 'Joueur ' + badge;
     $('player').hidden = !badge;
-    // Même repère et même couleur que sur le mur (Joueur 1 à 4).
-    $('player').textContent = 'Joueur ' + badge;
-    $('player').setAttribute('aria-label', 'Tu es le joueur ' + badge);
-    document.documentElement.style.setProperty('--me', badge ? COLORS[badge - 1] : '');
+    $('player').textContent = meName + (info.help > 0 ? ' 🛟' : '');
+    $('player').setAttribute('aria-label', 'Tu es le joueur ' + badge + (info.name ? ', ' + info.name : '') + (info.help > 0 ? ', avec un coup de pouce' : ''));
+    // Dans les petits jeux, la couleur vraiment donnée par le projecteur (doublon, mode daltonien).
+    document.documentElement.style.setProperty('--me', badge ? (inArcade && h.color) || info.color || COLORS[badge - 1] : '');
     document.body.classList.toggle('hasMe', !!badge);
-    // Explication avant un petit jeu : la manette clignote de sa couleur, avec son numéro en grand.
+    // Explication avant un petit jeu : la manette clignote de sa couleur, avec son nom en grand.
     const introNow = (inArcade || inGame) && h.status === 'intro' && !!badge;
     document.body.classList.toggle('introFlash', introNow);
-    $('flashName').textContent = 'Joueur ' + badge;
+    $('flashName').textContent = meName;
     if (introNow && !introBefore) vibrate([60, 80, 60]);
     introBefore = introNow;
     const hearts = $('hearts');
@@ -237,8 +290,9 @@
     if (!connected) msg = NET.problem('pad') || 'Connexion au projecteur…';
     else if (atHome) msg = 'Menu : le stick pour choisir, Tir pour lancer.';
     else if (layout === 'gm') msg = 'Maître du jeu : choisis un piège, puis touche la carte pour le poser.';
-    else if ((inArcade || inGame) && h.status === 'intro') msg = 'Tu es le joueur ' + badge + ' ! ' + (h.msg || (arcade ? arcade.hint : '')) + (layout === 'cards' ? '' : ' Appuie sur Tir pour passer.');
+    else if ((inArcade || inGame) && h.status === 'intro' && badge) msg = 'Tu es ' + (info.name ? info.name + ' (joueur ' + badge + ')' : 'le joueur ' + badge) + ' ! ' + (h.msg || (arcade ? arcade.hint : '')) + (layout === 'cards' ? '' : ' Appuie sur Tir pour passer.');
     else if (inArcade && arcade && h.status === 'over' && h.won) msg = '🏆 Tu as gagné ! Bravo ! ' + (layout === 'cards' ? 'Touche « Rejouer ».' : 'Appuie sur Tir pour rejouer.');
+    else if (inGame && h.status === 'over' && h.won) msg = h.msg || '🏆 Partie gagnée ! Bravo !';
     else if (inArcade && arcade && h.status === 'pause') msg = STATUS.pause;
     else if (inArcade && arcade) msg = h.msg || arcade.label + ' : ' + arcade.hint;
     else if (inGame && h.full) msg = 'La partie est complète : 4 joueurs jouent déjà.';
@@ -248,6 +302,42 @@
     $('status').textContent = msg;
     $('status').classList.toggle('alert', h.status === 'over' || h.status === 'empty' || (inGame && !me));
     $('invite').hidden = !connected || (h.count || 0) >= 4;
+  }
+
+  // Mon pseudo, ma couleur et mon aide tels que le projecteur les connaît (state.padInfo) ; avant qu'il
+  // les ait (ou avec un serveur plus ancien), ceux choisis sur ce téléphone.
+  function myInfo() {
+    var all = state && state.padInfo && typeof state.padInfo === 'object' ? state.padInfo : null;
+    var e = all && mySrc && all[mySrc] && typeof all[mySrc] === 'object' ? all[mySrc] : null;
+    if (!e) return { name: pseudo, color: couleur, help: 0 };
+    return {
+      name: typeof e.name === 'string' ? cleanName(e.name) : '',
+      color: typeof e.color === 'string' && /^#[0-9a-f]{6}$/i.test(e.color) ? e.color : '',
+      help: typeof e.help === 'number' && e.help > 0 ? e.help : 0
+    };
+  }
+
+  // Écran du banc : « Rejoindre la partie », ou l'explication quand les nouvelles manettes sont bloquées.
+  function renderBench() {
+    var locked = !!(state && state.lockJoin);
+    var waiting = !!joinAt && Date.now() - joinAt < 2500;
+    $('benchJoin').hidden = locked;
+    $('benchJoin').disabled = waiting;
+    $('benchJoin').textContent = waiting ? 'Un instant…' : 'Rejoindre la partie';
+    $('benchLock').hidden = !locked;
+  }
+
+  // Le projecteur dit si cette manette est sur le banc ({ t: 'you', bench }). En y allant comme en en
+  // sortant, on lâche tout : rien ne reste appuyé, et l'état des boutons repart au retour.
+  function setBench(on) {
+    if (on === bench) return;
+    bench = on;
+    joinAt = 0;
+    touches.clear();
+    keyMask = 0;
+    sentMask = -1;
+    update();
+    if (!on) vibrate([40, 50, 40]); // de retour dans la partie
   }
 
   // ---------- jeux de table : la main et les choix ----------
@@ -261,6 +351,12 @@
   const CARD_HEX = { r: '#ff5a5f', y: '#ffd23f', g: '#3ccf6b', b: '#4da3ff' };
   let handKey = '';
   let optsKey = '';
+
+  // Mode daltonien (réglage de l'hôte) : chaque couleur de carte a aussi son signe, comme sur le mur.
+  var CARD_SUIT = { r: '♥', y: '♦', g: '♣', b: '♠' };
+  function safeCards() {
+    return !!(state && state.settings && state.settings.colors === 'daltonien');
+  }
 
   // La même carte que sur la table du projecteur (drawCard dans arcade/cartes.js) : bord blanc, fond
   // de couleur (quatre quarts pour un joker), un rond au milieu avec le signe, le signe en petit dans
@@ -278,6 +374,12 @@
         `<rect x="7" y="7" width="43" height="68" fill="${CARD_HEX.r}"/><rect x="50" y="7" width="43" height="68" fill="${CARD_HEX.y}"/>` +
         `<rect x="7" y="75" width="43" height="68" fill="${CARD_HEX.g}"/><rect x="50" y="75" width="43" height="68" fill="${CARD_HEX.b}"/></g>`;
     }
+    const suit = (c) => {
+      if (!safeCards() || !CARD_SUIT[c]) return '';
+      const one = (x, y) => `<text x="${x}" y="${y}" font-size="19" fill="#ffffff" stroke="#020203" stroke-width="4.5"` +
+        ` stroke-linejoin="round" paint-order="stroke" text-anchor="middle" dominant-baseline="central">${CARD_SUIT[c]}</text>`;
+      return one(80, 21) + one(80, 129);
+    };
     let stripes = '';
     for (let k = 0; k < 3; k++) stripes += `<rect x="7" y="${120 + k * 7.5}" width="86" height="3.3" fill="rgba(26,16,48,0.35)"/>`;
     return `<svg viewBox="0 0 100 150" aria-hidden="true">` +
@@ -286,6 +388,7 @@
       `<circle cx="50" cy="69" r="33" fill="${wild ? ink : '#ffffff'}" stroke="${ink}" stroke-width="4"/>` +
       label(50, 70.5, sym.length > 1 ? 34 : 44, wild ? '#ffffff' : CARD_HEX[color]) +
       label(20, 21, 17, '#ffffff') +
+      suit(color) +
       `</svg>`;
   }
 
@@ -296,7 +399,7 @@
     const hand = h.hand || [];
     const opts = h.opts || [];
     const sel = typeof h.sel === 'number' ? h.sel : -1;
-    const hk = hand.join(',') + '|' + sel;
+    const hk = hand.join(',') + '|' + sel + '|' + safeCards();
     if (hk !== handKey) {
       handKey = hk;
       const box = $('hand');
@@ -354,6 +457,7 @@
 
   function flush() {
     if (mask === sentMask) return;
+    if (bench) return; // sur le banc : aucun appui ne part au jeu
     send({ t: 'input', k: mask });
     if (connected) sentMask = mask;
   }
@@ -368,7 +472,8 @@
     const dy = e.clientY - (r.top + r.height / 2);
     const ax = Math.abs(dx);
     const ay = Math.abs(dy);
-    if (Math.hypot(dx, dy) < Math.min(r.width, r.height) * 0.1) return 0;
+    // Zone morte (réglage « Zone morte du stick ») : un dixième de la zone d'origine.
+    if (Math.hypot(dx, dy) < Math.min(r.width, r.height) * DEAD[dead]) return 0;
     let bits = 0;
     if (ay < ax * 1.8) bits |= dx < 0 ? KEY.LEFT : KEY.RIGHT; // à moins de 61° de l'horizontale
     if (ay > ax * 0.6) bits |= dy < 0 ? KEY.UP : KEY.DOWN; // à plus de 31° de l'horizontale
@@ -413,11 +518,19 @@
     keyMask = 0;
     update();
   });
-  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  // On écrit son pseudo : l'espace, la lettre x et les flèches vont dans le champ, pas dans le jeu.
+  function typing(e) {
+    var t = e.target;
+    return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
+  }
+  document.addEventListener('contextmenu', (e) => {
+    if (!typing(e)) e.preventDefault();
+  });
 
   const KEYS = { ArrowLeft: KEY.LEFT, ArrowRight: KEY.RIGHT, ArrowUp: KEY.UP, ArrowDown: KEY.DOWN, ' ': KEY.JUMP, x: KEY.FIRE, X: KEY.FIRE };
   const AIM_KEYS = { ArrowLeft: [-0.04, 0], ArrowRight: [0.04, 0], ArrowUp: [0, -0.05], ArrowDown: [0, 0.05] };
   document.addEventListener('keydown', (e) => {
+    if (typing(e)) return;
     if (layout === 'aim' && AIM_KEYS[e.key]) {
       // Viseur au clavier, pour essayer sur un ordinateur.
       e.preventDefault();
@@ -430,7 +543,7 @@
     update();
   });
   document.addEventListener('keyup', (e) => {
-    if (!KEYS[e.key]) return;
+    if (!KEYS[e.key]) return; // même en écrivant : lâcher une touche ne fait jamais de mal
     keyMask &= ~KEYS[e.key];
     update();
   });
@@ -542,12 +655,144 @@
     };
     $('vibeSeg').appendChild(b);
   }
-  $('setBtn').onclick = () => {
-    renderVibes();
-    $('setBox').hidden = false;
+
+  // Pseudo et couleur changés : le projecteur l'apprend tout de suite (s'il n'est pas joignable, le
+  // prochain bonjour les porte).
+  function sendInfo() {
+    var key = pseudo + '|' + couleur;
+    if (!connected || key === sentInfo) return;
+    sentInfo = key;
+    send({ t: 'padInfo', name: pseudo, color: couleur });
+  }
+
+  // Pseudo : pris un instant après la dernière lettre, ou tout de suite avec Entrée ou en fermant.
+  var nameIn = $('nameIn');
+  var nameTimer = null;
+  function takeName() {
+    clearTimeout(nameTimer);
+    var v = cleanName(nameIn.value);
+    if (v === pseudo) return;
+    pseudo = v;
+    lsSet(NAME_KEY, v);
+    sendInfo();
+    render();
+  }
+  nameIn.value = pseudo;
+  nameIn.addEventListener('input', function () {
+    clearTimeout(nameTimer);
+    nameTimer = setTimeout(takeName, 600);
+  });
+  nameIn.addEventListener('change', takeName);
+  nameIn.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    takeName();
+    nameIn.blur(); // range le clavier du téléphone
+  });
+
+  // Couleur : « Auto » (celle du numéro de joueur) ou une des huit couleurs des joueurs.
+  var colorButtons = [];
+  function renderColors() {
+    colorButtons.forEach(function (x) {
+      var on = x.hex === couleur;
+      x.b.classList.toggle('on', on);
+      x.b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      x.b.textContent = x.hex ? (on ? '✓' : '') : on ? '✓ Auto' : 'Auto';
+    });
+  }
+  function addColor(hex, name) {
+    var b = document.createElement('button');
+    if (hex) b.style.background = hex;
+    else b.className = 'auto';
+    b.setAttribute('aria-label', hex ? name : 'Couleur automatique');
+    b.title = name;
+    b.onclick = function () {
+      couleur = hex;
+      lsSet(COLOR_KEY, hex);
+      renderColors();
+      sendInfo();
+      render();
+      vibrate(15);
+    };
+    $('colorGrid').appendChild(b);
+    colorButtons.push({ hex: hex, b: b });
+  }
+  addColor('', 'Auto');
+  PALETTE.forEach(function (c) { addColor(c[0], c[1]); });
+
+  // Gaucher : Tir et Saut échangés, stick à droite. Seule la place des boutons change, pas leur rôle.
+  function applyHands() {
+    document.body.classList.toggle('padSwap', swapAB);
+    document.body.classList.toggle('padMirror', mirror);
+    [['swapBtn', swapAB], ['mirrorBtn', mirror]].forEach(function (x) {
+      $(x[0]).classList.toggle('on', x[1]);
+      $(x[0]).setAttribute('aria-pressed', x[1] ? 'true' : 'false');
+    });
+  }
+  $('swapBtn').onclick = function () {
+    swapAB = !swapAB;
+    lsSet(SWAP_KEY, swapAB ? '1' : '0');
+    applyHands();
   };
+  $('mirrorBtn').onclick = function () {
+    mirror = !mirror;
+    lsSet(MIRROR_KEY, mirror ? '1' : '0');
+    applyHands();
+  };
+  applyHands();
+
+  // Barre de choix : un bouton par valeur, celui choisi en jaune.
+  function makeSeg(boxId, opts, get, set) {
+    var buttons = [];
+    function paint() {
+      buttons.forEach(function (x) {
+        var on = x.v === get();
+        x.b.classList.toggle('on', on);
+        x.b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+    opts.forEach(function (o) {
+      var b = document.createElement('button');
+      b.textContent = o[1];
+      b.onclick = function () {
+        set(o[0]);
+        paint();
+      };
+      $(boxId).appendChild(b);
+      buttons.push({ v: o[0], b: b });
+    });
+    paint();
+  }
+  makeSeg('sensSeg', [['basse', 'Basse'], ['normale', 'Normale'], ['haute', 'Haute']],
+    function () { return sens; },
+    function (v) { sens = v; lsSet(SENS_KEY, v); });
+  makeSeg('deadSeg', [['petite', 'Petite'], ['normale', 'Normale'], ['grande', 'Grande']],
+    function () { return dead; },
+    function (v) { dead = v; lsSet(DEAD_KEY, v); });
+
+  function openSettings() {
+    renderVibes();
+    renderColors();
+    if (document.activeElement !== nameIn) nameIn.value = pseudo;
+    $('setBox').hidden = false;
+    $('setBox').scrollTop = 0;
+  }
+  $('setBtn').onclick = openSettings;
+  $('benchSet').onclick = openSettings;
   $('setClose').onclick = () => {
+    takeName();
+    nameIn.blur();
     $('setBox').hidden = true;
+  };
+
+  // Rejoindre la partie depuis le banc. Le projecteur répond par { t: 'you', bench: false }.
+  $('benchJoin').onclick = function () {
+    if (!bench || (state && state.lockJoin)) return;
+    send({ t: 'join' });
+    joinAt = Date.now();
+    vibrate(20);
+    render();
+    setTimeout(render, 2600);
   };
 
   // ---------- maître du jeu ----------
@@ -671,7 +916,9 @@
     const last = drags.get(e.pointerId);
     if (!last) return;
     const r = pad.getBoundingClientRect();
-    moveAim(((e.clientX - last[0]) / r.width) * 1.4, ((e.clientY - last[1]) / r.height) * 1.4);
+    // « Sensibilité du viseur » : × 0,6, × 1 ou × 1,6.
+    var k = 1.4 * SENS[sens];
+    moveAim(((e.clientX - last[0]) / r.width) * k, ((e.clientY - last[1]) / r.height) * k);
     drags.set(e.pointerId, [e.clientX, e.clientY]);
   });
   ['pointerup', 'pointercancel'].forEach((n) => pad.addEventListener(n, (e) => drags.delete(e.pointerId)));
@@ -687,8 +934,10 @@
     let da = e.alpha - gyroRef[0];
     if (da > 180) da -= 360;
     if (da < -180) da += 360;
-    aim.x = clamp01(0.5 - da / 50);
-    aim.y = clamp01(0.5 - (e.beta - gyroRef[1]) / 35);
+    // « Sensibilité du viseur » : il faut tourner le téléphone moins (Haute) ou plus (Basse).
+    var k = SENS[sens];
+    aim.x = clamp01(0.5 - (da * k) / 50);
+    aim.y = clamp01(0.5 - ((e.beta - gyroRef[1]) * k) / 35);
     placeDot();
   }
   $('gyro').hidden = !window.isSecureContext || !('DeviceOrientationEvent' in window);
@@ -722,7 +971,7 @@
   // Le pointeur part au projecteur jusqu'à 30 fois par seconde, seulement quand il bouge.
   function aimLoop() {
     requestAnimationFrame(aimLoop);
-    if (layout !== 'aim' || !connected) return;
+    if (layout !== 'aim' || !connected || bench) return;
     const now = performance.now();
     const moved = Math.abs(aim.x - aim.sentX) > 0.001 || Math.abs(aim.y - aim.sentY) > 0.001;
     if ((moved && now - aim.at > 33) || now - aim.at > 1000) {

@@ -2,7 +2,7 @@
 // se cachent. Chaque joueur vise, lance sa ligne avec Pêcher, attend qu'un poisson morde (un « ! »
 // apparaît) et appuie vite sur Pêcher pour le ferrer. Trop tôt, le poisson s'enfuit. Les gros
 // rapportent plus, le poisson doré beaucoup plus. Les méduses piquent la ligne. Remonter ramène la
-// ligne. Écrit en ES5.
+// ligne. « Temps pour réagir » et l'aide d'un joueur laissent plus de temps pour ferrer. Écrit en ES5.
 (function (root) {
   'use strict';
 
@@ -20,6 +20,18 @@
     meduse: { pts: -3, size: 0.45, speed: 0.5, color: '#ff8adf', weight: 1.2 }
   };
   var S = { fish: [], bubbles: [], lines: {}, spawnT: 0, catches: [] };
+  // Avec l'aide (0, 1 ou 2), le temps pour ferrer est multiplié.
+  var HELP_BITE = [1, 1.5, 2];
+
+  function react(t) {
+    return X.react ? X.react(t) : t;
+  }
+  function help(p) {
+    return p && X.help ? Math.max(0, Math.min(2, X.help(p) || 0)) : 0;
+  }
+  function label(p) {
+    return X.label ? X.label(p) : 'J' + p.n;
+  }
 
   function surface() {
     return 1.5 * A.u;
@@ -176,21 +188,22 @@
             f.y += Math.sin(ang) * KINDS[f.kind].speed * 0.8 * u * dt;
             f.vx = Math.abs(f.vx) * (Math.cos(ang) >= 0 ? 1 : -1);
             if (Math.abs(lure.hx - f.x) < 0.25 * u && Math.abs(lure.hy - f.y) < 0.25 * u) {
+              var owner = A.players.filter(function (p) { return S.lines[p.src] === lure; })[0];
               if (f.kind === 'meduse') {
                 // Piqûre : la ligne casse.
-                var owner = A.players.filter(function (p) { return S.lines[p.src] === lure; })[0];
                 if (owner) {
                   owner.pts = Math.max(0, owner.pts - 3);
-                  X.toast('Aïe ! Une méduse pique la ligne de J' + owner.n + ' (−3)', '#ff8adf');
+                  X.toast('Aïe ! Une méduse pique la ligne de ' + label(owner) + ' (−3)', '#ff8adf');
                 }
                 X.Sound.play('zap');
                 X.sparks(f.x, f.y, '#ff8adf', 14);
                 f.shy = 4;
                 reset(lure);
               } else {
-                // Ça mord ! Une demi-seconde (ou moins pour les rapides) pour ferrer.
+                // Ça mord ! De 0,2 à 0,4 s pour ferrer (le compte baisse deux fois plus vite, voir plus bas),
+                // allongé par « Temps pour réagir » et par l'aide du joueur.
                 lure.state = 'bite';
-                lure.t = f.kind === 'dore' ? 0.45 : f.kind === 'gros' ? 0.8 : 0.65;
+                lure.t = react(f.kind === 'dore' ? 0.45 : f.kind === 'gros' ? 0.8 : 0.65) * HELP_BITE[help(owner)];
                 lure.fish = f;
                 X.Sound.play('pop');
               }
@@ -243,7 +256,7 @@
             p.pts += pts;
             X.sparks(l.hx, surface(), f2.kind === 'dore' ? '#ffe066' : p.color, f2.kind === 'dore' ? 30 : 12);
             var names = { petit: 'un petit poisson', moyen: 'un beau poisson', gros: 'un GROS poisson', dore: 'le poisson doré !', botte: 'une vieille botte…' };
-            X.toast('J' + p.n + ' pêche ' + names[f2.kind] + (pts ? ' +' + pts : ''), p.color);
+            X.toast(label(p) + ' pêche ' + names[f2.kind] + (pts ? ' +' + pts : ''), p.color);
             X.Sound.play(f2.kind === 'botte' ? 'bad' : f2.kind === 'dore' ? 'win' : 'coin');
             S.fish.splice(S.fish.indexOf(f2), 1);
             l.fish = null;
@@ -351,7 +364,7 @@
         }
         c.stroke();
         c.restore();
-        X.text(c, 'J' + p.n, bx, top - 0.55 * u, 0.26 * u, 'center', p.color);
+        X.text(c, label(p), bx, top - 0.55 * u, 0.26 * u, 'center', p.color);
         if (l.state !== 'idle') {
           c.strokeStyle = 'rgba(255,255,255,0.8)';
           c.lineWidth = Math.max(1, 0.025 * u);

@@ -64,6 +64,13 @@ Pour essayer la version sans PC en local, comme sur GitHub Pages : `npm run page
 - Les **petits jeux** se jouent avec la manette. Pour viser (lampe, cibles, défense, casse-briques), on glisse le doigt sur la zone de visée, ou on tourne le téléphone avec « Gyro » (il faut une page en https, donc la version GitHub Pages). La bille se joue avec ◀ ▶ et Saut.
 - Les **ambiances** se choisissent dans la télécommande, avec leurs couleurs. Pour le feu de cheminée, touche la forme où il doit brûler. Pour « Musique », « 🎤 Écouter la musique » utilise le micro du téléphone (page en https). Sur l'ordinateur du projecteur, la touche M utilise son micro. Sans micro, un rythme de démonstration fait bouger les contours.
 
+## Réglages
+
+- **⚙ sur la télécommande** (les mêmes pour tous les profils) : un volume par piste (général, musique, bruitages, voix, ambiance) et la musique de fond ; sous-titres de la voix, réduire les flashs, tremblements, temps pour réagir (plus long ou doublé), taille du texte, couleurs pour daltoniens (avec un symbole ● ▲ ■ ◆ par joueur) ; qualité graphique (Auto la baisse si l'image saccade), luminosité, niveau du noir, couleur du mur, marge au bord ; veille des ambiances, temps de jeu par jour, mode nuit. « Rétablir par défaut » ne touche ni aux règles des jeux, ni aux favoris, ni aux records.
+- **⚙ sur la manette** (propres à chaque téléphone) : pseudo et couleur, vibration, Tir et Saut inversés, stick à droite, sensibilité du viseur, zone morte du stick.
+- **Petits jeux** : « ⚖️ Règles » change les règles du jeu choisi (manches, chrono, vies, robots et leur niveau, deux contre deux, règles maison des cartes, barrages des petits chevaux, thème et nombre de questions du quiz, « Mes questions », durée Courte / Normale / Longue…). Par défaut, chaque jeu garde ses règles d'origine. « 👥 Qui joue ? » change l'ordre des joueurs, retire une manette, bloque les nouvelles arrivées et donne de l'aide à un joueur (plus de vies, de points de vie, une visée plus large). « 🎉 Soirée » enchaîne plusieurs jeux avec un classement qui s'additionne. « ✎ Trier les jeux » met des favoris en tête et masque des jeux. Chaque jeu garde son record et son nombre de parties.
+- **Jeu de plateforme**, onglet Partie : difficulté, vies au départ, fin après N niveaux, boss, visée automatique, reprendre au dernier niveau.
+
 ## Moments de la journée
 
 Dans la télécommande, en mode Jeu, « Moment de la journée » choisit l'ambiance : Jour, Après-midi, Fin de journée ou Nuit. Avec « Auto », chaque niveau passe au moment suivant. Chaque moment a son ciel (soleil, coucher de soleil ou lune et étoiles), la couleur du terrain et de l'eau, ses lucioles le soir, sa musique et son ambiance sonore (oiseaux, cigales, grillons, hibou).

@@ -144,3 +144,146 @@ test('manette coupée puis revenue avec son identifiant : même joueur, même ra
   assert.match(c.last('you').src, /^pad\d+$/);
   assert.notStrictEqual(c.last('you').src, 'pad1; rm');
 });
+
+test('règles des petits jeux, favoris, jeux masqués et questions du quiz', () => {
+  const MODES = require('../public/modes.js');
+  const host = HOSTCORE.create({ storage: memoryStorage(), version: 'v1' });
+  const remote = client();
+  host.connect(remote);
+  host.message(remote, { t: 'hello', role: 'remote' });
+  host.message(remote, { t: 'settingsSet', rules: { game: 'combat', k: 'rounds', v: 3 } });
+  host.message(remote, { t: 'settingsSet', rules: { game: 'combat', k: 'hp', v: 12345 } });
+  host.message(remote, { t: 'settingsSet', rules: { game: 'inconnu', k: 'x', v: 1 } });
+  let st = remote.last('state').state;
+  assert.deepStrictEqual(st.settings.rules.combat, Object.assign(MODES.cleanRules('combat', {}), { rounds: 3 }), 'une valeur non permise garde celle d\'origine');
+  assert.strictEqual(st.settings.rules.inconnu, undefined);
+  host.message(remote, { t: 'settingsSet', rulesReset: 'combat' });
+  assert.strictEqual(remote.last('state').state.settings.rules.combat, undefined, 'valeurs d\'origine');
+
+  host.message(remote, { t: 'settingsSet', fav: 'quiz' });
+  host.message(remote, { t: 'settingsSet', hide: 'lampe' });
+  host.message(remote, { t: 'settingsSet', fav: 'pasunjeu' });
+  st = remote.last('state').state;
+  assert.deepStrictEqual(st.settings.fav, ['quiz']);
+  assert.deepStrictEqual(st.settings.hidden, ['lampe']);
+  host.message(remote, { t: 'settingsSet', fav: 'quiz' });
+  assert.deepStrictEqual(remote.last('state').state.settings.fav, [], 'un deuxième appui retire le favori');
+
+  host.message(remote, { t: 'settingsSet', qAdd: { q: 'Couleur du ciel ?', a: ['Bleu', 'Vert', ''] } });
+  host.message(remote, { t: 'settingsSet', qAdd: { q: 'Sans réponse', a: ['Seule'] } });
+  st = remote.last('state').state;
+  assert.deepStrictEqual(st.settings.questions, [{ q: 'Couleur du ciel ?', a: ['Bleu', 'Vert'] }]);
+
+  // « Rétablir par défaut » garde les règles, les favoris, les records et les questions.
+  host.message(remote, { t: 'settingsSet', calm: true, react: 'double', bright: 115 });
+  host.message(remote, { t: 'settingsSet', reset: true });
+  st = remote.last('state').state;
+  assert.strictEqual(st.settings.calm, false);
+  assert.strictEqual(st.settings.react, 'normal');
+  assert.deepStrictEqual(st.settings.hidden, ['lampe']);
+  assert.strictEqual(st.settings.questions.length, 1);
+});
+
+test('fin d\'un petit jeu : record, parties jouées, Soirée qui additionne les points', () => {
+  const host = HOSTCORE.create({ storage: memoryStorage(), version: 'v1' });
+  const proj = client();
+  const remote = client();
+  host.connect(proj);
+  host.connect(remote);
+  host.message(proj, { t: 'hello', role: 'projector', w: 1280, h: 720 });
+  host.message(remote, { t: 'hello', role: 'remote' });
+  const players = (a, b) => [
+    { src: 'pad111111', name: 'Léa', color: '#ffd23f', pts: a, place: a >= b ? 1 : 2 },
+    { src: 'pad222222', name: 'Sam', color: '#4da3ff', pts: b, place: b > a ? 1 : 2 }
+  ];
+
+  host.message(remote, { t: 'partyStart', list: ['cibles', 'quiz', 'pasunjeu'] });
+  let st = proj.last('state').state;
+  assert.deepStrictEqual(st.party.list, ['cibles', 'quiz']);
+  assert.strictEqual(st.arcade.game, 'cibles');
+  assert.strictEqual(st.app, 'arcade');
+
+  host.message(remote, { t: 'result', game: 'cibles', players: players(12, 5), best: { label: 'Léa', pts: 12 } });
+  assert.strictEqual(proj.last('state').state.settings.records.cibles, undefined, 'seul le projecteur envoie un résultat');
+  host.message(proj, { t: 'result', game: 'cibles', players: players(12, 5), best: { label: 'Léa', pts: 12 } });
+  host.message(proj, { t: 'result', game: 'cibles', players: players(12, 5), best: { label: 'Léa', pts: 12 } });
+  st = proj.last('state').state;
+  assert.strictEqual(st.settings.records.cibles.best, 12);
+  assert.strictEqual(st.settings.records.cibles.by, 'Léa');
+  assert.strictEqual(st.settings.records.cibles.plays, 2);
+  assert.deepStrictEqual(st.newRecord, { game: 'cibles', n: 1 });
+  assert.deepStrictEqual(st.party.totals.map((e) => [e.name, e.pts]), [['Léa', 3], ['Sam', 2]], 'un seul compte par jeu');
+
+  host.message(proj, { t: 'partyNext' });
+  st = proj.last('state').state;
+  assert.strictEqual(st.arcade.game, 'quiz');
+  host.message(proj, { t: 'result', game: 'quiz', players: players(1, 9), best: { label: 'Sam', pts: 9 } });
+  st = proj.last('state').state;
+  assert.strictEqual(st.party.done, true);
+  const total = {};
+  for (const e of st.party.totals) total[e.name] = e.pts;
+  assert.deepStrictEqual(total, { Léa: 5, Sam: 5 }, '3 + 2 et 2 + 3');
+  host.message(proj, { t: 'partyNext' });
+  assert.strictEqual(proj.last('state').state.party, null, 'après le dernier jeu, Tir finit la Soirée');
+});
+
+test('« Qui joue ? » : pseudo, couleur, aide, ordre, retirer, bloquer les arrivées', () => {
+  const host = HOSTCORE.create({ storage: memoryStorage(), version: 'v1' });
+  const proj = client();
+  const remote = client();
+  const a = client();
+  const b = client();
+  for (const c of [proj, remote, a, b]) host.connect(c);
+  host.message(proj, { t: 'hello', role: 'projector', w: 1280, h: 720 });
+  host.message(remote, { t: 'hello', role: 'remote' });
+  host.message(a, { t: 'hello', role: 'pad', id: '111111111', name: '  Léa la championne ', color: '#ff5a5f' });
+  host.message(b, { t: 'hello', role: 'pad', id: '222222222', color: '#123456' });
+  let st = proj.last('state').state;
+  assert.deepStrictEqual(st.padInfo.pad111111111, { name: 'Léa la champ', color: '#ff5a5f', help: 0 });
+  assert.deepStrictEqual(st.padInfo.pad222222222, { name: '', color: '', help: 0 }, 'une couleur hors palette est ignorée');
+
+  host.message(b, { t: 'padInfo', name: 'Sam', color: '#4da3ff' });
+  host.message(remote, { t: 'padHelp', src: 'pad222222222', help: 2 });
+  host.message(remote, { t: 'padMove', src: 'pad222222222', dir: -1 });
+  st = proj.last('state').state;
+  assert.deepStrictEqual(st.padInfo.pad222222222, { name: 'Sam', color: '#4da3ff', help: 2 });
+  assert.deepStrictEqual(st.padList, ['pad222222222', 'pad111111111'], 'Sam passe joueur 1');
+
+  // Retirer Léa : elle regarde, ses boutons ne comptent plus.
+  host.message(remote, { t: 'padKick', src: 'pad111111111' });
+  st = proj.last('state').state;
+  assert.deepStrictEqual(st.padList, ['pad222222222']);
+  assert.deepStrictEqual(st.bench, [{ src: 'pad111111111', name: 'Léa la champ' }]);
+  assert.strictEqual(a.last('you').bench, true);
+  const before = proj.got.length;
+  host.message(a, { t: 'input', k: 8 });
+  assert.ok(!proj.got.slice(before).some((m) => m.t === 'input'), 'une manette sur le banc ne joue pas');
+
+  // Arrivées bloquées : une nouvelle manette regarde, Léa ne peut pas revenir seule.
+  host.message(remote, { t: 'lockJoin', on: true });
+  const c = client();
+  host.connect(c);
+  host.message(c, { t: 'hello', role: 'pad', id: '333333333' });
+  assert.strictEqual(c.last('you').bench, true);
+  host.message(a, { t: 'join' });
+  assert.deepStrictEqual(proj.last('state').state.padList, ['pad222222222']);
+  // Une manette déjà là qui se reconnecte garde sa place malgré le blocage.
+  const b2 = client();
+  host.connect(b2);
+  host.message(b2, { t: 'hello', role: 'pad', id: '222222222' });
+  assert.strictEqual(b2.last('you').bench, false);
+  host.message(remote, { t: 'padBack', src: 'pad111111111' });
+  host.message(remote, { t: 'lockJoin', on: false });
+  host.message(c, { t: 'join' });
+  st = proj.last('state').state;
+  assert.deepStrictEqual(st.padList, ['pad222222222', 'pad111111111', 'pad333333333']);
+  assert.strictEqual(c.last('you').bench, false);
+});
+
+test('l\'explication de chaque jeu suit ses règles, et reste la même par défaut', () => {
+  const MODES = require('../public/modes.js');
+  for (const id of Object.keys(MODES.ARCADE)) assert.strictEqual(MODES.hintFor(id, {}), MODES.ARCADE[id].hint, id);
+  assert.match(MODES.hintFor('course', { laps: 1 }), /^Un tour de circuit/);
+  assert.match(MODES.hintFor('combat', { rounds: 3 }), /Trois manches pour gagner/);
+  assert.match(MODES.hintFor('chevaux', { exit: 5, pawns: 2 }), /Un 5 fait sortir un pion.*ses deux pions/);
+});

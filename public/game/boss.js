@@ -18,6 +18,11 @@
 
   var B = null; // le boss du niveau, ou null
 
+  // Ce que change la difficulté (world.js) : points de vie, rythme des attaques, vitesse des boules de feu.
+  function rules() {
+    return K.diff ? K.diff() : WORLD.difficulty(G.settings.diff);
+  }
+
   function cornerX() {
     var fr = G.frame;
     if (fr && fr.faces.length >= 2) {
@@ -40,7 +45,8 @@
     var span = Math.min(cx, G.W - cx);
     var R = Math.min(2.1 * u, 0.17 * G.H);
     var round = Math.floor(n / EVERY);
-    var hp = 10 + 3 * round;
+    // Points de vie selon la difficulté (normal : 13 au premier boss, puis 3 de plus à chaque fois).
+    var hp = Math.max(4, Math.round((10 + 3 * round) * rules().bossHp));
     var reach = Math.max(2.5 * u, span * 0.62);
     var b = {
       x: cx, y: Math.max(R * 1.25, G.H * 0.2), R: R, hp: hp, max: hp, hurtT: 0, dead: false, deadT: 0,
@@ -100,7 +106,8 @@
 
   function stepHand(hd, dt) {
     var u = G.world.u;
-    var fast = B.rage ? 1.45 : 1;
+    var rate = rules().bossRate;
+    var fast = (B.rage ? 1.45 : 1) * rate;
     hd.timer -= dt * fast;
     if (hd.mode === 'idle') {
       // Flotte doucement, puis part viser un héros de son côté du coin.
@@ -157,7 +164,8 @@
 
   function stepFire(dt) {
     var u = G.world.u;
-    B.fireT -= dt * (B.rage ? 1.5 : 1);
+    var D = rules();
+    B.fireT -= dt * (B.rage ? 1.5 : 1) * D.bossRate;
     if (B.fireT <= 0 && B.intro <= 0) {
       B.fireT = 3 + Math.random() * 1.5;
       var h = nearestHero(B.x);
@@ -168,9 +176,10 @@
         var dx = h.x - ox;
         var dy = h.y - 0.5 * u - oy;
         var a0 = Math.atan2(dy, dx);
+        var sp = 5.5 * u * D.foe;
         for (var i = 0; i < n; i++) {
           var a = a0 + (i - (n - 1) / 2) * 0.28;
-          B.fire.push({ x: ox, y: oy, vx: Math.cos(a) * 5.5 * u, vy: Math.sin(a) * 5.5 * u, life: 5 });
+          B.fire.push({ x: ox, y: oy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 5 });
         }
         K.Sound.play('fire');
       }
@@ -396,20 +405,23 @@
     var w = Math.min(G.W * 0.4, 9 * u);
     var x = G.W / 2 - w / 2;
     var y = 0.35 * u;
+    // Texte agrandi (réglages généraux) : la barre de vie descend d'autant sous le nom.
+    var bar = y + 0.35 * u + (K.textScale ? K.textScale() - 1 : 0) * 0.3 * u;
     K.text(c, 'Golem du coin', G.W / 2, y + 0.1 * u, 0.32 * u, 'center', '#ffd8b0');
     c.fillStyle = 'rgba(0,0,0,0.5)';
-    c.fillRect(x, y + 0.35 * u, w, 0.25 * u);
+    c.fillRect(x, bar, w, 0.25 * u);
     c.fillStyle = B.rage ? '#ff5a1f' : '#ffb02e';
-    c.fillRect(x, y + 0.35 * u, (w * Math.max(0, B.hp)) / B.max, 0.25 * u);
+    c.fillRect(x, bar, (w * Math.max(0, B.hp)) / B.max, 0.25 * u);
     c.strokeStyle = '#fff4c2';
     c.lineWidth = Math.max(1, 0.03 * u);
-    c.strokeRect(x, y + 0.35 * u, w, 0.25 * u);
+    c.strokeRect(x, bar, w, 0.25 * u);
   }
 
   GAME.addPart({
     level: function (n, lay) {
       B = null;
-      if (!lay || G.settings.mode !== 'aventure' || n % EVERY !== 0) return;
+      // Réglage « Boss » de la partie : sans boss, ces niveaux restent des niveaux ordinaires.
+      if (!lay || G.settings.mode !== 'aventure' || G.settings.boss === false || n % EVERY !== 0) return;
       B = make(n);
       // Pas de loups ni d'aigles pendant le boss : il suffit bien.
       G.wolves = [];

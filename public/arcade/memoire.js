@@ -1,7 +1,9 @@
 // Petit jeu « Mémoire lumineuse » : les meubles s'allument un par un, chacun avec sa note. Ensuite,
 // chaque joueur vise et touche les meubles dans le même ordre. Bonne suite : des points et la suite
 // s'allonge d'une lumière. Erreur ou trop lent : un cœur de perdu (trois chacun). La partie finit
-// quand tout le monde a perdu ses cœurs. Revoir : rejoue la suite (−2 points). Écrit en ES5.
+// quand tout le monde a perdu ses cœurs. Revoir : rejoue la suite (−2 points). « Temps pour réagir »
+// ralentit la suite et laisse plus de temps pour répondre ; l'aide donne un ou deux cœurs de plus.
+// Écrit en ES5.
 (function (root) {
   'use strict';
   // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
@@ -16,9 +18,26 @@
   var LIVES = 3;
   var S = { zones: [], seq: [], phase: 'show', t: 0, idx: 0, lit: -1, litT: 0, flash: [] };
 
+  function react(t) {
+    return X.react ? X.react(t) : t;
+  }
+  function help(p) {
+    return p && X.help ? Math.max(0, Math.min(2, X.help(p) || 0)) : 0;
+  }
+  function label(p) {
+    return X.label ? X.label(p) : 'J' + p.n;
+  }
+
+  // Les cœurs d'un joueur au départ : trois, plus un ou deux avec l'aide.
+  function giveLives(p) {
+    p.maxLives = LIVES + help(p);
+    p.lives = p.maxLives;
+  }
+
   function speed() {
     // Avec « Réduire les flashs », chaque lumière reste allumée plus longtemps (moins de 3 éclats par seconde).
-    return Math.max(FX.live.calm ? 0.45 : 0.28, 0.62 - S.seq.length * 0.025);
+    // « Temps pour réagir » ralentit encore toute la suite.
+    return react(Math.max(FX.live.calm ? 0.45 : 0.28, 0.62 - S.seq.length * 0.025));
   }
 
   function beginShow() {
@@ -61,7 +80,7 @@
         p.pts += S.seq.length;
       } else {
         p.lives--;
-        X.toast('J' + p.n + ' perd un cœur' + (p.lives > 0 ? '' : ' : éliminé !'), p.color);
+        X.toast(label(p) + ' perd un cœur' + (p.lives > 0 ? '' : ' : éliminé !'), p.color);
       }
     });
     if (A.players.length && !alive().length) {
@@ -81,14 +100,14 @@
       S.zones = X.zones(Math.min(6, Math.max(4, A.world.pieces.length - 1)));
       S.seq = [];
       S.flash = [];
-      A.players.forEach(function (p) { p.lives = LIVES; });
+      A.players.forEach(giveLives);
       // On commence avec deux lumières.
       S.seq = [Math.floor(Math.random() * S.zones.length), Math.floor(Math.random() * S.zones.length)];
       A.round = 2;
       beginShow();
     },
     join: function (A, p) {
-      p.lives = LIVES;
+      giveLives(p);
       p.step = 0;
       p.done = false;
       p.fail = S.phase === 'input';
@@ -98,7 +117,7 @@
       if (bit === X.KEY.JUMP) {
         if (S.phase !== 'input') return;
         p.pts = Math.max(0, p.pts - 2);
-        X.toast('J' + p.n + ' revoit la suite (−2)', p.color);
+        X.toast(label(p) + ' revoit la suite (−2)', p.color);
         beginShow();
         return;
       }
@@ -140,7 +159,7 @@
             S.t = speed();
           } else {
             S.phase = 'input';
-            S.t = 5 + S.seq.length * 1.2;
+            S.t = react(5 + S.seq.length * 1.2);
             X.Sound.play('go');
           }
         }
@@ -204,7 +223,7 @@
         X.crosshair(c, p);
         // Avancée dans la suite et cœurs, sous le viseur.
         var hearts = '';
-        for (var k = 0; k < LIVES; k++) hearts += k < p.lives ? '♥' : '·';
+        for (var k = 0; k < (p.maxLives || LIVES); k++) hearts += k < p.lives ? '♥' : '·';
         X.text(c, hearts + (S.phase === 'input' ? '  ' + p.step + '/' + S.seq.length : ''), p.x, p.y + 0.9 * u, 0.28 * u, 'center', p.done ? '#8dffb4' : p.fail ? '#ff8a8a' : p.color);
       }
     },

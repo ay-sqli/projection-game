@@ -32,6 +32,8 @@
   #player {
     flex: none; padding: 4px 9px 3px; border: 2px solid var(--ink); border-radius: 8px; background: var(--me);
     font: 900 13px/1 var(--font-display); color: var(--ink); box-shadow: 0 2px 0 var(--ink);
+    /* Le pseudo (12 lettres au plus) ne pousse pas le score hors de l'écran. */
+    max-width: 42vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   #player[hidden] { display: none; }
   /* Une bande de la couleur du joueur tout en haut : on reconnaît sa manette d'un coup d'œil. */
@@ -289,11 +291,61 @@
   @media (prefers-reduced-motion: reduce) { #flash::before { animation: none; opacity: 0.3; } }
   body.calm #flash::before { animation: none; opacity: 0.3; }
 
-  /* Réglages de la manette : la vibration de ce téléphone. */
-  #setBox .seg { width: min(440px, 100%); }
+  /* Gaucher : « Inverser Tir et Saut » échange la place des deux boutons ; « Stick à droite » retourne
+     le pupitre comme dans un miroir (le stick à droite, les boutons à gauche). */
+  body.padMirror main.deck, body.padMirror #aimPanel { flex-direction: row-reverse; }
+  body.padSwap #actions, body.padMirror #actions,
+  body.padSwap #aimSide .btns, body.padMirror #aimSide .btns { flex-direction: row-reverse; }
+  body.padSwap.padMirror #actions, body.padSwap.padMirror #aimSide .btns { flex-direction: row; }
+  @media (orientation: portrait) {
+    /* Téléphone droit : Tir et Saut sont l'un sur l'autre ; le miroir ne change pas leur ordre. */
+    body.padMirror #actions { flex-direction: column-reverse; }
+    body.padSwap #actions, body.padSwap.padMirror #actions { flex-direction: column; }
+    body.padMirror #aimPanel { flex-direction: column; }
+    body.padMirror #aimSide { flex-direction: row-reverse; }
+  }
+
+  /* Réglages et banc : la fenêtre défile sur les petits téléphones. Centrée quand tout tient. */
+  #setBox, #benchBox {
+    justify-content: flex-start; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    padding: max(16px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+             max(16px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+  #setBox, #setBox * { touch-action: pan-y; }
+  #setBox > :first-child, #benchBox > :first-child { margin-top: auto; }
+  #setBox > :last-child, #benchBox > :last-child { margin-bottom: auto; }
+
+  /* Sur le banc : la manette est branchée mais ne joue pas. */
+  #benchBox { z-index: 6; }
+  #benchBox [hidden] { display: none; }
+  #benchBox .eyes { font-size: clamp(40px, 12vmin, 80px); line-height: 1; }
+  #benchJoin { min-height: 72px; padding: 0 40px; font-size: 18px; }
+  #benchLock { max-width: 440px; text-align: left; }
+  @media (max-height: 420px) { #benchBox .eyes { display: none; } }
+
+  /* Réglages de la manette : ton pseudo, ta couleur, les commandes et la vibration de ce téléphone.
+     Par-dessus le banc : on peut choisir son pseudo en attendant. */
+  #setBox { z-index: 7; gap: 12px; }
+  #setBox .setCol { width: min(440px, 100%); display: flex; flex-direction: column; gap: 12px; }
+  #setBox .setSec {
+    display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px;
+    background: rgba(255, 255, 255, .6); border: 3px solid var(--ink); border-radius: 16px;
+  }
+  #setBox .seg { width: 100%; }
   #setBox .seg button { min-height: 52px; font-weight: 700; }
-  #setBox .label { font: 700 12px/1 var(--font-display); letter-spacing: .08em; text-transform: uppercase; color: var(--label); }
+  #setBox .label { margin: 4px 0 0; font: 700 12px/1.2 var(--font-display); letter-spacing: .08em; text-transform: uppercase; color: var(--label); }
   #setBox .small { font-size: 14px; color: var(--text-dim); font-weight: 500; }
+  #setBox input { width: 100%; font-size: 17px; font-weight: 700; text-align: center; }
+  #colorGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  #colorGrid button { min-height: 46px; padding: 0; font: 900 20px/1 var(--font-display); color: var(--ink); }
+  #colorGrid button.auto { grid-column: span 2; background: var(--surface); font-size: 13px; text-transform: uppercase; }
+  #colorGrid button.on { outline: 4px solid var(--ink); outline-offset: 2px; }
+  #setBox .pair { display: flex; gap: 8px; }
+  #setBox .pair button { flex: 1 1 0; min-height: 52px; padding: 0 10px; font-weight: 700; }
+  /* Téléphone couché : deux colonnes, moins à faire défiler. */
+  @media (orientation: landscape) and (min-width: 700px) {
+    #setBox .setCol { width: min(900px, 100%); display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
+  }
 </style>
 </head>
 <body>
@@ -374,10 +426,45 @@
   <img id="inviteQr" alt="QR code de la manette">
   <button id="inviteClose">Fermer</button>
 </div>
+<div id="benchBox" class="overlay" role="dialog" aria-modal="true" aria-labelledby="benchTitle" hidden>
+  <div class="eyes" aria-hidden="true">👀</div>
+  <div class="logo" id="benchTitle">Tu regardes la partie</div>
+  <p>Ta manette est branchée, mais tu ne joues pas en ce moment.</p>
+  <button id="benchJoin" class="primary">Rejoindre la partie</button>
+  <p id="benchLock" class="warn" hidden>Les nouvelles manettes sont bloquées pendant la partie. Attends la fin.</p>
+  <button id="benchSet">⚙ Pseudo et couleur</button>
+</div>
 <div id="setBox" class="overlay" role="dialog" aria-modal="true" aria-labelledby="setTitle" hidden>
   <div class="logo" id="setTitle">Réglages</div>
-  <span class="label">Vibration de ce téléphone</span>
-  <div class="seg" id="vibeSeg" role="group" aria-label="Vibration"></div>
+  <div class="setCol">
+    <section class="setSec" aria-label="Ton profil">
+      <label class="label" for="nameIn">Ton pseudo</label>
+      <input id="nameIn" type="text" maxlength="12" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="Ton prénom ou surnom">
+      <span class="label">Ta couleur</span>
+      <div id="colorGrid" role="group" aria-label="Ta couleur"></div>
+      <p class="small">Si deux joueurs prennent la même couleur, le projecteur en donne une autre au second.</p>
+    </section>
+    <section class="setSec" aria-label="Boutons pour gaucher">
+      <span class="label">Boutons pour gaucher</span>
+      <div class="pair">
+        <button id="swapBtn" class="toggle" aria-pressed="false">Inverser Tir et Saut</button>
+        <button id="mirrorBtn" class="toggle" aria-pressed="false">Stick à droite</button>
+      </div>
+      <p class="small">Inverser : Tir et Saut changent de place. Stick à droite : le pupitre se retourne, les boutons passent à gauche.</p>
+    </section>
+    <section class="setSec" aria-label="Viseur et stick">
+      <span class="label">Sensibilité du viseur</span>
+      <div class="seg" id="sensSeg" role="group" aria-label="Sensibilité du viseur"></div>
+      <p class="small">Le pavé et le gyroscope des petits jeux où l'on vise.</p>
+      <span class="label">Zone morte du stick</span>
+      <div class="seg" id="deadSeg" role="group" aria-label="Zone morte du stick"></div>
+      <p class="small">Grande : le stick ne réagit pas aux petits glissements du pouce.</p>
+    </section>
+    <section class="setSec" aria-label="Vibration">
+      <span class="label">Vibration de ce téléphone</span>
+      <div class="seg" id="vibeSeg" role="group" aria-label="Vibration"></div>
+    </section>
+  </div>
   <p class="small">Le son, les sous-titres et les flashs se règlent sur la télécommande, avec ⚙.</p>
   <button id="setClose" class="primary">Fermer</button>
 </div>
@@ -391,6 +478,7 @@
 <script src="vendor/qrcode.js"></script>
 <script src="net.js"></script>
 <script src="modes.js"></script>
+<script src="reglages.js"></script>
 <script src="manette.js"></script>
 </body>
 </html>

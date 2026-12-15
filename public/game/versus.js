@@ -167,15 +167,17 @@
       }
     });
     if (V.lavaT <= 0) {
-      // De plus en plus souvent, et de plus en plus de meubles à la fois.
-      V.lavaT = Math.max(2.2, 5.5 - V.survive * 0.05);
+      // De plus en plus souvent, et de plus en plus de meubles à la fois. La difficulté (world.js) espace
+      // ou rapproche les meubles brûlants, et laisse plus ou moins de temps pour fuir celui qui clignote.
+      var D = K.diff ? K.diff() : WORLD.difficulty(G.settings.diff);
+      V.lavaT = Math.max(2.2, 5.5 - V.survive * 0.05) * D.lavaGap;
       var calm = pieces.filter(function (pc) { return !pc.warn && !pc.hot; });
       var n = Math.min(calm.length - 1, 1 + Math.floor(V.survive / 25));
       for (var k = 0; k < n; k++) {
         var pc = calm.splice(Math.floor(Math.random() * calm.length), 1)[0];
         if (!pc) break;
         pc.warn = true;
-        pc.warnT = 1.8;
+        pc.warnT = D.lavaWarn;
       }
     }
     // Les pieds sur un meuble brûlant : éliminé.
@@ -408,11 +410,15 @@
       K.live().forEach(function (p) {
         if (!p.tag) return;
         var h = p.hero;
-        var g = c.createRadialGradient(h.x, h.y - 0.5 * u, 0, h.x, h.y - 0.5 * u, 1.1 * u);
-        g.addColorStop(0, 'rgba(255,60,60,0.45)');
-        g.addColorStop(1, 'rgba(255,60,60,0)');
-        c.fillStyle = g;
-        c.fillRect(h.x - 1.1 * u, h.y - 1.6 * u, 2.2 * u, 2.2 * u);
+        // Aura (plus serrée en qualité graphique moyenne, absente en basse : les oreilles suffisent).
+        var ar = K.glowR ? K.glowR(0.4 * u, 1.1 * u) : 1.1 * u;
+        if (ar) {
+          var g = c.createRadialGradient(h.x, h.y - 0.5 * u, 0, h.x, h.y - 0.5 * u, ar);
+          g.addColorStop(0, 'rgba(255,60,60,0.45)');
+          g.addColorStop(1, 'rgba(255,60,60,0)');
+          c.fillStyle = g;
+          c.fillRect(h.x - ar, h.y - 0.5 * u - ar, 2 * ar, 2 * ar);
+        }
         c.fillStyle = '#7a1f1f';
         [-1, 1].forEach(function (s) {
           c.beginPath();
@@ -443,7 +449,8 @@
       m.small = tips[V.mode] || m.small;
     },
     hud: function (h) {
-      if (V.mode === 'aventure') return;
+      // Partie gagnée (« Fin de la partie ») : le message de fin reste.
+      if (V.mode === 'aventure' || h.won) return;
       if (V.mode === 'loup') h.msg = 'Loup : ' + Math.ceil(V.timer) + ' s';
       else if (V.mode === 'roi') h.msg = 'Couronne : ' + Math.ceil(V.hillT) + ' s';
       else if (V.mode === 'lave') h.msg = 'Tenu : ' + Math.floor(V.survive) + ' s';

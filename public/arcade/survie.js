@@ -1,6 +1,9 @@
 // Petit jeu « Survie » : tous les joueurs dans la même équipe, contre des vagues d'ennemis qui tombent
 // du haut du mur, de plus en plus nombreux et forts. Chaque joueur a trois vies. On tient le plus de
 // vagues possible. On peut jouer seul. Moteur : arcade/combat/moteur.js. Écrit en ES5.
+// Règles (télécommande, A.rules) : vies de chacun (lives : 1, 3 ou 5 ; un joueur aidé en a une ou deux
+// de plus), difficulté des vagues (diff : facile = ennemis moins nombreux, plus faibles et plus lents à
+// réagir ; normale ; difficile = plus nombreux, plus forts), combattants au hasard (pick).
 (function (root) {
   'use strict';
 
@@ -10,13 +13,17 @@
   var X = ARCADE.kit;
   var A = X.A;
   var LIVES = 3;
+  // Difficulté des vagues : nombre d'ennemis par vague, et combien à la fois (normale : tel quel).
+  var DIFF = { facile: { many: 0.7, cap: 0 }, normal: { many: 1, cap: 0 }, difficile: { many: 1.35, cap: 1 } };
 
   var W = { wave: 0, queue: 0, spawnT: 0, kills: 0 };
 
   var E = M.make({
     modes: null, // tout le monde ensemble
     team: 'joueurs',
-    lives: LIVES,
+    lives: function (E) {
+      return E.rule('lives', LIVES);
+    },
     goText: 'Vague 1 !',
     sky: ['#0d1a2b', '#1f4a5a', '#ff6a3a'],
     art: 'mousse',
@@ -28,9 +35,9 @@
     begin: function () {
       W.wave = 0;
       W.kills = 0;
+      // Les vies viennent des règles (cfg.lives), plus celles de l'aide pour un joueur aidé.
       E.S.fighters.forEach(function (f) {
-        f.maxLives = LIVES;
-        if (f.p) f.p.lives = LIVES;
+        if (f.p) f.p.lives = f.lives;
       });
       E.resetAll();
       nextWave(true);
@@ -80,7 +87,7 @@
       var foes = E.S.fighters.filter(function (f) { return f.bot && !f.out; });
       // Les ennemis arrivent un par un, jamais trop à la fois.
       W.spawnT -= dt;
-      var cap = 2 + players.length;
+      var cap = 2 + players.length + diff().cap;
       if (W.queue > 0 && W.spawnT <= 0 && foes.length < cap) {
         spawnFoe();
         W.queue--;
@@ -124,10 +131,14 @@
   });
   var S = E.S;
 
+  function diff() {
+    return DIFF[E.rule('diff', 'normal')] || DIFF.normal;
+  }
+
   function nextWave(first) {
     W.wave++;
     A.round = W.wave;
-    W.queue = 1 + W.wave + Math.floor(W.wave / 2);
+    W.queue = Math.max(1, Math.round((1 + W.wave + Math.floor(W.wave / 2)) * diff().many));
     W.spawnT = 0.5;
     if (first) E.count('Vague 1');
     else {
@@ -139,10 +150,10 @@
 
   function spawnFoe() {
     var w = W.wave;
-    var f = E.addBot({
+    var f = E.addBot(E.botLevel({
       label: '', team: 'ennemis', color: '#ff8a8a',
       hp: 30 + w * 8, lvl: Math.min(0.9, 0.1 + w * 0.08), power: Math.min(1.3, 0.55 + w * 0.06)
-    });
+    }, E.rule('diff', 'normal'), true));
     E.respawn(f, true);
     f.inv = 0.6;
     X.Sound.play('warp');

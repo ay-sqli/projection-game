@@ -5,7 +5,23 @@
 // de suite : on passe son tour). Prendre un pion adverse le renvoie à la maison et donne 20 pas de
 // bonus, faire arriver un pion au centre en donne 10 : on choisit quel pion les fait. On fait le tour
 // du plateau puis on monte dans sa colonne jusqu'au centre, au chiffre exact ; les cases étoile
-// protègent. Le premier avec ses quatre pions au centre gagne. Seul, on joue contre un robot. Écrit en ES5.
+// protègent. Le premier avec tous ses pions au centre gagne. Seul, on joue contre un robot.
+//
+// Les règles au choix (A.rules, voir RULES.chevaux dans modes.js ; les valeurs par défaut donnent le
+// jeu d'origine, à l'identique) :
+// - exit : le dé qui fait sortir un pion, 6 (d'origine) ou 5 (comme au vrai Parchís). Il faut qu'un
+//   des deux dés montre ce chiffre (la somme des deux dés ne compte pas).
+// - walls : les barrages. Deux pions d'un même joueur sur la même case du parcours font un mur :
+//   personne (même pas lui) ne peut le passer ni s'y poser, donc on n'y prend pas de pion. Les colonnes
+//   d'arrivée n'ont pas de barrage. Quand un dé fait 6, le joueur doit d'abord ouvrir un de ses
+//   barrages (avancer un des deux pions) s'il le peut ; sinon le 6 se joue comme d'habitude.
+// - pawns : 2, 3 ou 4 pions chacun (4 d'origine) ; on gagne quand ils sont tous au centre.
+// - bots : 'auto' (d'origine : un robot seulement quand on est seul), ou 0 à 3 robots en plus des
+//   joueurs, dans la limite des 4 places. Il faut toujours au moins un joueur.
+// - botLvl : 'facile' (joue surtout au hasard), 'normal' (le robot d'origine), 'fort' (prend, s'abrite,
+//   fait des barrages et évite de laisser un pion à portée d'un adversaire).
+// Couleurs pour daltoniens (REGLAGES.safeColors()) : chaque couleur a aussi son symbole ● ▲ ■ ◆, qui
+// donne sa forme au pion et se voit dans la maison, au centre et devant le nom. Écrit en ES5.
 (function (root) {
   'use strict';
 
@@ -57,13 +73,87 @@
 
   var PRISE = 20; // pas de bonus pour un pion pris
   var ARRIVEE = 10; // pas de bonus pour un pion arrivé au centre
+  var SYMBOLS = ['●', '▲', '■', '◆']; // comme REGLAGES.SYMBOLS : rond, triangle, carré, losange
+  var WORDS = { 2: 'deux', 3: 'trois', 4: 'quatre' };
 
   // counts : les nombres de pas qui restent à jouer ce tour (chaque dé, puis les bonus gagnés) ;
-  // pick : celui qu'on a choisi ; list : les coups possibles avec lui.
-  var S = { seats: [], turn: 0, phase: 'wait', dice: [1, 1], shown: [1, 1], counts: [], pick: 0, list: [], mover: null };
+  // pick : celui qu'on a choisi ; list : les coups possibles avec lui ; rules : les règles de la partie.
+  var S = {
+    seats: [], turn: 0, phase: 'wait', dice: [1, 1], shown: [1, 1], counts: [], pick: 0, list: [], mover: null,
+    rules: { exit: 6, walls: false, pawns: 4, bots: 'auto', botLvl: 'normal' }
+  };
 
+  // Les règles de la partie (A.rules, rangées par arcade.js avant chaque partie), sinon celles d'origine.
+  function readRules() {
+    var R = A.rules || {};
+    var bots = R.bots === 'auto' || R.bots == null || R.bots === '' ? NaN : Number(R.bots);
+    var pawns = Number(R.pawns);
+    return {
+      exit: Number(R.exit) === 5 ? 5 : 6,
+      walls: R.walls === true || R.walls === 'true',
+      pawns: pawns === 2 || pawns === 3 ? pawns : 4,
+      bots: bots >= 0 && bots <= 3 ? Math.floor(bots) : 'auto',
+      botLvl: R.botLvl === 'facile' || R.botLvl === 'fort' ? R.botLvl : 'normal'
+    };
+  }
+
+  // Le temps laissé à un joueur (« Temps pour réagir » des réglages : × 1, 1,5 ou 2).
+  function react(t) {
+    return X.react ? X.react(t) : t;
+  }
+
+  // ---------- couleurs pour daltoniens ----------
+
+  function safeMode() {
+    var R = root.REGLAGES;
+    return !!(R && R.safeColors && R.safeColors());
+  }
+
+  // Le rang du symbole d'une couleur : celui de la couleur (jaune ●, rouge ▲, bleu ■, vert ◆, comme les
+  // joueurs 1 à 4, et pareil pour les couleurs pour daltoniens) ; k, le coin, si la couleur est inconnue.
+  function symIndex(col, k) {
+    var R = root.REGLAGES;
+    var lists = [PALETTE, Object.keys(VIVID), (R && R.SAFE_COLORS) || []];
+    for (var i = 0; i < lists.length; i++) {
+      var j = lists[i].indexOf(col);
+      if (j >= 0 && j < 4) return j;
+    }
+    return k % 4;
+  }
+
+  function symList() {
+    var R = root.REGLAGES;
+    return R && R.SYMBOLS && R.SYMBOLS.length >= 4 ? R.SYMBOLS : SYMBOLS;
+  }
+
+  // Le rang du symbole d'une place : celui du joueur (p.sym, donné par arcade.js, le même que sur sa
+  // manette), sinon celui de sa couleur (les robots).
+  function seatSym(seat) {
+    var j = seat.p && seat.p.sym ? symList().indexOf(seat.p.sym) : -1;
+    return j >= 0 && j < 4 ? j : symIndex(seat.color, seat.k);
+  }
+
+  function symOf(seat) {
+    return symList()[seatSym(seat)];
+  }
+
+  // Les couleurs des robots et des coins vides : celles du plateau, ou celles pour daltoniens si les
+  // joueurs les ont déjà.
+  function paletteFor(used) {
+    var R = root.REGLAGES;
+    var safe = R && R.SAFE_COLORS;
+    if (safe && used.some(function (c) { return safe.indexOf(c) >= 0; })) return safe;
+    return PALETTE;
+  }
+
+  function playerName(p) {
+    return X.label ? X.label(p) : 'Joueur ' + p.n;
+  }
+
+  // Le nom d'une place, avec son symbole devant en couleurs pour daltoniens.
   function seatName(s) {
-    return s.bot ? s.name : 'Joueur ' + s.p.n;
+    var name = s.bot ? s.name : playerName(s.p);
+    return safeMode() ? symOf(s) + ' ' + name : name;
   }
 
   function seatOf(p) {
@@ -85,8 +175,14 @@
     return rel >= 0 && rel <= 50 ? (START[seat.k] + rel) % 52 : -1;
   }
 
+  // La place du pion i dans la maison (et au centre) : avec deux pions, en diagonale.
+  function slotOf(n, i) {
+    return n === 2 ? (i ? 3 : 0) : i;
+  }
+
   // Centre de la case d'un pion, en cases (la grille fait 15 de côté).
   function cellOf(seat, rel, i) {
+    i = slotOf(seat.pawns.length, i);
     if (rel < 0) {
       var o = YARD[seat.k];
       return { x: o[0] + (i % 2 ? 4.1 : 1.9), y: o[1] + (i < 2 ? 1.9 : 4.1) };
@@ -116,18 +212,49 @@
     return list;
   }
 
-  // Les coups possibles avec d pas : sortir un pion (un dé qui fait 6, pas un bonus), ou avancer un
-  // pion sans dépasser le centre.
+  // Le nombre de pions d'un joueur sur une case du parcours.
+  function countAt(o, abs) {
+    var n = 0;
+    o.pawns.forEach(function (rel) { if (absOf(o, rel) === abs) n++; });
+    return n;
+  }
+
+  // Règle des barrages : deux pions d'un même joueur sur une case du parcours font un mur.
+  function wallAt(abs) {
+    if (!S.rules.walls || abs < 0) return null;
+    for (var i = 0; i < S.seats.length; i++) if (countAt(S.seats[i], abs) >= 2) return S.seats[i];
+    return null;
+  }
+
+  // Un mur sur le chemin d'un pion, de la case après from jusqu'à to (sur le parcours commun ; pour
+  // sortir, from = -1 : la case de départ compte).
+  function blocked(seat, from, to) {
+    if (!S.rules.walls) return false;
+    for (var r = Math.max(0, from + 1); r <= Math.min(to, 50); r++) if (wallAt(absOf(seat, r))) return true;
+    return false;
+  }
+
+  // Le coup avance un pion d'un barrage du joueur (il l'ouvre), ou le pose sur son autre pion (il en fait un).
+  function opensWall(seat, m) {
+    return S.rules.walls && m.from >= 0 && m.from <= 50 && countAt(seat, absOf(seat, m.from)) >= 2;
+  }
+
+  function makesWall(seat, m) {
+    return S.rules.walls && m.to <= 50 && countAt(seat, absOf(seat, m.to)) === 1;
+  }
+
+  // Les coups possibles avec d pas : sortir un pion (un dé qui fait 6, ou 5 selon les règles, pas un
+  // bonus), ou avancer un pion sans dépasser le centre (ni passer un barrage).
   function movesFor(seat, d, canExit) {
     var list = [];
     var out = false;
     seat.pawns.forEach(function (rel, i) {
       if (rel < 0) {
-        if (canExit && d === 6 && !out) {
+        if (canExit && d === S.rules.exit && !out && !blocked(seat, -1, 0)) {
           out = true;
           list.unshift({ pawn: i, from: -1, to: 0 });
         }
-      } else if (rel < LAST && rel + d <= LAST && !list.some(function (m) { return m.from === rel; })) {
+      } else if (rel < LAST && rel + d <= LAST && !blocked(seat, rel, rel + d) && !list.some(function (m) { return m.from === rel; })) {
         list.push({ pawn: i, from: rel, to: rel + d });
       }
     });
@@ -137,7 +264,14 @@
   // ---------- les nombres de pas ----------
 
   function movesOf(seat, cnt) {
-    return cnt ? movesFor(seat, cnt.n, cnt.kind === 'dé') : [];
+    if (!cnt) return [];
+    var list = movesFor(seat, cnt.n, cnt.kind === 'dé');
+    // Barrages : un dé qui fait 6 doit d'abord ouvrir un barrage du joueur, s'il le peut.
+    if (S.rules.walls && cnt.kind === 'dé' && cnt.n === 6) {
+      var open = list.filter(function (m) { return opensWall(seat, m); });
+      if (open.length) return open;
+    }
+    return list;
   }
 
   // Un nombre de pas qu'aucun pion ne peut faire tout de suite reste en attente jusqu'à la fin du tour :
@@ -188,6 +322,8 @@
     var txt = 'Pion ' + (m.pawn + 1);
     if (m.to === LAST) return txt + ' → au centre';
     if (cur && m.to <= 50 && victims(cur, absOf(cur, m.to)).length) return txt + ' → prend un pion';
+    if (cur && opensWall(cur, m)) return txt + ' → ouvre le barrage';
+    if (cur && makesWall(cur, m)) return txt + ' → barrage';
     return txt;
   }
 
@@ -197,15 +333,46 @@
 
   // ---------- la partie ----------
 
+  // Les pions d'une place, tous à la maison.
+  function homePawns() {
+    var list = [];
+    for (var i = 0; i < S.rules.pawns; i++) list.push(-1);
+    return list;
+  }
+
+  // Le nom d'un robot qui arrive : « Robot », ou « Robot 2 », « Robot 3 »… s'il y en a déjà un.
+  function nextBotName(self) {
+    var names = S.seats.filter(function (s) { return s.bot && s !== self; }).map(function (s) { return s.name; });
+    if (!names.length) return 'Robot';
+    for (var k = 2; ; k++) if (names.indexOf('Robot ' + k) < 0) return 'Robot ' + k;
+  }
+
+  // Deux places de la même couleur (un joueur arrive avec la couleur d'un robot) : le robot en change.
+  function fixColors() {
+    S.seats.forEach(function (s, i) {
+      if (!s.bot) return;
+      var clash = S.seats.some(function (o, j) { return o !== s && o.color === s.color && (!o.bot || j < i); });
+      if (!clash) return;
+      var used = S.seats.map(function (o) { return o.color; });
+      var free = paletteFor(used).filter(function (c) { return used.indexOf(c) < 0; });
+      if (free.length) s.color = free[0];
+    });
+  }
+
   function newGame() {
+    S.rules = readRules();
     var humans = A.players.slice().sort(function (a, b) { return a.n - b.n; }).slice(0, 4);
     S.seats = humans.map(function (p) {
-      return { p: p, bot: false, color: vivid(p.color), k: 0, pawns: [-1, -1, -1, -1], sel: 100 };
+      return { p: p, bot: false, color: vivid(p.color), k: 0, pawns: homePawns(), sel: 100 };
     });
-    if (humans.length === 1) {
-      var used = humans.map(function (p) { return vivid(p.color); });
-      var color = PALETTE.filter(function (c) { return used.indexOf(c) < 0; })[0];
-      S.seats.push({ p: null, bot: true, name: 'Robot', color: color, k: 0, pawns: [-1, -1, -1, -1], sel: 100 });
+    // Les robots : un seul quand on est seul (« auto », d'origine), sinon le nombre choisi dans les
+    // règles, dans la limite des 4 places. Sans joueur, pas de robot.
+    var nb = S.rules.bots === 'auto' ? (humans.length === 1 ? 1 : 0) : Math.min(S.rules.bots, 4 - humans.length);
+    if (!humans.length) nb = 0;
+    var used = humans.map(function (p) { return vivid(p.color); });
+    var free = paletteFor(used).filter(function (c) { return used.indexOf(c) < 0; });
+    for (var j = 0; j < nb; j++) {
+      S.seats.push({ p: null, bot: true, name: nb > 1 ? 'Robot ' + (j + 1) : 'Robot', color: free[j] || IDLE, k: 0, pawns: homePawns(), sel: 100 });
     }
     S.mover = null;
     S.list = [];
@@ -230,7 +397,7 @@
     S.phase = 'roll';
     S.list = [];
     S.counts = [];
-    S.turnT = TURN;
+    S.turnT = react(TURN);
     S.botT = 0.8 + Math.random() * 0.5;
     var s = current();
     if (s) s.sel = 100;
@@ -283,9 +450,9 @@
     ch.forEach(function (i) { if (S.counts[i].kind !== 'dé') bonus = i; });
     setPick(bonus >= 0 ? bonus : ch[0]);
     S.phase = 'move';
-    S.turnT = TURN;
+    S.turnT = react(TURN);
     // Un seul nombre de pas et un seul coup possible : il se joue tout seul.
-    S.autoT = countChoices().length === 1 && S.list.length === 1 ? 0.9 : 0;
+    S.autoT = countChoices().length === 1 && S.list.length === 1 ? react(0.9) : 0;
     s.sel = 100 + countButtons();
     S.botT = 0.6 + Math.random() * 0.4;
   }
@@ -319,12 +486,12 @@
       X.sparks(g.x0 + at.x * g.s, g.y0 + at.y * g.s, s.color, 30);
       if (X.Sound) X.Sound.play('chime');
       if (X.Sound) X.Sound.play('applause');
-      if (home === 4) {
+      if (home === s.pawns.length) {
         win(s);
         return;
       }
       S.counts.push({ n: ARRIVEE, kind: 'arrivée' });
-      X.toast('Un pion de ' + seatName(s) + ' est arrivé (' + home + '/4) : ' + ARRIVEE + ' pas de bonus !', s.color);
+      X.toast('Un pion de ' + seatName(s) + ' est arrivé (' + home + '/' + s.pawns.length + ') : ' + ARRIVEE + ' pas de bonus !', s.color);
     } else if (X.Sound) X.Sound.play('gallop');
     // Encore des pas à jouer ? Sinon un double fait rejouer, et c'est au suivant.
     if (anyUsable(s)) choosePhase();
@@ -334,30 +501,74 @@
 
   function win(seat) {
     S.phase = 'over';
-    X.finish(seatName(seat) + ' gagne !', 'Ses quatre pions sont arrivés au centre',
+    var n = seat.pawns.length;
+    X.finish(seatName(seat) + ' gagne !', 'Ses ' + (WORDS[n] || n) + ' pions sont arrivés au centre',
       seat.bot ? { label: seatName(seat), color: seat.color } : seat.p);
   }
 
-  // Le robot choisit le nombre de pas et le pion : prendre un pion, arriver, sortir, monter dans sa
-  // colonne, se mettre à l'abri.
+  // ---------- les robots ----------
+
+  // Le robot d'origine (niveau normal) : prendre un pion, arriver, sortir, monter dans sa colonne, se
+  // mettre à l'abri.
+  function score(s, m) {
+    var sc = m.to / 10;
+    var abs = absOf(s, m.to);
+    if (victims(s, abs).length) sc += 100;
+    if (m.to === LAST) sc += 80;
+    else if (m.to > 50) sc += 40;
+    if (m.from < 0) sc += 30;
+    if (abs >= 0 && SAFE.indexOf(abs) >= 0) sc += 15;
+    return sc;
+  }
+
+  // La menace sur un pion posé à rel : chaque adversaire derrière lui peut l'atteindre au prochain tour
+  // (3 s'il est à 6 cases ou moins, 1 entre 7 et 12). Rien sur une étoile, à la maison ou dans sa colonne.
+  function threat(seat, rel) {
+    var abs = absOf(seat, rel);
+    if (abs < 0 || SAFE.indexOf(abs) >= 0) return 0;
+    var t = 0;
+    S.seats.forEach(function (o) {
+      if (o === seat) return;
+      o.pawns.forEach(function (r) {
+        if (r < 0 || r > 50) return;
+        var d = (abs - absOf(o, r) + 52) % 52;
+        if (d < 1 || r + d > 50) return;
+        t += d <= 6 ? 3 : d <= 12 ? 1 : 0;
+      });
+    });
+    return t;
+  }
+
+  // Le robot fort, en plus : mettre à l'abri un pion menacé, ne pas en laisser un à portée, faire des
+  // barrages (un pion dans un barrage ne peut pas être pris) et ne pas les ouvrir sans raison.
+  function smart(s, m) {
+    var opens = opensWall(s, m);
+    var makes = makesWall(s, m);
+    var sc = 6 * ((opens ? 0 : threat(s, m.from)) - (makes ? 0 : threat(s, m.to)));
+    if (makes) sc += 8 + 6 * threat(s, m.to); // son autre pion est à l'abri aussi
+    if (opens) sc -= 6 * threat(s, m.from); // le pion qui reste se retrouve seul
+    return sc;
+  }
+
+  // Le robot choisit le nombre de pas et le pion. Facile : le plus souvent au hasard parmi les coups
+  // permis ; normal : le robot d'origine ; fort : le robot d'origine qui fait aussi attention.
   function botPick() {
     var s = current();
-    var best = null;
-    var top = -1;
+    var lvl = S.rules.botLvl;
+    var all = [];
     S.counts.forEach(function (cnt, ci) {
-      movesOf(s, cnt).forEach(function (m) {
-        var sc = m.to / 10;
-        var abs = absOf(s, m.to);
-        if (victims(s, abs).length) sc += 100;
-        if (m.to === LAST) sc += 80;
-        else if (m.to > 50) sc += 40;
-        if (m.from < 0) sc += 30;
-        if (abs >= 0 && SAFE.indexOf(abs) >= 0) sc += 15;
-        if (sc > top) {
-          top = sc;
-          best = { ci: ci, m: m };
-        }
-      });
+      movesOf(s, cnt).forEach(function (m) { all.push({ ci: ci, m: m }); });
+    });
+    if (!all.length) return null;
+    if (lvl === 'facile' && Math.random() < 0.7) return all[Math.floor(Math.random() * all.length)];
+    var best = null;
+    var top = -Infinity;
+    all.forEach(function (o) {
+      var sc = score(s, o.m) + (lvl === 'fort' ? smart(s, o.m) : 0);
+      if (sc > top) {
+        top = sc;
+        best = o;
+      }
     });
     return best;
   }
@@ -432,14 +643,42 @@
     var s = quadSeat(k);
     if (s) return s.color;
     var used = S.seats.map(function (x) { return x.color; });
-    var free = PALETTE.filter(function (c) { return used.indexOf(c) < 0; });
+    var free = paletteFor(used).filter(function (c) { return used.indexOf(c) < 0; });
     var empty = [0, 1, 2, 3].filter(function (q) { return !quadSeat(q); });
     return free.length ? free[empty.indexOf(k) % free.length] : IDLE;
+  }
+
+  // Le symbole d'un coin (couleurs pour daltoniens) : celui de sa place, sinon celui de sa couleur.
+  function quadSym(k) {
+    var s = quadSeat(k);
+    return s ? seatSym(s) : symIndex(quadColor(k), k);
+  }
+
+  // Le contour d'un symbole centré en (x, y), d'à peu près r de rayon : 0 rond, 1 triangle, 2 carré,
+  // 3 losange (dans l'ordre de SYMBOLS). Le rond blanc du numéro (r × 0,64) tient dans chacun.
+  function shapePath(c, x, y, r, k) {
+    c.beginPath();
+    if (k === 1) {
+      c.moveTo(x, y - r * 1.4);
+      c.lineTo(x + r * 1.3, y + r * 0.9);
+      c.lineTo(x - r * 1.3, y + r * 0.9);
+      c.closePath();
+    } else if (k === 2) {
+      c.rect(x - r * 0.9, y - r * 0.9, r * 1.8, r * 1.8);
+    } else if (k === 3) {
+      c.moveTo(x, y - r * 1.25);
+      c.lineTo(x + r * 1.25, y);
+      c.lineTo(x, y + r * 1.25);
+      c.lineTo(x - r * 1.25, y);
+      c.closePath();
+    } else c.arc(x, y, r, 0, Math.PI * 2);
   }
 
   function drawBoard(c, g, u) {
     var s = g.s;
     var i;
+    var safe = safeMode();
+    var nPawns = S.rules.pawns;
     c.save();
     c.translate(g.x0, g.y0);
     c.shadowColor = 'rgba(0,0,0,0.45)';
@@ -463,13 +702,21 @@
       c.lineWidth = Math.max(2, 0.06 * s);
       c.strokeStyle = INK;
       c.stroke();
-      for (i = 0; i < 4; i++) {
-        c.beginPath();
-        c.arc((o[0] + (i % 2 ? 4.1 : 1.9)) * s, (o[1] + (i < 2 ? 1.9 : 4.1)) * s, 0.55 * s, 0, Math.PI * 2);
+      // Les places des pions (en couleurs pour daltoniens : de la forme du symbole, et le symbole au milieu).
+      var sk = safe ? quadSym(k) : 0;
+      for (i = 0; i < nPawns; i++) {
+        var q = slotOf(nPawns, i);
+        shapePath(c, (o[0] + (q % 2 ? 4.1 : 1.9)) * s, (o[1] + (q < 2 ? 1.9 : 4.1)) * s, 0.55 * s, sk);
         c.globalAlpha = 0.55;
         c.fillStyle = col;
         c.fill();
         c.globalAlpha = 1;
+        c.stroke();
+      }
+      if (safe) {
+        shapePath(c, (o[0] + 3) * s, (o[1] + 3) * s, 0.5 * s, sk);
+        c.fillStyle = col;
+        c.fill();
         c.stroke();
       }
       // Les colonnes d'arrivée.
@@ -505,24 +752,53 @@
       c.lineWidth = Math.max(2, 0.06 * s);
       c.strokeStyle = INK;
       c.stroke();
+      // Couleurs pour daltoniens : le symbole du coin, en blanc, dans son triangle.
+      if (safe) {
+        shapePath(c, (tri[k][0][0] + tri[k][1][0] + 7.5) / 3 * s, (tri[k][0][1] + tri[k][1][1] + 7.5) / 3 * s, 0.28 * s, quadSym(k));
+        c.fillStyle = '#ffffff';
+        c.fill();
+        c.stroke();
+      }
     }
     c.restore();
   }
 
-  function drawPawn(c, x, y, r, color, n, ring) {
+  // Les barrages (deux pions d'un même joueur sur une case) : la case encadrée de noir, teintée de sa couleur.
+  function drawWalls(c, g) {
+    if (!S.rules.walls) return;
+    var s = g.s;
+    var done = {};
+    S.seats.forEach(function (seat) {
+      seat.pawns.forEach(function (rel) {
+        var abs = absOf(seat, rel);
+        if (abs < 0 || done[abs] || countAt(seat, abs) < 2) return;
+        done[abs] = true;
+        var t = TRACK[abs];
+        c.globalAlpha = 0.55;
+        c.fillStyle = seat.color;
+        c.fillRect(g.x0 + t[0] * s, g.y0 + t[1] * s, s, s);
+        c.globalAlpha = 1;
+        c.lineWidth = Math.max(3, 0.14 * s);
+        c.strokeStyle = INK;
+        c.strokeRect(g.x0 + (t[0] + 0.07) * s, g.y0 + (t[1] + 0.07) * s, 0.86 * s, 0.86 * s);
+      });
+    });
+  }
+
+  // sym : la forme du pion (voir shapePath) ; un rond d'habitude, le symbole en couleurs pour daltoniens.
+  function drawPawn(c, x, y, r, color, n, ring, sym) {
+    sym = sym || 0;
     if (ring) {
       c.beginPath();
-      c.arc(x, y, r * (1.35 + 0.12 * Math.sin(A.t * 8)), 0, Math.PI * 2);
+      c.arc(x, y, r * ((sym ? 1.6 : 1.35) + 0.12 * Math.sin(A.t * 8)), 0, Math.PI * 2);
       c.lineWidth = Math.max(2, r * (ring > 1 ? 0.35 : 0.2));
       c.strokeStyle = '#ffffff';
       c.stroke();
     }
-    c.beginPath();
-    c.arc(x, y + r * 0.18, r, 0, Math.PI * 2);
+    shapePath(c, x, y + r * 0.18, r, sym);
     c.fillStyle = 'rgba(0,0,0,0.3)';
     c.fill();
-    c.beginPath();
-    c.arc(x, y, r, 0, Math.PI * 2);
+    shapePath(c, x, y, r, sym);
     c.fillStyle = color;
     c.fill();
     c.lineWidth = Math.max(2, r * 0.16);
@@ -544,8 +820,10 @@
     var s = g.s;
     var cur = current();
     var choosing = S.phase === 'move' && cur;
+    var safe = safeMode();
     var spots = {};
     var list = [];
+    drawWalls(c, g);
     S.seats.forEach(function (seat) {
       seat.pawns.forEach(function (rel, i) {
         var mv = S.mover && S.mover.seat === seat && S.mover.m.pawn === i ? S.mover : null;
@@ -579,7 +857,8 @@
       var k = seen[it.key] || 0;
       seen[it.key] = k + 1;
       var dx = n > 1 ? (k - (n - 1) / 2) * 0.22 : 0;
-      drawPawn(c, g.x0 + (it.x + dx) * s, g.y0 + it.y * s, s * (n > 1 ? 0.32 : 0.4), it.seat.color, it.i + 1, it.ring);
+      drawPawn(c, g.x0 + (it.x + dx) * s, g.y0 + it.y * s, s * (n > 1 ? 0.32 : 0.4), it.seat.color, it.i + 1, it.ring,
+        safe ? seatSym(it.seat) : 0);
     });
   }
 
@@ -609,6 +888,11 @@
     c.restore();
   }
 
+  // En attente parce qu'on est seul sans robot (règle « Robots : aucun ») : il faut un deuxième joueur.
+  function waitText() {
+    return S.seats.length === 1 && !S.seats[0].bot ? 'Il faut un deuxième joueur (ou un robot, dans les règles)' : '';
+  }
+
   function statusText() {
     var cur = current();
     if (!cur) return '';
@@ -624,7 +908,7 @@
       return who + ' : ' + live.map(function (c) { return c.n; }).join(' et ') + ' pas à jouer';
     }
     if (S.phase === 'moving') return who + ' avance';
-    if (S.phase === 'none') return S.noSix ? 'Pas de 6 : encore un essai' : S.retry ? 'Double : on rejoue' : 'Pas de coup possible';
+    if (S.phase === 'none') return S.noSix ? 'Pas de ' + S.rules.exit + ' : encore un essai' : S.retry ? 'Double : on rejoue' : 'Pas de coup possible';
     return '';
   }
 
@@ -697,9 +981,11 @@
       S.seats.forEach(function (s) {
         var home = s.pawns.filter(function (r) { return r === LAST; }).length;
         var on = s === cur;
+        var dots = '';
+        for (var d = 0; d < s.pawns.length; d++) dots += d < home ? '●' : '○';
         c.globalAlpha = on ? 1 : 0.75;
         X.text(c, (on ? '▶ ' : '') + seatName(s), g.px - g.P * 0.42, ly, Math.min(0.32 * u, g.P / 12), 'left', s.color, on);
-        X.text(c, '●●●●'.slice(0, home) + '○○○○'.slice(0, 4 - home), g.px + g.P * 0.42, ly, Math.min(0.32 * u, g.P / 12), 'right', s.color);
+        X.text(c, dots, g.px + g.P * 0.42, ly, Math.min(0.32 * u, g.P / 12), 'right', s.color);
         ly += 0.6 * u;
       });
       c.globalAlpha = 1;
@@ -723,23 +1009,29 @@
         return;
       }
       if (S.phase === 'over' || seatOf(p)) return;
-      // Un joueur qui arrive prend la place du robot, ou un coin libre.
-      var bot = S.seats.filter(function (s) { return s.bot; })[0];
-      if (bot) {
+      // Un joueur qui arrive prend la place d'un robot (de préférence celui de sa couleur), ou un coin
+      // libre. Avec un nombre de robots choisi dans les règles, les robots gardent leur place tant qu'il
+      // reste un coin libre.
+      var bots = S.seats.filter(function (s) { return s.bot; });
+      var bot = bots.filter(function (s) { return s.color === vivid(p.color); })[0] || bots[0];
+      if (bot && !(S.rules.bots !== 'auto' && S.seats.length < 4)) {
+        var was = bot.name === 'Robot' ? 'du robot' : 'de ' + bot.name;
         bot.bot = false;
         bot.p = p;
         bot.color = vivid(p.color);
-        X.toast('Joueur ' + p.n + ' prend la place du robot', p.color);
+        fixColors();
+        X.toast(playerName(p) + ' prend la place ' + was, p.color);
         return;
       }
       if (S.seats.length >= 4) return;
       var cur = current();
       var used = S.seats.map(function (s) { return s.k; });
       var k = [0, 1, 2, 3].filter(function (q) { return used.indexOf(q) < 0; })[0];
-      S.seats.push({ p: p, bot: false, color: vivid(p.color), k: k, pawns: [-1, -1, -1, -1], sel: 100 });
+      S.seats.push({ p: p, bot: false, color: vivid(p.color), k: k, pawns: homePawns(), sel: 100 });
       S.seats.sort(function (a, b) { return a.k - b.k; });
       S.turn = Math.max(0, S.seats.indexOf(cur));
-      X.toast('Joueur ' + p.n + ' rejoint la partie', p.color);
+      fixColors();
+      X.toast(playerName(p) + ' rejoint la partie', p.color);
     },
     leave: function (A, p) {
       var seat = seatOf(p);
@@ -747,7 +1039,7 @@
       // Sa place passe à un robot, pour que la partie continue.
       seat.bot = true;
       seat.p = null;
-      seat.name = 'Robot';
+      seat.name = nextBotName(seat);
       if (!S.seats.some(function (s) { return !s.bot; })) S.phase = 'wait';
     },
     choice: function (A, p, i) {
@@ -815,7 +1107,7 @@
       var g = geo();
       drawBoard(c, g, u);
       if (S.phase === 'wait') {
-        X.text(c, 'Ouvre la manette sur ton téléphone pour jouer', A.W / 2, A.H / 2, 0.45 * u, 'center', '#ffffff', true);
+        X.text(c, waitText() || 'Ouvre la manette sur ton téléphone pour jouer', A.W / 2, A.H / 2, 0.45 * u, 'center', '#ffffff', true);
         return;
       }
       drawPawns(c, g);
@@ -832,7 +1124,8 @@
       if (!seat) return { pad: 'cards', a: 'Choisir', b: 'Lancer', hand: [], opts: [], say: 'Attends la prochaine partie' };
       var mine = current() === seat;
       var text = '';
-      if (S.phase !== 'over' && current()) {
+      if (S.phase === 'wait') text = waitText();
+      else if (S.phase !== 'over' && current()) {
         if (mine && S.phase === 'roll') text = 'À toi : lance le dé !';
         else if (mine && S.phase === 'move') {
           var cnt = S.counts[S.pick];
@@ -841,6 +1134,8 @@
             : 'À toi : ' + cnt.n + ' pas' + (cnt.kind !== 'dé' ? ' de bonus' : '') + ', choisis un pion';
         }
         else text = statusText();
+        // Couleurs pour daltoniens : son propre symbole devant « À toi ».
+        if (mine && text && safeMode() && text.indexOf('À toi') === 0) text = symOf(seat) + ' ' + text;
       }
       return {
         pad: 'cards', a: 'Choisir', b: 'Lancer', hand: [], say: text, opts: optsFor(seat),

@@ -294,6 +294,13 @@
       $('weatherSeg').appendChild(b);
     }
     $('linkBtn').onclick = openLinkSheet;
+    // Règles de la partie : difficulté, vies au départ, fin après N niveaux, boss, visée automatique…
+    for (const ch of WORLD.PLAY_CHOICES || []) {
+      $('playChoices').appendChild(choiceRow(ch, 'play', (v) => {
+        send({ t: 'gameSet', [ch.k]: v });
+        buzz();
+      }));
+    }
   }
 
   // Passage : un téléporteur entre la forme choisie et une autre forme du terrain.
@@ -348,6 +355,7 @@
     document.querySelectorAll('#gameModeSeg button').forEach((b) => b.classList.toggle('on', settings.mode === b.dataset.mode));
     document.querySelectorAll('#weatherSeg button').forEach((b) => b.classList.toggle('on', settings.weather === b.dataset.weather));
     $('gameModeHint').textContent = MODE_HINTS[settings.mode] || '';
+    paintChoices($('playChoices'), 'play', WORLD.PLAY_CHOICES || [], settings);
     const target = g && g.link ? state.shapes.find((x) => x.id === g.link) : null;
     $('linkBtn').disabled = !s || isFace || state.shapes.filter((x) => x.type !== 'face').length < 2;
     $('linkBtn').textContent = target ? 'Passage vers « ' + target.name + ' »' : 'Passage vers…';
@@ -377,19 +385,56 @@
     return b;
   }
 
+  let sorting = false; // « Trier les jeux » : étoiles (favoris) et 🙈 (masquer) à côté de chaque jeu
+  let showHidden = false;
+
   function buildArcadePanel() {
     if (arcadeBuilt) return;
     arcadeBuilt = true;
     for (const id of MODES.ARCADE_ORDER) {
       const info = MODES.ARCADE[id];
+      const row = document.createElement('div');
+      row.className = 'gameRow';
+      row.dataset.game = id;
       const b = cardButton(info.icon, info.label, info.sub || (info.pad === 'aim' ? 'On vise avec le téléphone' : 'On roule avec ◀ ▶'));
       b.dataset.game = id;
+      const rec = document.createElement('span');
+      rec.className = 'rec';
+      b.querySelector('small').after(rec);
       b.onclick = () => {
         send({ t: 'arcadeSet', game: id });
         buzz();
       };
-      $('arcadeGames').appendChild(b);
+      const fav = document.createElement('button');
+      fav.className = 'mini';
+      fav.dataset.fav = id;
+      fav.onclick = () => {
+        send({ t: 'settingsSet', fav: id });
+        buzz();
+      };
+      const hide = document.createElement('button');
+      hide.className = 'mini';
+      hide.dataset.hide = id;
+      hide.onclick = () => {
+        send({ t: 'settingsSet', hide: id });
+        buzz();
+      };
+      row.append(b, fav, hide);
+      $('arcadeGames').appendChild(row);
     }
+    $('rulesBtn').onclick = () => openPanel('rules');
+    $('whoBtn').onclick = () => openPanel('who');
+    $('partyBtn').onclick = () => openPanel('party');
+    $('sortBtn').onclick = () => {
+      sorting = !sorting;
+      buzz();
+      render();
+    };
+    $('showHidden').onclick = () => {
+      showHidden = !showHidden;
+      buzz();
+      render();
+    };
     $('arcadeRestart').onclick = () => {
       send({ t: 'gameCmd', cmd: 'restart' });
       buzz();
@@ -400,14 +445,58 @@
     };
   }
 
+  // Le record d'un petit jeu, en une ligne : « 🏅 42 par Léa · 7 parties ».
+  function recordText(r) {
+    if (!r || !r.plays) return '';
+    const plays = r.plays + (r.plays > 1 ? ' parties' : ' partie');
+    return r.best > 0 ? '🏅 Record : ' + r.best + (r.by ? ' par ' + r.by : '') + ' · ' + plays : plays;
+  }
+
   function renderArcade() {
     buildArcadePanel();
     const a = MODES.cleanArcade(state.arcade);
-    document.querySelectorAll('#arcadeGames button').forEach((b) => b.classList.toggle('on', b.dataset.game === a.game));
+    const set = REGLAGES.clean(state.settings);
+    // Les favoris d'abord, puis les autres dans l'ordre habituel ; les jeux masqués à la fin (cachés).
+    const order = MODES.ARCADE_ORDER.slice().sort((x, y) => {
+      const fx = set.fav.includes(x) ? 0 : 1;
+      const fy = set.fav.includes(y) ? 0 : 1;
+      const hx = set.hidden.includes(x) ? 1 : 0;
+      const hy = set.hidden.includes(y) ? 1 : 0;
+      return hx - hy || fx - fy || MODES.ARCADE_ORDER.indexOf(x) - MODES.ARCADE_ORDER.indexOf(y);
+    });
+    const box = $('arcadeGames');
+    for (const id of order) {
+      const row = box.querySelector('.gameRow[data-game="' + id + '"]');
+      box.appendChild(row);
+      const hidden = set.hidden.includes(id);
+      row.hidden = hidden && !sorting && !showHidden && id !== a.game;
+      const fav = row.querySelector('[data-fav]');
+      fav.hidden = !sorting;
+      fav.textContent = set.fav.includes(id) ? '★' : '☆';
+      fav.setAttribute('aria-label', (set.fav.includes(id) ? 'Retirer des favoris : ' : 'Mettre en favori : ') + MODES.ARCADE[id].label);
+      const hide = row.querySelector('[data-hide]');
+      hide.hidden = !sorting;
+      hide.textContent = hidden ? '🙈' : '👁';
+      hide.setAttribute('aria-label', (hidden ? 'Afficher : ' : 'Masquer : ') + MODES.ARCADE[id].label);
+      row.querySelector('.rec').textContent = (set.fav.includes(id) ? '★ Favori  ' : '') + recordText(set.records[id]);
+    }
+    setToggleEl($('sortBtn'), sorting);
+    $('arcadeLabel').textContent = sorting ? 'Touche ☆ pour un favori, 👁 pour masquer un jeu' : 'Petit jeu';
+    $('showHidden').hidden = sorting || !set.hidden.length;
+    setToggleEl($('showHidden'), showHidden);
+    $('showHidden').textContent = (showHidden ? 'Cacher' : 'Afficher') + ' les jeux masqués (' + set.hidden.length + ')';
+    $('rulesBtn').disabled = !(MODES.RULES[a.game] || []).length;
+    const P = state.party;
+    $('partyLine').hidden = !P;
+    if (P) {
+      $('partyLine').textContent = P.done ? '🎉 Soirée finie : ' + (P.totals[0] ? P.totals[0].name + ' gagne avec ' + P.totals[0].pts + ' points' : '')
+        : '🎉 Soirée : jeu ' + (P.i + 1) + ' sur ' + P.list.length + ' (' + MODES.ARCADE[P.list[P.i]].label + ')';
+    }
+    document.querySelectorAll('#arcadeGames .gameRow > button:first-child').forEach((b) => b.classList.toggle('on', b.dataset.game === a.game));
     const info = MODES.ARCADE[a.game];
     const terrain = state.shapes.some((x) => x.type !== 'face');
     $('arcadeHint').textContent = (terrain ? '' : 'Pose d\'abord des formes en Calage : les petits jeux se jouent sur elles. ') +
-      info.hint + ' Chaque joueur ouvre la manette sur son téléphone (le QR code est sur le mur).';
+      MODES.hintFor(a.game, (state.settings && state.settings.rules || {})[a.game]) + ' Chaque joueur ouvre la manette sur son téléphone (le QR code est sur le mur).';
   }
 
   // ---------- ambiances ----------
@@ -1665,6 +1754,282 @@
     openSheet('Profils', items);
   }
 
+  // ---------- fenêtre des petits jeux : règles, « Qui joue ? », Soirée, questions du quiz ----------
+
+  let panel = null; // 'rules', 'who', 'party', 'questions' ou null
+  let panelKey = ''; // ce qui est affiché, pour ne refaire la fenêtre que si ça a changé
+  let partyPick = []; // jeux cochés pour la prochaine Soirée
+
+  function openPanel(kind) {
+    panel = kind;
+    panelKey = '';
+    $('panelSheet').hidden = false;
+    buzz();
+    renderPanel();
+  }
+
+  function closePanel() {
+    panel = null;
+    $('panelSheet').hidden = true;
+  }
+
+  function footButton(label, cls, action) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (cls) b.className = cls;
+    b.onclick = action;
+    $('panelFoot').appendChild(b);
+    return b;
+  }
+
+  function renderPanel() {
+    if (!panel || !state) return;
+    const set = REGLAGES.clean(state.settings);
+    const game = MODES.cleanArcade(state.arcade).game;
+    const key = JSON.stringify([panel, game, set.rules[game], set.questions, state.padList, state.padInfo, state.bench, state.lockJoin, state.party, partyPick, set.hidden]);
+    if (key === panelKey) return;
+    panelKey = key;
+    const body = $('panelBody');
+    body.textContent = '';
+    $('panelFoot').textContent = '';
+    if (panel === 'rules') renderRules(body, game, set);
+    else if (panel === 'questions') renderQuestions(body, set);
+    else if (panel === 'who') renderWho(body);
+    else if (panel === 'party') renderParty(body, set);
+    footButton('Fermer', 'primary', closePanel);
+  }
+
+  function renderRules(body, game, set) {
+    const info = MODES.ARCADE[game];
+    const rules = MODES.RULES[game] || [];
+    $('panelTitle').textContent = 'Règles : ' + info.icon + ' ' + info.label;
+    const values = MODES.cleanRules(game, set.rules[game]);
+    const intro = document.createElement('p');
+    intro.className = 'hint';
+    intro.textContent = rules.length ? 'Changer une règle relance la partie avec la nouvelle règle.' : 'Ce jeu n\'a pas de règle à changer.';
+    body.appendChild(intro);
+    for (const rule of rules) {
+      body.appendChild(choiceRow(rule, 'rule', (v) => {
+        send({ t: 'settingsSet', rules: { game: game, k: rule.k, v: v } });
+        buzz();
+      }));
+    }
+    paintChoices(body, 'rule', rules, values);
+    if (game === 'quiz') {
+      const b = document.createElement('button');
+      b.className = 'c-blue';
+      b.textContent = '✎ Mes questions (' + set.questions.length + ')';
+      b.onclick = () => openPanel('questions');
+      body.appendChild(b);
+    }
+    if (rules.length) footButton('Valeurs d\'origine', 'c-orange', () => {
+      send({ t: 'settingsSet', rulesReset: game });
+      buzz();
+    });
+  }
+
+  function renderQuestions(body, set) {
+    $('panelTitle').textContent = 'Mes questions du quiz';
+    const intro = document.createElement('p');
+    intro.className = 'hint';
+    intro.textContent = 'Tes questions se mélangent aux autres (ou seules, avec le thème « Mes questions »). La première réponse est la bonne : le quiz mélange les réponses.';
+    body.appendChild(intro);
+    set.questions.forEach((q, i) => {
+      const row = document.createElement('div');
+      row.className = 'who';
+      const head = document.createElement('div');
+      head.className = 'whoHead';
+      const t = document.createElement('strong');
+      t.textContent = q.q;
+      const del = document.createElement('button');
+      del.className = 'danger';
+      del.textContent = '🗑';
+      del.setAttribute('aria-label', 'Supprimer la question ' + q.q);
+      del.onclick = () => {
+        send({ t: 'settingsSet', qDel: i });
+        buzz();
+      };
+      head.append(t, del);
+      const a = document.createElement('small');
+      a.textContent = '✔ ' + q.a[0] + '   ✘ ' + q.a.slice(1).join(' · ');
+      row.append(head, a);
+      body.appendChild(row);
+    });
+    const add = document.createElement('button');
+    add.className = 'c-green';
+    add.textContent = '+ Ajouter une question';
+    add.onclick = addQuestion;
+    body.appendChild(add);
+    footButton('‹ Règles du quiz', '', () => openPanel('rules'));
+  }
+
+  async function addQuestion() {
+    const need = (v) => (v ? '' : 'Écris quelque chose.');
+    const q = await ask({ title: 'Nouvelle question', text: 'La question, par exemple : Quelle est la couleur du ciel ?', value: '', placeholder: 'Question', ok: 'Suivant', check: need });
+    if (!q) return;
+    const good = await ask({ title: 'La bonne réponse', text: q, value: '', placeholder: 'Bonne réponse', ok: 'Suivant', check: need });
+    if (!good) return;
+    const wrong = [];
+    for (let i = 1; i <= 3; i++) {
+      const w = await ask({
+        title: 'Mauvaise réponse ' + i + (i > 1 ? ' (facultative)' : ''), text: q, value: '', placeholder: i > 1 ? 'Laisser vide pour finir' : 'Mauvaise réponse',
+        ok: i > 1 ? 'OK' : 'Suivant', check: i > 1 ? () => '' : need
+      });
+      if (w == null) {
+        if (i === 1) return;
+        break;
+      }
+      if (!w) break;
+      wrong.push(w);
+    }
+    send({ t: 'settingsSet', qAdd: { q: q, a: [good].concat(wrong) } });
+    buzz();
+    openPanel('questions');
+  }
+
+  const HELP_LABELS = [[0, 'Aucune'], [1, 'Un peu'], [2, 'Beaucoup']];
+
+  function renderWho(body) {
+    $('panelTitle').textContent = '👥 Qui joue ?';
+    const list = state.padList || [];
+    const info = state.padInfo || {};
+    const intro = document.createElement('p');
+    intro.className = 'hint';
+    intro.textContent = list.length
+      ? 'Les manettes branchées, dans l\'ordre des joueurs. Chacun choisit son pseudo et sa couleur dans ⚙ sur sa manette. L\'aide donne plus de vies, plus de points de vie ou une visée plus large dans les petits jeux.'
+      : 'Aucune manette branchée : scanne le QR code du mur avec un téléphone.';
+    body.appendChild(intro);
+    list.forEach((src, i) => {
+      const p = info[src] || {};
+      const row = document.createElement('div');
+      row.className = 'who';
+      const head = document.createElement('div');
+      head.className = 'whoHead';
+      const dot = document.createElement('span');
+      dot.className = 'dot';
+      dot.style.background = p.color || '#ffffff';
+      const name = document.createElement('strong');
+      name.textContent = 'J' + (i + 1) + ' · ' + (p.name || 'Joueur ' + (i + 1));
+      const up = document.createElement('button');
+      up.textContent = '▲';
+      up.disabled = i === 0;
+      up.setAttribute('aria-label', 'Monter ' + name.textContent);
+      up.onclick = () => { send({ t: 'padMove', src: src, dir: -1 }); buzz(); };
+      const down = document.createElement('button');
+      down.textContent = '▼';
+      down.disabled = i === list.length - 1;
+      down.setAttribute('aria-label', 'Descendre ' + name.textContent);
+      down.onclick = () => { send({ t: 'padMove', src: src, dir: 1 }); buzz(); };
+      const kick = document.createElement('button');
+      kick.className = 'danger';
+      kick.textContent = 'Retirer';
+      kick.onclick = () => { send({ t: 'padKick', src: src }); buzz(); };
+      head.append(dot, name, up, down, kick);
+      const help = choiceRow({ k: 'help', label: 'Aide', opts: HELP_LABELS }, 'help', (v) => {
+        send({ t: 'padHelp', src: src, help: v });
+        buzz();
+      });
+      paintChoices(help, 'help', [{ k: 'help', opts: HELP_LABELS }], { help: p.help || 0 });
+      row.append(head, help);
+      body.appendChild(row);
+    });
+    for (const b of state.bench || []) {
+      const row = document.createElement('div');
+      row.className = 'who';
+      const head = document.createElement('div');
+      head.className = 'whoHead';
+      const name = document.createElement('strong');
+      name.textContent = '👀 ' + (b.name || 'Manette') + ' regarde';
+      const back = document.createElement('button');
+      back.className = 'c-green';
+      back.textContent = 'Faire jouer';
+      back.onclick = () => { send({ t: 'padBack', src: b.src }); buzz(); };
+      head.append(name, back);
+      row.appendChild(head);
+      body.appendChild(row);
+    }
+    const lock = document.createElement('button');
+    lock.className = 'toggle';
+    lock.textContent = '🔒 Bloquer les nouvelles manettes';
+    setToggleEl(lock, !!state.lockJoin);
+    lock.onclick = () => { send({ t: 'lockJoin', on: !state.lockJoin }); buzz(); };
+    const hint = document.createElement('small');
+    hint.className = 'hint';
+    hint.textContent = 'Pendant une partie : une nouvelle manette regarde sans jouer, jusqu\'à ce que tu la fasses jouer ici.';
+    body.append(lock, hint);
+  }
+
+  function renderParty(body, set) {
+    $('panelTitle').textContent = '🎉 Soirée';
+    const P = state.party;
+    if (P) {
+      const intro = document.createElement('p');
+      intro.className = 'hint';
+      intro.textContent = P.done ? 'La Soirée est finie ! Tir sur le mur pour revenir aux petits jeux.'
+        : 'Jeu ' + (P.i + 1) + ' sur ' + P.list.length + ' : ' + P.list.map((id, i) => (i === P.i ? '▶ ' : '') + MODES.ARCADE[id].label).join(', ') + '. À la fin de chaque jeu, Tir passe au suivant.';
+      body.appendChild(intro);
+      if (!P.totals.length) {
+        const none = document.createElement('p');
+        none.className = 'hint';
+        none.textContent = 'Pas encore de points : 3 au premier de chaque jeu, 2 au deuxième, 1 au troisième.';
+        body.appendChild(none);
+      }
+      P.totals.forEach((e, i) => {
+        const row = document.createElement('div');
+        row.className = 'whoHead';
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        dot.style.background = e.color;
+        const t = document.createElement('strong');
+        t.textContent = (i === 0 ? '🥇 ' : i === 1 ? '🥈 ' : i === 2 ? '🥉 ' : (i + 1) + 'e ') + e.name + ' · ' + e.pts + ' pts';
+        row.append(dot, t);
+        body.appendChild(row);
+      });
+      if (!P.done) footButton('Jeu suivant ▶', 'c-blue', () => { send({ t: 'partyNext' }); buzz(); });
+      footButton('Arrêter la Soirée', 'danger', () => { send({ t: 'partyStop' }); buzz(); });
+      return;
+    }
+    const intro = document.createElement('p');
+    intro.className = 'hint';
+    intro.textContent = 'Plusieurs petits jeux à la suite, avec un classement qui s\'additionne : 3 points au premier de chaque jeu, 2 au deuxième, 1 au troisième. Coche les jeux (dans l\'ordre), puis lance.';
+    body.appendChild(intro);
+    const grid = document.createElement('div');
+    grid.className = 'pickGrid';
+    const visible = MODES.ARCADE_ORDER.filter((id) => !set.hidden.includes(id));
+    for (const id of visible) {
+      const info = MODES.ARCADE[id];
+      const b = document.createElement('button');
+      const k = partyPick.indexOf(id);
+      b.className = 'toggle';
+      b.textContent = (k >= 0 ? (k + 1) + '. ' : '') + info.icon + ' ' + info.label;
+      setToggleEl(b, k >= 0);
+      b.onclick = () => {
+        const j = partyPick.indexOf(id);
+        if (j >= 0) partyPick.splice(j, 1);
+        else partyPick.push(id);
+        buzz();
+        renderPanel();
+      };
+      grid.appendChild(b);
+    }
+    body.appendChild(grid);
+    footButton('🎲 5 au hasard', 'c-orange', () => {
+      partyPick = visible.slice().sort(() => Math.random() - 0.5).slice(0, 5);
+      buzz();
+      renderPanel();
+    });
+    const go = footButton('Lancer (' + partyPick.length + ' jeux) ▶', 'c-green', () => {
+      send({ t: 'partyStart', list: partyPick });
+      partyPick = [];
+      buzz();
+    });
+    go.disabled = partyPick.length < 2;
+  }
+
+  $('panelSheet').addEventListener('click', (e) => {
+    if (e.target === $('panelSheet')) closePanel();
+  });
+
   // ---------- réglages généraux : son, sous-titres, flashs, tremblements ----------
   // Les mêmes pour tous les profils ; l'écran du projecteur les applique tout de suite.
   let setBuilt = false;
@@ -1775,8 +2140,60 @@
       const hint = document.createElement('small');
       hint.textContent = REGLAGES.TOGGLE_HINTS[key];
       box.append(b, hint);
-      $('setToggles').appendChild(box);
+      $('setGroup-' + (REGLAGES.TOGGLE_GROUP[key] || 'confort')).appendChild(box);
     }
+    // Réglages à choix : temps pour réagir, taille du texte, couleurs, image du projecteur, temps de jeu.
+    for (const ch of REGLAGES.CHOICES) {
+      $('setGroup-' + ch.group).appendChild(choiceRow(ch, 'set', (v) => {
+        const s = settingsNow();
+        if (s[ch.k] === v) return;
+        s[ch.k] = v;
+        changeSettings(s, { [ch.k]: v });
+      }));
+    }
+  }
+
+  // Une ligne de choix : le titre, les boutons (un par valeur), et une explication. kind : le groupe
+  // de boutons, pour les retrouver (data-kind et data-k), puis paintChoices.
+  function choiceRow(rule, kind, pick) {
+    const box = document.createElement('div');
+    box.className = 'choiceRow';
+    const title = document.createElement('strong');
+    title.textContent = rule.label;
+    const seg = document.createElement('div');
+    seg.className = 'choices';
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', rule.label);
+    seg.dataset.kind = kind;
+    seg.dataset.k = rule.k;
+    if (rule.opts.length === 2 || rule.opts.length === 4) seg.style.gridTemplateColumns = 'repeat(2, 1fr)';
+    rule.opts.forEach(([v, label], i) => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.dataset.i = String(i);
+      b.onclick = () => pick(v);
+      seg.appendChild(b);
+    });
+    box.append(title, seg);
+    if (rule.hint) {
+      const hint = document.createElement('small');
+      hint.textContent = rule.hint;
+      box.appendChild(hint);
+    }
+    return box;
+  }
+
+  // Allume, dans chaque groupe de boutons du genre kind, la valeur en cours (values : { k: valeur }).
+  function paintChoices(root, kind, rules, values) {
+    root.querySelectorAll('.choices[data-kind="' + kind + '"]').forEach((seg) => {
+      const rule = rules.find((r) => r.k === seg.dataset.k);
+      if (!rule) return;
+      seg.querySelectorAll('button').forEach((b) => {
+        const on = rule.opts[Number(b.dataset.i)][0] === values[rule.k];
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    });
   }
 
   function paintSettings() {
@@ -1794,7 +2211,8 @@
         bar.classList.toggle('hi', i >= REGLAGES.BASE);
       });
     }
-    document.querySelectorAll('#setToggles button').forEach((b) => setToggleEl(b, !!s[b.dataset.set]));
+    document.querySelectorAll('#setSheet button[data-set]').forEach((b) => setToggleEl(b, !!s[b.dataset.set]));
+    paintChoices($('setSheet'), 'set', REGLAGES.CHOICES, s);
     document.querySelectorAll('#trackSeg button').forEach((b) => {
       const on = s.track === b.dataset.track;
       b.classList.toggle('on', on);
@@ -1804,6 +2222,7 @@
 
   // À chaque nouvel état du projecteur : on lui refait confiance une fois les appuis terminés.
   function renderSettings() {
+    renderPanel();
     if (!setBuilt || $('setSheet').hidden) return;
     if (setLocal && Date.now() - setLocalAt > 800) setLocal = null;
     paintSettings();
@@ -1823,7 +2242,7 @@
   $('setSheet').addEventListener('click', (e) => {
     if (e.target === $('setSheet')) closeSettings();
   });
-  $('setReset').onclick = () => changeSettings(REGLAGES.defaults(), { reset: true });
+  $('setReset').onclick = () => changeSettings(REGLAGES.reset(settingsNow()), { reset: true });
 
   $('profileBtn').onclick = openProfileSheet;
   $('sheetClose').onclick = closeSheet;

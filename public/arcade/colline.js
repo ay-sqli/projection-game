@@ -2,6 +2,7 @@
 // pour gagner des points (à plusieurs dessous, personne ne marque). Elle change de meuble de temps en
 // temps. Le premier à 25 points gagne ; un K.O. renvoie dans l'arène après un instant.
 // Contre l'ordinateur (deux robots) ou contre les autres joueurs. Moteur : arcade/combat/moteur.js. ES5.
+// Règles (télécommande, A.rules) : points pour gagner (goal : 15, 25 ou 40), combattants au hasard (pick).
 (function (root) {
   'use strict';
   // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
@@ -12,7 +13,7 @@
   if (!ARCADE || !M) return;
   var X = ARCADE.kit;
   var A = X.A;
-  var GOAL = 25; // points pour gagner
+  var GOAL = 25; // points pour gagner (règle « goal »)
   var MOVE = 14; // secondes avant que la couronne change de meuble
   var TIME = 150;
 
@@ -33,6 +34,7 @@
     },
     fightMsg: 'Reste seul sous la couronne pour marquer. Frapper pour pousser les autres, garde-le appuyé pour tirer.',
     begin: function (E) {
+      GOAL = E.rule('goal', 25);
       if (E.S.mode === 'bot') {
         var n = Math.max(1, 3 - E.S.fighters.length);
         for (var i = 0; i < n; i++) E.addBot({ label: 'Robot ' + (i + 1), lvl: 0.45 });
@@ -140,7 +142,7 @@
       f.bot ? { label: f.label, color: f.color } : f.p);
   }
 
-  // Les scores en haut : une jauge par combattant, qui se remplit jusqu'à la couronne.
+  // Les scores en haut : une jauge par combattant, qui se remplit jusqu'à la couronne ; 🛟 : joueur aidé.
   function drawScores(c, u) {
     var list = S.fighters;
     var n = list.length;
@@ -152,7 +154,7 @@
       c.fillRect(x - 0.06 * u, top - 0.06 * u, w + 0.12 * u, 0.42 * u);
       c.fillStyle = f.color;
       c.fillRect(x, top, w * Math.min(1, f.score / GOAL), 0.3 * u);
-      X.text(c, (f.label ? f.label + ' · ' : '') + Math.floor(f.score) + ' / ' + GOAL, x, top + 0.62 * u, 0.26 * u, 'left', f.color);
+      X.text(c, (f.label ? f.label + (f.help ? ' 🛟' : '') + ' · ' : '') + Math.floor(f.score) + ' / ' + GOAL, x, top + 0.62 * u, 0.26 * u, 'left', f.color);
       if (Z.owner === f) X.text(c, '👑', x + w, top + 0.1 * u, 0.4 * u, 'center', '#ffffff');
       x += w + 0.4 * u;
     });

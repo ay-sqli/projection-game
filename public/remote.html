@@ -206,6 +206,27 @@
   #eyeText { margin: 0; color: var(--text-dim); font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
   #angleRow button { flex: none; width: 52px; font-size: 22px; padding: 0; }
   #replay[hidden] { display: none; }
+
+  /* Réglages à choix (écran Réglages, règles des petits jeux, partie du jeu de plateforme) */
+  .choiceRow { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px; }
+  .choiceRow > strong { font-weight: 700; }
+  .choiceRow > small { color: var(--text-dim); font-size: 13px; }
+  #arcadeTools { grid-template-columns: 1fr 1fr; }
+  #arcadeTools button { min-height: 48px; }
+  .gameRow { display: flex; gap: 6px; align-items: stretch; }
+  .gameRow > button:first-child { flex: 1; min-width: 0; }
+  .gameRow .mini { flex: none; width: 52px; min-height: 64px; font-size: 22px; padding: 0; }
+  .gameRow .mini[hidden] { display: none; }
+  .rec { display: block; color: var(--label); font-size: 12px; font-weight: 700; margin-top: 2px; }
+  .who { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: var(--bw) solid var(--ink); border-radius: 12px; background: var(--panel, #fff); }
+  .whoHead { display: flex; align-items: center; gap: 8px; }
+  .whoHead strong { flex: 1; }
+  .whoHead button { flex: none; min-width: 44px; min-height: 40px; padding: 0 8px; }
+  .dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--ink); flex: none; }
+  .pickGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .pickGrid button { min-height: 48px; font-size: 14px; text-align: left; padding: 6px 10px; }
+  #panelFoot { flex-wrap: wrap; }
+  #panelFoot > * { flex: 1; }
 </style>
 </head>
 <body>
@@ -215,7 +236,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z" fill="#ffffff" stroke="#020203" stroke-width="2" stroke-linejoin="round"/></svg>
     </button>
     <button id="profileBtn" aria-label="Changer de profil"><span class="tag">Profil</span><span id="profileName">…</span><span class="caret">▾</span></button>
-    <button id="setBtn" aria-label="Réglages : son, sous-titres, flashs">⚙</button>
+    <button id="setBtn" aria-label="Réglages : son, confort, image du projecteur, temps de jeu">⚙</button>
     <span id="conn" class="led-pill" role="status" aria-label="Déconnecté"><span id="connText">Hors ligne</span></span>
   </div>
   <div class="seg tabs" role="group" aria-label="Mode">
@@ -339,6 +360,7 @@
     </div>
     <div class="label">Options</div>
     <div id="gameToggles" class="grid"></div>
+    <div id="playChoices" class="list"></div>
   </div>
   <div class="actions">
     <a id="openPad" class="btn primary btnlink" href="manette">Manette ▶</a>
@@ -347,8 +369,16 @@
 </section>
 
 <section id="arcadePanel" hidden>
-  <div class="label">Petit jeu</div>
+  <div class="grid" id="arcadeTools">
+    <button id="rulesBtn" class="c-yellow">⚖️ Règles</button>
+    <button id="whoBtn" class="c-blue">👥 Qui joue ?</button>
+    <button id="partyBtn" class="c-green">🎉 Soirée</button>
+    <button id="sortBtn" class="toggle" aria-pressed="false">✎ Trier les jeux</button>
+  </div>
+  <p class="hint" id="partyLine" hidden></p>
+  <div class="label" id="arcadeLabel">Petit jeu</div>
   <div id="arcadeGames" class="list"></div>
+  <button id="showHidden" class="toggle" aria-pressed="false" hidden>Afficher les jeux masqués</button>
   <p class="hint" id="arcadeHint"></p>
   <div class="actions">
     <a id="openPadArcade" class="btn primary btnlink" href="manette">Manette ▶</a>
@@ -412,12 +442,25 @@
     <div id="volList" class="list"></div>
     <div class="label">Musique de fond</div>
     <div class="choices" id="trackSeg" role="group" aria-label="Musique de fond"></div>
-    <h3 class="sheetHead">Confort</h3>
-    <div id="setToggles" class="list"></div>
+    <h3 class="sheetHead">Confort et accessibilité</h3>
+    <div id="setGroup-confort" class="list"></div>
+    <h3 class="sheetHead">Image du projecteur</h3>
+    <div id="setGroup-image" class="list"></div>
+    <h3 class="sheetHead">Temps et veille</h3>
+    <div id="setGroup-temps" class="list"></div>
     <div class="row">
       <button id="setReset" class="c-orange grow">Rétablir par défaut</button>
       <button id="setClose" class="primary grow">Fermer</button>
     </div>
+  </div>
+</div>
+
+<!-- Fenêtre des petits jeux : règles d'un jeu, « Qui joue ? », Soirée, questions du quiz. -->
+<div id="panelSheet" class="sheet" hidden>
+  <div class="sheetBody" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
+    <h2 id="panelTitle"></h2>
+    <div id="panelBody" class="list"></div>
+    <div class="row" id="panelFoot"></div>
   </div>
 </div>
 

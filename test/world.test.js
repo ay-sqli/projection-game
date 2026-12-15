@@ -289,3 +289,69 @@ test('objets d\'un niveau : drapeaux de reprise, clé et coffre posés sur des s
   const d = WORLD.cleanSettings({ mode: 'bagarre', weather: 'grêle' });
   assert.deepStrictEqual([d.mode, d.weather, d.travel], ['aventure', 'clair', true], 'valeurs inconnues refusées');
 });
+
+test('réglages de la partie : valeurs d\'origine, valeurs permises, valeurs refusées', () => {
+  const d = WORLD.cleanSettings(null);
+  assert.deepStrictEqual([d.diff, d.lives, d.levels, d.boss, d.aim, d.resume], ['normal', 3, 0, true, true, false],
+    'par défaut, le jeu d\'avant ces réglages');
+  const s = WORLD.cleanSettings({ diff: 'facile', lives: 7, levels: 5, boss: false, aim: false, resume: true, music: false, sfx: false });
+  assert.deepStrictEqual([s.diff, s.lives, s.levels, s.boss, s.aim, s.resume], ['facile', 7, 5, false, false, true]);
+  assert.deepStrictEqual([s.music, s.sfx], [false, false], 'les anciens interrupteurs Musique et Sons restent');
+  const bad = WORLD.cleanSettings({ diff: 'extrême', lives: 4, levels: '5', boss: 'non', aim: 0, resume: 'oui' });
+  assert.deepStrictEqual([bad.diff, bad.lives, bad.levels, bad.boss, bad.aim, bad.resume], ['normal', 3, 0, true, true, false],
+    'hors de la liste : valeur d\'origine');
+});
+
+test('réglages de la partie : la liste pour la télécommande', () => {
+  const C = WORLD.PLAY_CHOICES;
+  assert.deepStrictEqual(C.map((c) => c.k), ['diff', 'lives', 'levels', 'boss', 'aim', 'resume']);
+  for (const c of C) {
+    assert.ok(typeof c.label === 'string' && c.label.length > 2, c.k + ' : libellé');
+    assert.ok(Array.isArray(c.opts) && c.opts.length >= 2, c.k + ' : au moins deux choix');
+    assert.strictEqual(c.def, WORLD.DEFAULT_SETTINGS[c.k], c.k + ' : même valeur d\'origine que le jeu');
+    assert.ok(c.opts.some((o) => o[0] === c.def), c.k + ' : la valeur d\'origine est dans la liste');
+    if (c.hint !== undefined) assert.strictEqual(typeof c.hint, 'string');
+    for (const [v, label] of c.opts) {
+      assert.ok(['string', 'number', 'boolean'].includes(typeof v), c.k + ' : valeur simple');
+      assert.ok(typeof label === 'string' && label.length > 0, c.k + ' : libellé du choix');
+      // Chaque choix passe le réseau (JSON) et le nettoyage tel quel.
+      assert.strictEqual(WORLD.cleanSettings(JSON.parse(JSON.stringify({ [c.k]: v })))[c.k], v, c.k + ' = ' + v);
+    }
+    if (typeof c.def === 'boolean') assert.deepStrictEqual(c.opts, [[false, 'Non'], [true, 'Oui']], c.k + ' : Non / Oui');
+  }
+  const byKey = Object.fromEntries(C.map((c) => [c.k, c]));
+  assert.deepStrictEqual(byKey.levels.opts.map((o) => o[0]), [0, 3, 5, 10]);
+  assert.strictEqual(byKey.levels.opts[0][1], 'Sans fin');
+  assert.deepStrictEqual(byKey.diff.opts.map((o) => o[0]), ['facile', 'normal', 'difficile']);
+});
+
+test('difficulté : « normal » garde le niveau d\'origine, « facile » est plus doux, « difficile » plus dur', () => {
+  const shapes = [
+    rect('a', 0.02, 0.75, 0.35, 0.95),
+    rect('b', 0.42, 0.6, 0.62, 0.7),
+    line('c', 0.68, 0.5, 0.98, 0.5),
+    rect('d', 0.7, 0.8, 0.98, 0.95),
+    rect('e', 0.1, 0.35, 0.3, 0.42)
+  ];
+  const world = WORLD.buildWorld(shapes, W, H);
+  for (const level of [1, 2, 3, 5]) {
+    const plain = WORLD.layout(world, level);
+    const normal = WORLD.layout(world, level, 'normal');
+    assert.deepStrictEqual(normal, plain, 'normal = jeu d\'origine (niveau ' + level + ')');
+    const easy = WORLD.layout(world, level, 'facile');
+    const hard = WORLD.layout(world, level, 'difficile');
+    assert.ok(easy.wolves.length <= normal.wolves.length && hard.wolves.length >= normal.wolves.length, 'loups (niveau ' + level + ')');
+    assert.ok(easy.eagles.length <= normal.eagles.length && hard.eagles.length >= normal.eagles.length, 'aigles (niveau ' + level + ')');
+    assert.ok(easy.hearts.length >= normal.hearts.length && hard.hearts.length <= normal.hearts.length, 'cœurs (niveau ' + level + ')');
+  }
+  assert.strictEqual(WORLD.layout(world, 1, 'facile').eagles.length, 0, 'pas d\'aigle au début en facile');
+  assert.ok(WORLD.layout(world, 1, 'difficile').eagles.length >= 1, 'un aigle dès le niveau 1 en difficile');
+  const e2 = WORLD.layout(world, 3, 'normal').eagles[0];
+  const e3 = WORLD.layout(world, 3, 'facile').eagles[0];
+  assert.ok(e2 && e3 && e3.speed < e2.speed, 'aigles plus lents en facile');
+  const D = WORLD.DIFFICULTY;
+  assert.ok(D.facile.foe < D.normal.foe && D.normal.foe < D.difficile.foe, 'vitesse des ennemis');
+  assert.ok(D.facile.inv > D.normal.inv && D.normal.inv > D.difficile.inv, 'invincibilité après un coup');
+  assert.ok(D.facile.drop > D.normal.drop && D.normal.drop > D.difficile.drop, 'cœurs lâchés par les aigles');
+  assert.strictEqual(WORLD.difficulty('inconnue'), D.normal);
+});

@@ -1,7 +1,8 @@
 // Petit jeu « Tir aux cibles » : des cibles sortent de derrière les vrais meubles (elles sont
 // dessinées derrière les formes, qui les cachent en partie), restent un instant, puis replongent.
 // On vise avec le téléphone et on tire. Les cibles dorées valent cher, les bombes font perdre des
-// points. Six balles, Saut pour recharger. Écrit en ES5.
+// points. Six balles, Saut pour recharger. Avec l'aide, les cibles sont plus faciles à toucher pour ce
+// joueur (pas les bombes). Écrit en ES5.
 (function (root) {
   'use strict';
   // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
@@ -13,7 +14,16 @@
   var A = X.A;
 
   var AMMO = 6;
+  // Aide à la visée (aide 0, 1 ou 2) : la cible compte plus large pour ce joueur.
+  var AIM = [1, 1.35, 1.7];
   var S = { targets: [], spawnT: 0, holes: [] };
+
+  function help(p) {
+    return p && X.help ? Math.max(0, Math.min(2, X.help(p) || 0)) : 0;
+  }
+  function label(p) {
+    return X.label ? X.label(p) : 'J' + p.n;
+  }
 
   // Une cible sort de derrière le haut d'une forme (ou d'un côté, ou du bas de l'image).
   function spawn() {
@@ -52,6 +62,7 @@
   }
 
   ARCADE.add('cibles', {
+    state: S, // pour les tests
     duration: 60,
     start: function () {
       S.targets = [];
@@ -78,27 +89,30 @@
       if (p.reload > 0) return;
       if (p.ammo <= 0) {
         X.Sound.play('click');
-        X.toast('J' + p.n + ' : recharge (Saut) !', p.color);
+        X.toast(label(p) + ' : recharge (Saut) !', p.color);
         return;
       }
       p.ammo--;
       X.Sound.play('shoot');
       // La cible la plus en avant sous le viseur.
+      var aim = AIM[help(p)] || 1;
       for (var i = S.targets.length - 1; i >= 0; i--) {
         var t = S.targets[i];
         if (t.hit) continue;
         var dx = p.x - t.x;
         var dy = p.y - t.y;
-        if (dx * dx + dy * dy > t.r * t.r) continue;
+        // L'aide élargit les cibles, pas les bombes (elle ne doit pas faire perdre de points).
+        var r = t.kind === 'bombe' ? t.r : t.r * aim;
+        if (dx * dx + dy * dy > r * r) continue;
         // Une cible cachée derrière un meuble ne se touche pas : le meuble prend la balle.
         if (X.WORLD.insideSolid(A.world, p.x, p.y)) break;
         t.hit = 0.001;
-        var d = Math.sqrt(dx * dx + dy * dy) / t.r;
+        var d = Math.sqrt(dx * dx + dy * dy) / r;
         if (t.kind === 'bombe') {
           p.pts = Math.max(0, p.pts - 20);
           X.Sound.play('explode');
           X.sparks(t.x, t.y, '#ff8a3d', 24);
-          X.toast('Boum ! J' + p.n + ' −20', '#ff8a3d');
+          X.toast('Boum ! ' + label(p) + ' −20', '#ff8a3d');
         } else {
           var pts = t.kind === 'or' ? 50 : d < 0.3 ? 30 : d < 0.65 ? 20 : 10;
           p.pts += pts;
@@ -122,7 +136,8 @@
       S.holes = S.holes.filter(function (h) { return h.t > 0; });
       if (!dt) return;
       S.spawnT -= dt;
-      var rate = 0.9 - Math.min(0.5, (60 - A.left) * 0.008);
+      // Les cibles sortent de plus en plus vite au fil de la partie (quelle que soit sa durée).
+      var rate = 0.9 - Math.min(0.5, ((A.dur || 60) - A.left) * 0.008);
       if (S.spawnT <= 0) {
         S.spawnT = rate * (0.6 + Math.random() * 0.8);
         if (S.targets.length < 8) spawn();

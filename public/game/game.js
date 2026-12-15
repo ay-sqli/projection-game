@@ -6,6 +6,40 @@
   // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
   var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
+  // « Taille du texte sur le mur » des réglages généraux : 1, 1,25 ou 1,5.
+  function textScale() {
+    var R = root.REGLAGES;
+    var s = R && R.textScale ? R.textScale() : 1;
+    return typeof s === 'number' && s > 0 ? s : 1;
+  }
+
+  // « Qualité graphique » des réglages généraux. parts : part des particules gardées ; max : nombre de
+  // particules à l'écran au plus (0 : sans limite) ; glow : force des halos (0 : aucun halo).
+  // « haute » est le jeu d'origine.
+  var QUALITY = {
+    basse: { parts: 0.35, max: 210, glow: 0 },
+    moyenne: { parts: 0.65, max: 390, glow: 0.5 },
+    haute: { parts: 1, max: 0, glow: 1 }
+  };
+  function quality() {
+    var R = root.REGLAGES;
+    return QUALITY[R && R.quality ? R.quality() : 'haute'] || QUALITY.haute;
+  }
+
+  // Nombre de particules d'une gerbe, selon la qualité graphique.
+  function many(n) {
+    var f = quality().parts;
+    return f >= 1 ? n : Math.round(n * f);
+  }
+
+  // Rayon d'un halo autour d'un objet (de inner, le bord de l'objet, à outer) : entier en qualité haute,
+  // qui dépasse moitié moins en qualité moyenne. 0 en qualité basse : pas de halo du tout.
+  function glowR(inner, outer) {
+    var g = quality().glow;
+    if (g >= 1) return outer;
+    return g > 0 ? inner + (outer - inner) * g : 0;
+  }
+
   var WORLD = root.WORLD;
   var KEY = { LEFT: 1, RIGHT: 2, JUMP: 4, FIRE: 8, UP: 16, DOWN: 32 };
 
@@ -676,6 +710,44 @@
     return false;
   }
 
+  // ---------- réglages de la partie (télécommande) ----------
+
+  // Ce que change la difficulté choisie (world.js).
+  function diff() {
+    return WORLD.difficulty(G.settings.diff);
+  }
+
+  // Cœurs de chaque joueur au départ (et au retour après un KO), et le plus qu'on peut en avoir.
+  function startLives() {
+    return G.settings.lives || START_LIVES;
+  }
+  function maxLives() {
+    return Math.max(MAX_LIVES, startLives());
+  }
+
+  // Fin de la partie choisie : gagnée après ce niveau (0 : sans fin).
+  function lastLevel() {
+    var n = G.settings.levels;
+    return n > 0 && G.level >= n;
+  }
+
+  // « Reprendre au dernier niveau » : le niveau atteint la dernière fois, gardé dans le navigateur du
+  // projecteur, pour chaque profil.
+  function levelKey() {
+    return 'pg-niveau:' + ((G.stateRef && G.stateRef.profile) || '');
+  }
+  function savedLevel() {
+    var n = 1;
+    try { n = parseInt(root.localStorage.getItem(levelKey()), 10); } catch (e) { /* pas de stockage */ }
+    return n > 1 && n < 1000 ? n : 1;
+  }
+  function saveLevel(n) {
+    try {
+      if (n > 1) root.localStorage.setItem(levelKey(), String(n));
+      else root.localStorage.removeItem(levelKey());
+    } catch (e) { /* stockage plein ou interdit */ }
+  }
+
   // ---------- manettes et joueurs ----------
   // Chaque source (un téléphone, une manette branchée, le clavier) envoie ses boutons. Une source
   // qui appuie sur un bouton sans avoir de héros rejoint la partie, jusqu'à 4 joueurs.
@@ -715,7 +787,7 @@
     var used = G.players.map(function (p) { return p.n; });
     var n = 1;
     while (used.indexOf(n) >= 0) n++;
-    var p = { n: n, src: src, hero: null, lives: START_LIVES, out: false };
+    var p = { n: n, src: src, hero: null, lives: startLives(), out: false };
     G.players.push(p);
     G.players.sort(function (a, b) { return a.n - b.n; });
     return p;
@@ -741,7 +813,8 @@
   // partie en cours. L'appui qui fait rejoindre ne compte pas comme un saut.
   function joinNew(pressed) {
     Object.keys(pressed).forEach(function (src) {
-      if (!pressed[src]) return;
+      // Les appuis des joueurs déjà là (et du maître du jeu) restent : saut, tir, rejouer.
+      if (!pressed[src] || playerOf(src) || src === G.gmSrc) return;
       joinOne(src);
       delete pressed[src];
     });
@@ -843,13 +916,15 @@
       G.geoKey = geo;
       G.world = WORLD.buildWorld(shapes, G.W, G.H, G.settings);
       makeAmbience();
-      // Le terrain a changé : on reprend le niveau en cours (score et vies conservés).
-      if (G.status !== 'over') startLevel(G.level);
+      // Le terrain a changé : on reprend le niveau en cours (score et vies conservés). Pas quand une
+      // nouvelle partie va commencer juste après (elle démarre elle-même son premier niveau).
+      if (G.status !== 'over' && !G.newPending) startLevel(G.level);
     }
     applyTime();
   }
 
   function newGame() {
+    G.newPending = false;
     // L'explication quand on arrive dans le jeu ou qu'on change de règles, pas quand on rejoue.
     if (G.wantIntro || G.introMode !== G.settings.mode) {
       G.intro = G.introMax = 9;
@@ -863,16 +938,21 @@
       // Nouvelle partie : les joueurs sont renumérotés 1, 2, 3… dans leur ordre d'arrivée (une manette
       // partie ne laisse pas de trou).
       p.n = i + 1;
-      p.lives = START_LIVES;
+      p.lives = startLives();
       p.out = false;
       p.wins = 0;
     });
     call('reset');
-    startLevel(1);
+    // « Reprendre au dernier niveau » (aventure seulement : les manches des autres modes ne se suivent pas).
+    var first = G.settings.resume && G.settings.mode === 'aventure' ? savedLevel() : 1;
+    if (G.settings.levels > 0) first = Math.min(first, G.settings.levels);
+    G.resumeLevel = first > 1 ? first : 0;
+    startLevel(first);
   }
 
   function startLevel(n) {
     G.level = n;
+    G.victory = false;
     applyTime();
     G.orbs = [];
     G.booms = [];
@@ -897,7 +977,7 @@
         if (pc.mat === 'fragile') G.fragiles.push(pc);
       });
     }
-    var lay = G.world ? WORLD.layout(G.world, n) : null;
+    var lay = G.world ? WORLD.layout(G.world, n, G.settings.diff) : null;
     if (!G.players.length) addPlayer(null);
     if (!lay) {
       G.status = 'empty';
@@ -913,12 +993,12 @@
     var u = G.world.u;
     G.start = { x: lay.start.x, y: lay.start.y };
     G.goal = { x: lay.goal.x, y: lay.goal.y };
-    // Tous les joueurs partent ensemble, un peu décalés. Un joueur KO revient avec ses 3 cœurs.
+    // Tous les joueurs partent ensemble, un peu décalés. Un joueur KO revient avec ses cœurs du départ.
     var count = G.players.length;
     G.players.forEach(function (p, i) {
       if (p.out) {
         p.out = false;
-        p.lives = START_LIVES;
+        p.lives = startLives();
       }
       p.hero = makeHero();
       p.hero.x += (i - (count - 1) / 2) * 0.22 * u;
@@ -941,7 +1021,8 @@
     });
     G.status = G.paused ? 'pause' : 'ready';
     G.timer = 1.8;
-    if (!G.paused && G.players.length) Sound.voice(n > 1 ? 'niveau_suivant' : 'partez');
+    // Une partie reprise au dernier niveau commence par « Partez ! », pas par « Niveau suivant ».
+    if (!G.paused && G.players.length) Sound.voice(n > 1 && n !== G.resumeLevel ? 'niveau_suivant' : 'partez');
     call('level', n, lay);
   }
 
@@ -949,7 +1030,7 @@
     var u = G.world.u;
     return {
       x: x, y: y, vx: 0, vy: 0, w: 0.95 * u, h: 0.58 * u, dir: dir, onGround: true, floor: null,
-      anim: Math.random() * 6, speed: (1.5 + 0.15 * Math.min(G.level, 6)) * u, dead: false
+      anim: Math.random() * 6, speed: (1.5 + 0.15 * Math.min(G.level, 6)) * u * diff().foe, dead: false
     };
   }
 
@@ -997,11 +1078,20 @@
     call('always', dt);
     if (G.status === 'over') {
       G.timer -= dt;
+      if (G.victory) {
+        // Partie gagnée : le feu d'artifice continue derrière le score final.
+        G.fwTimer -= dt;
+        if (G.fwTimer <= 0) {
+          G.fwTimer = 0.6;
+          firework();
+        }
+      }
       if (G.timer <= 0 && (any & (KEY.JUMP | KEY.FIRE))) newGame();
       return;
     }
     var heroes = live();
-    if (!heroes.length) return;
+    // Sans héros (tous éliminés au « sol de lave ») : la manche gagnée va quand même à son terme.
+    if (!heroes.length && G.status !== 'win') return;
     var frozen = G.status === 'win';
     if (G.status === 'win') {
       G.timer -= dt;
@@ -1011,7 +1101,13 @@
         firework();
       }
       if (G.timer <= 0) {
-        startLevel(G.level + 1);
+        if (lastLevel()) {
+          victory();
+        } else {
+          startLevel(G.level + 1);
+          // Le niveau atteint, pour « Reprendre au dernier niveau ».
+          if (!G.versus) saveLevel(G.level);
+        }
         return;
       }
     } else {
@@ -1078,7 +1174,8 @@
           pc.gone = true;
           pc.back = 3.8;
           Sound.play('crumble');
-          for (var k = 0; k < 14; k++) {
+          var nk = many(14);
+          for (var k = 0; k < nk; k++) {
             var x = pc.bbox.x0 + Math.random() * (pc.bbox.x1 - pc.bbox.x0);
             var y = pc.bbox.y0 + Math.random() * (pc.bbox.y1 - pc.bbox.y0);
             particle(x, y, (Math.random() - 0.5) * 2 * u, Math.random() * u, 0.9, '#c9a26b', 0.1 * u, 16 * u);
@@ -1206,7 +1303,7 @@
           var dx = tx - e.x;
           var dy = ty - e.y;
           var d = Math.sqrt(dx * dx + dy * dy) || 1;
-          var sp = (7 + 0.4 * Math.min(G.level, 6)) * u;
+          var sp = (7 + 0.4 * Math.min(G.level, 6)) * u * diff().foe;
           e.dvx = (dx / d) * sp;
           e.dvy = (dy / d) * sp;
           if (Math.abs(dx) > 0.1 * u) e.dir = dx > 0 ? 1 : -1;
@@ -1226,7 +1323,7 @@
           e.y = e.y0;
           e.t = 0;
           e.mode = 'fly';
-          e.cool = 3 + Math.random() * 2.5;
+          e.cool = (3 + Math.random() * 2.5) * diff().rest;
         }
       } else {
         e.x += e.dir * e.speed * dt;
@@ -1237,7 +1334,7 @@
             var ahead = (ph.x - e.x) * e.dir;
             if (ahead > 0.5 * u && ahead < 4.5 * u && ph.y - 0.5 * u > e.y + 1.2 * u) {
               e.mode = 'warn';
-              e.timer = 0.55;
+              e.timer = diff().warn;
               e.prey = ph;
               break;
             }
@@ -1397,7 +1494,8 @@
     var sp = 11 * u;
     var vx = h.face * sp;
     var vy = 0;
-    var target = G.versus ? null : aimTarget(ox, oy, h.face);
+    // Visée automatique (réglage de la partie) : sans elle, la boule part tout droit devant le héros.
+    var target = G.versus || G.settings.aim === false ? null : aimTarget(ox, oy, h.face);
     if (target && target.eagle) {
       // On vise là où l'aigle sera quand la boule arrivera.
       var lead = Math.sqrt((target.x - ox) * (target.x - ox) + (target.y - oy) * (target.y - oy)) / sp;
@@ -1465,7 +1563,7 @@
         G.score += 10;
         Sound.play('coin');
         sparks(c.x, c.y, '#ffe066', 8);
-        if (G.coins % 50 === 0 && p.lives < MAX_LIVES) {
+        if (G.coins % 50 === 0 && p.lives < maxLives()) {
           p.lives++;
           Sound.play('oneup');
         }
@@ -1480,7 +1578,7 @@
       if (hx * hx + hy * hy < 0.6 * 0.6 * u * u) {
         ht.got = true;
         sparks(ht.x, ht.y, '#ff7a93', 12);
-        if (p.lives < MAX_LIVES) {
+        if (p.lives < maxLives()) {
           p.lives++;
           emit('heart', p);
           Sound.play('oneup');
@@ -1632,7 +1730,8 @@
   // Brûlure dans la lave : des flammèches et de la fumée.
   function burn(x, y) {
     var u = G.world.u;
-    for (var i = 0; i < 18; i++) {
+    var n = many(18);
+    for (var i = 0; i < n; i++) {
       var hot = i % 3 ? '#ffb02e' : '#ff4a1a';
       particle(x + (Math.random() - 0.5) * 0.5 * u, y - 0.2 * u, (Math.random() - 0.5) * 3 * u, -(2 + Math.random() * 4) * u,
         0.6, i % 4 ? hot : 'rgba(80,70,70,0.8)', 0.09 * u, 4 * u);
@@ -1647,8 +1746,8 @@
     boom(cx, cy, 1.5 * u);
     G.score += e.eagle ? 200 : 100;
     Sound.play('stomp');
-    // Un aigle abattu lâche souvent un cœur, qui descend doucement.
-    if (e.eagle && Math.random() < 0.6) {
+    // Un aigle abattu lâche souvent un cœur, qui descend doucement (plus souvent en facile).
+    if (e.eagle && Math.random() < diff().drop) {
       G.hearts.push({
         x: Math.max(0.5 * u, Math.min(G.W - 0.5 * u, cx)), y: cy, phase: Math.random() * 6,
         got: false, drop: true, life: 10, vy: -1.5 * u, landed: false
@@ -1678,7 +1777,7 @@
       knockOut(p);
       return;
     }
-    h.inv = 1.6;
+    h.inv = diff().inv; // invincible un moment après un coup (plus longtemps en facile)
     h.vx = (h.x < fromX ? -1 : 1) * 5 * u;
     h.vy = -7 * u;
     h.onGround = false;
@@ -1706,7 +1805,7 @@
     }
     p.hero = null;
     p.hero = spawnHero(p);
-    p.hero.inv = 1.6;
+    p.hero.inv = diff().inv;
   }
 
   // Plus de vie : le joueur est KO jusqu'au niveau suivant. La partie s'arrête quand tous le sont.
@@ -1726,10 +1825,43 @@
 
   function gameOver() {
     G.status = 'over';
+    G.victory = false;
     G.timer = 1.2;
     Sound.play('lose');
     Sound.voice('perdu', 0.5);
     emit('lose');
+  }
+
+  // Le joueur qui a gagné le plus de manches (modes contre les amis), ou null en cas d'égalité.
+  function bestPlayer() {
+    var best = null;
+    var tie = false;
+    G.players.forEach(function (p) {
+      var w = p.wins || 0;
+      if (!best || w > (best.wins || 0)) {
+        best = p;
+        tie = false;
+      } else if (w === (best.wins || 0)) {
+        tie = true;
+      }
+    });
+    return best && !tie && (best.wins || 0) > 0 ? best : null;
+  }
+
+  // Dernier niveau gagné (réglage « Fin de la partie ») : la partie est gagnée. Écran du score final,
+  // feu d'artifice, et Tir pour rejouer.
+  function victory() {
+    G.status = 'over';
+    G.victory = true;
+    G.timer = 2.5; // un appui de la fin du niveau ne relance pas tout de suite une partie
+    G.fwTimer = 0;
+    var best = G.versus ? bestPlayer() : null;
+    G.winner = best ? best.n : 0;
+    Sound.play('applause');
+    Sound.voice(best ? 'gagne_j' + best.n : G.versus ? 'bravo' : 'gagne_equipe', 0.4);
+    emit('win');
+    // La partie est finie : la prochaine repart du niveau 1, même avec « Reprendre au dernier niveau ».
+    if (!G.versus) saveLevel(1);
   }
 
   function win(text) {
@@ -1750,12 +1882,25 @@
     G.booms.push({ x: x, y: y, size: size, t: 0, dur: 0.65 });
   }
 
+  // Une particule. Qualité graphique basse ou moyenne : pas plus de quality().max à l'écran.
   function particle(x, y, vx, vy, life, color, r, grav) {
+    var q = quality();
+    if (q.max && G.parts.length >= q.max) return;
     G.parts.push({ x: x, y: y, vx: vx, vy: vy, life: life, max: life, color: color, r: r, g: grav });
   }
 
+  // Pour les modules (boss, météo, maître du jeu…), qui lancent leurs particules une par une : en qualité
+  // basse ou moyenne, seule une partie d'entre elles part.
+  function someParticle(x, y, vx, vy, life, color, r, grav) {
+    var f = quality().parts;
+    if (f < 1 && Math.random() > f) return;
+    particle(x, y, vx, vy, life, color, r, grav);
+  }
+
+  // Les gerbes (étincelles, poussière, éclaboussures…) ont moins de particules en qualité basse ou moyenne.
   function sparks(x, y, color, n) {
     var u = G.world ? G.world.u : 40;
+    n = many(n);
     for (var i = 0; i < n; i++) {
       var a = Math.random() * Math.PI * 2;
       var s = (1.5 + Math.random() * 2.5) * u;
@@ -1765,6 +1910,7 @@
 
   function dust(x, y, n) {
     var u = G.world.u;
+    n = many(n);
     for (var i = 0; i < n; i++) {
       particle(x + (Math.random() - 0.5) * 0.4 * u, y - 0.05 * u, (Math.random() - 0.5) * 2 * u, -Math.random() * 1.2 * u,
         0.35, 'rgba(240,230,210,0.8)', 0.07 * u, 2 * u);
@@ -1773,7 +1919,8 @@
 
   function splash(x, y) {
     var u = G.world.u;
-    for (var i = 0; i < 16; i++) {
+    var n = many(16);
+    for (var i = 0; i < n; i++) {
       particle(x + (Math.random() - 0.5) * 0.5 * u, y - 0.2 * u, (Math.random() - 0.5) * 4 * u, -(2 + Math.random() * 4) * u,
         0.7, '#9fdcff', 0.08 * u, 14 * u);
     }
@@ -1786,8 +1933,9 @@
     boom(x, y, (1.4 + Math.random()) * u);
     var colors = ['#ffd23f', '#ff6b8b', '#7ff3ff', '#b388ff', '#9cff6b'];
     var col = colors[Math.floor(Math.random() * colors.length)];
-    for (var i = 0; i < 18; i++) {
-      var a = (i / 18) * Math.PI * 2;
+    var n = many(18);
+    for (var i = 0; i < n; i++) {
+      var a = (i / n) * Math.PI * 2;
       var s = (2.5 + Math.random()) * u;
       particle(x, y, Math.cos(a) * s, Math.sin(a) * s, 0.9, col, 0.07 * u, 3 * u);
     }
@@ -2525,8 +2673,11 @@
       c.fill();
     }
     c.restore();
+    // Halo chaud autour de la lave (plus fin en qualité moyenne, aucun en basse).
+    var hw = glowR(0, 0.35 * u);
+    if (!hw) return;
     c.strokeStyle = 'rgba(255,120,40,' + (0.25 + 0.1 * Math.sin(G.t * 3)).toFixed(3) + ')';
-    c.lineWidth = 0.35 * u;
+    c.lineWidth = hw;
     pathPoly(c, p.poly, true);
     c.stroke();
   }
@@ -2681,12 +2832,13 @@
       c.arc(x, top + w, w, Math.PI, 0);
       c.lineTo(x + w, y);
       c.stroke();
-      if (d.glow > 0) {
-        var gl = c.createRadialGradient(x, y - 0.6 * u, 0, x, y - 0.6 * u, 1.6 * u);
+      var glr = d.glow > 0 ? glowR(0.5 * u, 1.6 * u) : 0;
+      if (glr) {
+        var gl = c.createRadialGradient(x, y - 0.6 * u, 0, x, y - 0.6 * u, glr);
         gl.addColorStop(0, 'rgba(255,255,255,' + (0.6 * d.glow).toFixed(2) + ')');
         gl.addColorStop(1, 'rgba(255,255,255,0)');
         c.fillStyle = gl;
-        c.fillRect(x - 1.6 * u, y - 2.2 * u, 3.2 * u, 3.2 * u);
+        c.fillRect(x - glr, y - 0.6 * u - glr, 2 * glr, 2 * glr);
       }
     }
   }
@@ -2698,12 +2850,13 @@
       var x = cp.x;
       var y = cp.y;
       var top = y - 1.5 * u;
-      if (cp.current) {
-        var g = c.createRadialGradient(x, y - 0.8 * u, 0, x, y - 0.8 * u, 1.2 * u);
+      var cr = cp.current ? glowR(0.4 * u, 1.2 * u) : 0;
+      if (cr) {
+        var g = c.createRadialGradient(x, y - 0.8 * u, 0, x, y - 0.8 * u, cr);
         g.addColorStop(0, 'rgba(125,255,168,0.35)');
         g.addColorStop(1, 'rgba(125,255,168,0)');
         c.fillStyle = g;
-        c.fillRect(x - 1.2 * u, y - 2 * u, 2.4 * u, 2.4 * u);
+        c.fillRect(x - cr, y - 0.8 * u - cr, 2 * cr, 2 * cr);
       }
       c.strokeStyle = '#d9dde4';
       c.lineWidth = 0.07 * u;
@@ -2726,12 +2879,13 @@
 
   // Clé dorée qui flotte, et coffre (fermé, ou ouvert avec un rayon de lumière).
   function drawKey(c, x, y, s, glow) {
-    if (glow) {
-      var g = c.createRadialGradient(x, y, 0, x, y, s * 2.2);
+    var kr = glow ? glowR(s, s * 2.2) : 0;
+    if (kr) {
+      var g = c.createRadialGradient(x, y, 0, x, y, kr);
       g.addColorStop(0, 'rgba(255,230,100,0.45)');
       g.addColorStop(1, 'rgba(255,230,100,0)');
       c.fillStyle = g;
-      c.fillRect(x - s * 2.2, y - s * 2.2, s * 4.4, s * 4.4);
+      c.fillRect(x - kr, y - kr, 2 * kr, 2 * kr);
     }
     c.save();
     c.translate(x, y);
@@ -2792,11 +2946,14 @@
     var s = spin === undefined ? 1 : Math.max(0.15, Math.abs(Math.cos(spin)));
     c.save();
     c.translate(x, y);
-    var glow = c.createRadialGradient(0, 0, 0, 0, 0, r * 2.2);
-    glow.addColorStop(0, 'rgba(255,220,80,0.35)');
-    glow.addColorStop(1, 'rgba(255,220,80,0)');
-    c.fillStyle = glow;
-    c.fillRect(-r * 2.2, -r * 2.2, r * 4.4, r * 4.4);
+    var gr = glowR(r, r * 2.2);
+    if (gr) {
+      var glow = c.createRadialGradient(0, 0, 0, 0, 0, gr);
+      glow.addColorStop(0, 'rgba(255,220,80,0.35)');
+      glow.addColorStop(1, 'rgba(255,220,80,0)');
+      c.fillStyle = glow;
+      c.fillRect(-gr, -gr, 2 * gr, 2 * gr);
+    }
     c.scale(s, 1);
     var g = c.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
     g.addColorStop(0, '#fff6b0');
@@ -2820,11 +2977,14 @@
 
   // Cœur à ramasser : l'image des vies, avec un halo rose pour qu'on le voie de loin.
   function drawHeart(c, x, y, size) {
-    var glow = c.createRadialGradient(x, y, 0, x, y, size * 1.1);
-    glow.addColorStop(0, 'rgba(255,140,170,0.55)');
-    glow.addColorStop(1, 'rgba(255,140,170,0)');
-    c.fillStyle = glow;
-    c.fillRect(x - size * 1.1, y - size * 1.1, size * 2.2, size * 2.2);
+    var gr = glowR(size * 0.5, size * 1.1);
+    if (gr) {
+      var glow = c.createRadialGradient(x, y, 0, x, y, gr);
+      glow.addColorStop(0, 'rgba(255,140,170,0.55)');
+      glow.addColorStop(1, 'rgba(255,140,170,0)');
+      c.fillStyle = glow;
+      c.fillRect(x - gr, y - gr, 2 * gr, 2 * gr);
+    }
     var s = size * (1 + 0.06 * Math.sin(G.t * 5));
     if (has('heart')) {
       c.drawImage(img.heart, x - s / 2, y - s / 2, s, s);
@@ -2855,11 +3015,14 @@
     var x = G.goal.x;
     var y = G.goal.y;
     var top = y - 2.6 * u;
-    var glow = c.createRadialGradient(x, y - 1.3 * u, 0, x, y - 1.3 * u, 2 * u);
-    glow.addColorStop(0, 'rgba(255,240,170,0.35)');
-    glow.addColorStop(1, 'rgba(255,240,170,0)');
-    c.fillStyle = glow;
-    c.fillRect(x - 2 * u, y - 3.3 * u, 4 * u, 4 * u);
+    var gr = glowR(0.8 * u, 2 * u);
+    if (gr) {
+      var glow = c.createRadialGradient(x, y - 1.3 * u, 0, x, y - 1.3 * u, gr);
+      glow.addColorStop(0, 'rgba(255,240,170,0.35)');
+      glow.addColorStop(1, 'rgba(255,240,170,0)');
+      c.fillStyle = glow;
+      c.fillRect(x - gr, y - 1.3 * u - gr, 2 * gr, 2 * gr);
+    }
     c.fillStyle = '#6b6f78';
     c.fillRect(x - 0.28 * u, y - 0.22 * u, 0.56 * u, 0.24 * u);
     c.strokeStyle = '#e6ebf1';
@@ -2914,8 +3077,8 @@
       text(c, 'J' + p.n, h.x, top - 0.2 * u, 0.3 * u, 'center', color);
     }
     var light = theme().light;
-    if (light) {
-      var lr = 1.7 * u;
+    var lr = light ? glowR(0.5 * u, 1.7 * u) : 0;
+    if (lr) {
       var cy = h.y - 0.5 * u;
       var lg = c.createRadialGradient(h.x, cy, 0, h.x, cy, lr);
       lg.addColorStop(0, 'rgba(255,226,160,' + (0.3 * light).toFixed(2) + ')');
@@ -2951,7 +3114,13 @@
       var f = G.flies[i];
       var a = 0.5 + 0.5 * Math.sin(G.t * 2.4 + f.ph * 3);
       if (a < 0.08) continue;
-      var r = 0.32 * u;
+      // Qualité basse : un simple point lumineux, sans halo.
+      var r = glowR(0.06 * u, 0.32 * u);
+      if (!r) {
+        c.fillStyle = 'rgba(230,255,150,' + (0.95 * a).toFixed(2) + ')';
+        c.fillRect(f.x - 0.04 * u, f.y - 0.04 * u, 0.08 * u, 0.08 * u);
+        continue;
+      }
       var g = c.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
       g.addColorStop(0, 'rgba(230,255,150,' + (0.95 * a).toFixed(2) + ')');
       g.addColorStop(0.25, 'rgba(200,255,110,' + (0.45 * a).toFixed(2) + ')');
@@ -2973,12 +3142,43 @@
     }
   }
 
-  // Textes sur le mur, aux polices de la charte (theme.css). display : les grands titres, en Unbounded
-  // cerné d'encre ; sinon Space Grotesk, plus étroite, pour le score et les messages.
-  function text(c, str, x, y, size, align, color, display) {
-    c.font = display
+  function fontOf(size, display) {
+    return display
       ? '900 ' + Math.round(size) + 'px Unbounded, "Arial Black", Impact, sans-serif'
       : '700 ' + Math.round(size) + 'px "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  }
+
+  // Largeur de l'image où l'on dessine, dans les unités du dessin en cours (pixels CSS, ou plus petites
+  // dans un dessin agrandi).
+  function viewWidth(c) {
+    var cv = c.canvas;
+    if (!cv || !cv.width) return 0;
+    var sx = 0;
+    if (c.getTransform) {
+      var m = c.getTransform();
+      sx = Math.sqrt(m.a * m.a + m.b * m.b);
+    }
+    if (!sx) sx = G.dpr || root.devicePixelRatio || 1;
+    return cv.width / sx;
+  }
+
+  // Textes sur le mur, aux polices de la charte (theme.css). display : les grands titres, en Unbounded
+  // cerné d'encre ; sinon Space Grotesk, plus étroite, pour le score et les messages.
+  // La taille suit « Taille du texte sur le mur » (réglages généraux) ; un texte agrandi qui ne tiendrait
+  // plus dans l'image est ramené à sa largeur (jamais plus petit que sa taille d'origine).
+  function text(c, str, x, y, size, align, color, display) {
+    var S = textScale();
+    if (S !== 1) {
+      var base = size;
+      size *= S;
+      var room = viewWidth(c) * 0.94;
+      if (S > 1 && room > 0) {
+        c.font = fontOf(size, display);
+        var w = c.measureText(str).width;
+        if (w > room) size = Math.max(base, (size * room) / w);
+      }
+    }
+    c.font = fontOf(size, display);
     c.textAlign = align;
     c.textBaseline = 'middle';
     c.lineJoin = 'round';
@@ -2994,38 +3194,40 @@
     var multi = G.players.length > 1;
     // Seul : une rangée de cœurs, comme avant. À plusieurs : une rangée plus petite par joueur.
     var hs = (multi ? 0.36 : 0.5) * u;
+    // Texte agrandi (réglages généraux) : les lignes s'écartent d'autant.
+    var S = textScale();
     var y = pad;
     for (var j = 0; j < G.players.length; j++) {
       var p = G.players[j];
       var x = pad;
       if (multi) {
         text(c, 'J' + p.n, x, y + hs / 2, 0.3 * u, 'left', PLAYER_COLORS[p.n - 1]);
-        x += 0.5 * u;
+        x += 0.5 * u * S;
       }
       if (G.versus) {
         text(c, (multi ? '' : 'J' + p.n + ' ') + '★ ' + (p.wins || 0) + (p.line || ''), x, y + hs / 2, 0.32 * u, 'left', PLAYER_COLORS[p.n - 1]);
       } else if (p.out) {
         text(c, 'KO', x, y + hs / 2, 0.3 * u, 'left', '#c9c9d1');
       } else {
-        var slots = Math.max(START_LIVES, p.lives);
+        var slots = Math.max(startLives(), p.lives);
         for (var i = 0; i < slots; i++) {
           c.globalAlpha = i < p.lives ? 1 : 0.22;
           if (has('heart')) c.drawImage(img.heart, x + i * hs * 1.15, y, hs, hs);
         }
         c.globalAlpha = 1;
       }
-      y += hs * 1.2;
+      y += hs * 1.2 * (multi ? S : 1);
     }
     if (G.versus) {
-      text(c, WORLD.GAME_MODE_LABELS[G.settings.mode] || '', G.W - pad, pad + 0.25 * u, 0.4 * u, 'right');
-      text(c, 'Manche ' + G.level, G.W - pad, pad + 0.8 * u, 0.34 * u, 'right', '#fff4c2');
+      text(c, WORLD.GAME_MODE_LABELS[G.settings.mode] || '', G.W - pad, pad + 0.25 * u * S, 0.4 * u, 'right');
+      text(c, 'Manche ' + G.level + (G.settings.levels > 0 ? ' / ' + G.settings.levels : ''), G.W - pad, pad + 0.8 * u * S, 0.34 * u, 'right', '#fff4c2');
       return;
     }
     drawCoin(c, pad + 0.24 * u, y + 0.42 * u - 0.2 * u, 0.2 * u);
     text(c, '× ' + G.coins, pad + 0.56 * u, y + 0.44 * u - 0.2 * u, 0.4 * u, 'left');
-    if (G.hasKey) drawKey(c, pad + 1.9 * u, y + 0.22 * u, 0.3 * u, false);
-    text(c, 'Score ' + G.score, G.W - pad, pad + 0.25 * u, 0.42 * u, 'right');
-    text(c, 'Niveau ' + G.level, G.W - pad, pad + 0.8 * u, 0.34 * u, 'right', '#fff4c2');
+    if (G.hasKey) drawKey(c, pad + 1.9 * u * S, y + 0.22 * u, 0.3 * u, false);
+    text(c, 'Score ' + G.score, G.W - pad, pad + 0.25 * u * S, 0.42 * u, 'right');
+    text(c, 'Niveau ' + G.level + (G.settings.levels > 0 ? ' / ' + G.settings.levels : ''), G.W - pad, pad + 0.8 * u * S, 0.34 * u, 'right', '#fff4c2');
   }
 
   // ---------- l'explication avant de jouer (aussi utilisée par les petits jeux) ----------
@@ -3051,54 +3253,62 @@
   function drawIntro(c, o) {
     var cx = o.W / 2;
     var i;
+    // Texte agrandi (« Taille du texte sur le mur ») : text() agrandit chaque ligne de S, la mise en page
+    // s'écarte d'autant. U est l'unité de la mise en page, u celle des tailles données à text() (U = u × S).
+    var S = textScale();
     // Tout tient dans la zone de jeu, même basse : la taille suit la place disponible.
-    var u = o.u;
+    var U = o.u * S;
     var lines = [];
     for (var pass = 0; pass < 2; pass++) {
-      var width = Math.min(o.W * 0.86, 22 * u);
-      lines = wrapLines(o.hint, Math.max(18, Math.floor(width / (0.4 * u * 0.52))));
-      u = Math.min(o.u, o.H / (7.6 + 0.52 * lines.length), o.W / 14);
+      var width = Math.min(o.W * 0.86, 22 * U);
+      lines = wrapLines(o.hint, Math.max(18, Math.floor(width / (0.4 * U * 0.52))));
+      U = Math.min(o.u * S, o.H / (7.6 + 0.52 * lines.length), o.W / 14);
     }
+    var u = U / S;
     var total = 7.2 + 0.52 * lines.length;
-    var y = Math.max(0.2 * u, (o.H - total * u) / 2);
+    var y = Math.max(0.2 * U, (o.H - total * U) / 2);
     c.save();
     c.fillStyle = 'rgba(8,6,24,0.95)';
     c.fillRect(0, 0, o.W, o.H);
     c.globalAlpha = Math.min(1, (o.max - o.left) * 3);
-    if (o.icon) text(c, o.icon, cx, y + 0.6 * u, 1 * u, 'center', '#ffffff');
-    text(c, o.label, cx, y + 1.65 * u, Math.min(0.9 * u, o.W / (o.label.length * 0.8)), 'center', '#ffd426', true);
-    if (o.sub) text(c, o.sub, cx, y + 2.35 * u, 0.34 * u, 'center', '#5ff2ff');
-    y += 3.1 * u;
-    for (i = 0; i < lines.length; i++) text(c, lines[i], cx, y + i * 0.52 * u, 0.4 * u, 'center', '#fff4c2');
-    y += lines.length * 0.52 * u + 0.25 * u;
+    if (o.icon) text(c, o.icon, cx, y + 0.6 * U, 1 * u, 'center', '#ffffff');
+    text(c, o.label, cx, y + 1.65 * U, Math.min(0.9 * u, o.W / (o.label.length * 0.8)), 'center', '#ffd426', true);
+    if (o.sub) text(c, o.sub, cx, y + 2.35 * U, 0.34 * u, 'center', '#5ff2ff');
+    y += 3.1 * U;
+    for (i = 0; i < lines.length; i++) text(c, lines[i], cx, y + i * 0.52 * U, 0.4 * u, 'center', '#fff4c2');
+    y += lines.length * 0.52 * U + 0.25 * U;
     if (o.controls) text(c, o.controls, cx, y, Math.min(0.32 * u, o.W / (o.controls.length * 0.55)), 'center', '#ffffff');
-    y += 0.95 * u;
+    y += 0.95 * U;
     var list = (o.players || []).filter(function (p) { return p.n; });
     if (list.length) {
-      var cw = Math.min(3 * u, (o.W * 0.86) / list.length);
+      var cw = Math.min(3 * U, (o.W * 0.86) / list.length);
       var x0 = cx - (list.length * cw) / 2;
       var on = Math.floor(o.t * FX.hz(2) * 2) % 2 === 0;
       for (i = 0; i < list.length; i++) {
         var p = list[i];
         var color = p.color || PLAYER_COLORS[p.n - 1];
-        var bx = x0 + i * cw + 0.1 * u;
+        var bx = x0 + i * cw + 0.1 * U;
+        // Le pseudo (petits jeux), avec le symbole du joueur en mode daltonien.
+        var label = (p.sym && root.REGLAGES && root.REGLAGES.safeColors && root.REGLAGES.safeColors() ? p.sym + ' ' : '') + (p.name || 'Joueur ' + p.n);
+        // Texte agrandi : le nom reste dans sa carte (sans devenir plus petit qu'à la taille normale).
+        var ts = S > 1 ? Math.max(0.34 * u / S, Math.min(0.34 * u, (cw - 0.3 * U) / (label.length * 0.75 * S))) : 0.34 * u;
         c.fillStyle = on ? color : 'rgba(255,255,255,0.08)';
         c.strokeStyle = color;
-        c.lineWidth = Math.max(2, 0.06 * u);
-        c.fillRect(bx, y - 0.38 * u, cw - 0.2 * u, 0.76 * u);
-        c.strokeRect(bx, y - 0.38 * u, cw - 0.2 * u, 0.76 * u);
-        text(c, 'Joueur ' + p.n, bx + (cw - 0.2 * u) / 2, y + 0.02 * u, 0.34 * u, 'center', on ? '#1a1030' : color, true);
+        c.lineWidth = Math.max(2, 0.06 * U);
+        c.fillRect(bx, y - 0.38 * U, cw - 0.2 * U, 0.76 * U);
+        c.strokeRect(bx, y - 0.38 * U, cw - 0.2 * U, 0.76 * U);
+        text(c, label, bx + (cw - 0.2 * U) / 2, y + 0.02 * U, ts, 'center', on ? '#1a1030' : color, true);
       }
-      text(c, 'Ta manette clignote de ta couleur', cx, y + 0.7 * u, 0.26 * u, 'center', '#c9c2ff');
+      text(c, 'Ta manette clignote de ta couleur', cx, y + 0.7 * U, 0.26 * u, 'center', '#c9c2ff');
     } else {
       text(c, 'Ouvre la manette sur ton téléphone pour jouer', cx, y, 0.32 * u, 'center', '#ff8a8a');
     }
-    y += 1.4 * u;
-    var bw = Math.min(o.W * 0.5, 10 * u);
+    y += 1.4 * U;
+    var bw = Math.min(o.W * 0.5, 10 * U);
     c.fillStyle = 'rgba(255,255,255,0.15)';
-    c.fillRect(cx - bw / 2, y + 0.35 * u, bw, 0.12 * u);
+    c.fillRect(cx - bw / 2, y + 0.35 * U, bw, 0.12 * U);
     c.fillStyle = '#5ff2ff';
-    c.fillRect(cx - bw / 2, y + 0.35 * u, (bw * o.left) / (o.max || 1), 0.12 * u);
+    c.fillRect(cx - bw / 2, y + 0.35 * U, (bw * o.left) / (o.max || 1), 0.12 * U);
     c.globalAlpha = 0.65 + 0.35 * Math.sin(o.t * 5);
     text(c, o.skip || 'Appuie sur Tir pour passer', cx, y, 0.32 * u, 'center', '#ffffff');
     c.restore();
@@ -3106,19 +3316,80 @@
 
   // La règle de chaque mode, et ses boutons.
   var MODE_HINTS = {
-    aventure: 'On joue ensemble : sautez de meuble en meuble jusqu\'au drapeau, ramassez les pièces et évitez les loups. Tous les 4 niveaux, un boss garde le coin.',
+    aventure: 'On joue ensemble : sautez de meuble en meuble jusqu\'au drapeau, ramassez les pièces et évitez les loups.',
     course: 'Course au drapeau : le premier qui touche le drapeau gagne la manche.',
     loup: 'Le loup touche un autre joueur pour lui passer le rôle. À la fin du temps, celui qui est le loup a perdu.',
     lave: 'Les meubles rougissent puis brûlent : saute vite sur un autre ! Le dernier debout gagne.',
     roi: 'Reste seul sur la forme couronnée pour marquer : 20 secondes pour gagner.'
   };
 
+  // La règle du mode, avec ce que changent les réglages de la partie (boss, fin de la partie).
+  function modeHint() {
+    var mode = G.settings.mode;
+    var hint = MODE_HINTS[mode] || '';
+    if (mode === 'aventure' && G.settings.boss) hint += ' Tous les 4 niveaux, un boss garde le coin.';
+    var n = G.settings.levels;
+    if (n > 0) hint += mode === 'aventure' ? ' Gagnez ' + n + ' niveaux pour gagner la partie !' : ' La partie se joue en ' + n + ' manches.';
+    return hint;
+  }
+
   function introInfo() {
     var mode = G.settings.mode;
     return {
       icon: mode === 'aventure' ? '🏁' : '⚔️', label: WORLD.GAME_MODE_LABELS[mode] || 'Jeu',
-      sub: mode === 'aventure' ? 'Tous ensemble' : 'Chacun pour soi', hint: MODE_HINTS[mode] || ''
+      sub: mode === 'aventure' ? 'Tous ensemble' : 'Chacun pour soi', hint: modeHint()
     };
+  }
+
+  // Fin de la partie gagnée : le score de l'équipe, ou le classement des manches dans les modes contre
+  // les amis, sur un feu d'artifice. Tir pour rejouer.
+  function drawVictory(c, u) {
+    var S = textScale();
+    var cx = G.W / 2;
+    var rows = [];
+    var title;
+    if (G.versus) {
+      var best = null;
+      for (var k = 0; k < G.players.length; k++) if (G.players[k].n === G.winner) best = G.players[k];
+      title = best ? 'J' + best.n + ' gagne la partie !' : 'Égalité !';
+      var rank = G.players.slice().sort(function (a, b) { return (b.wins || 0) - (a.wins || 0) || a.n - b.n; });
+      var place = 0;
+      for (var r = 0; r < rank.length; r++) {
+        if (!r || (rank[r].wins || 0) < (rank[r - 1].wins || 0)) place = r + 1;
+        var medal = place === 1 ? '🥇' : place === 2 ? '🥈' : place === 3 ? '🥉' : place + 'e';
+        rows.push({ text: medal + ' J' + rank[r].n + '  ·  ★ ' + (rank[r].wins || 0), color: PLAYER_COLORS[rank[r].n - 1] });
+      }
+    } else {
+      title = 'Victoire !';
+      rows.push({ text: 'Score final : ' + G.score, color: '#ffffff', big: true });
+      rows.push({ text: G.level + ' niveaux gagnés  ·  ' + G.coins + ' pièces', color: '#fff4c2' });
+      var who = G.players.map(function (p) { return 'J' + p.n; }).join('  ');
+      if (G.players.length > 1) rows.push({ text: 'Bravo ' + who + ' !', color: '#5ff2ff' });
+    }
+    // Hauteur de l'ensemble, en unités : tout tient dans l'image, même avec le texte agrandi.
+    var units = 1.35 + 1.15 + 0.9 + 0.6;
+    for (var j = 0; j < rows.length; j++) units += rows[j].big ? 0.85 : 0.65;
+    var V = Math.min(u * S, (G.H * 0.92) / units); // unité de la mise en page
+    var su = V / S; // unité des tailles données à text(), qui les agrandit de S
+    var y = Math.max(0.5 * V, (G.H - units * V) / 2 + 0.55 * V);
+    c.save();
+    c.fillStyle = 'rgba(8,6,24,0.55)';
+    c.fillRect(0, 0, G.W, G.H);
+    c.globalAlpha = Math.min(1, (2.5 - G.timer) * 2 + 0.3);
+    text(c, '🏆', cx, y, 1.1 * su, 'center', '#ffffff');
+    y += 1.35 * V;
+    text(c, title, cx, y, Math.min(1.0 * su, G.W / (title.length * 0.85)), 'center', '#ffd426', true);
+    y += 1.15 * V;
+    for (var i = 0; i < rows.length; i++) {
+      var size = rows[i].big ? 0.6 * su : 0.42 * su;
+      text(c, rows[i].text, cx, y, Math.min(size, G.W / (rows[i].text.length * 0.6)), 'center', rows[i].color);
+      y += (rows[i].big ? 0.85 : 0.65) * V;
+    }
+    if (G.timer <= 0) {
+      c.globalAlpha = 0.65 + 0.35 * Math.sin(G.t * 5);
+      text(c, 'Tir pour rejouer', cx, y + 0.35 * V, 0.45 * su, 'center', '#ffffff');
+    }
+    c.restore();
   }
 
   function drawMessage(c, u) {
@@ -3131,6 +3402,10 @@
       });
       return;
     }
+    if (G.status === 'over' && G.victory) {
+      drawVictory(c, u);
+      return;
+    }
     var big = null;
     var small = null;
     var alpha = 1;
@@ -3139,10 +3414,12 @@
       small = G.players.length < MAX_PLAYERS
         ? 'Rejoins le drapeau ! Pour jouer à plusieurs, appuie sur un bouton d\'une autre manette.'
         : 'Rejoignez le drapeau !';
+      // Partie reprise au dernier niveau atteint (« Reprendre au dernier niveau »).
+      if (G.resumeLevel && G.resumeLevel === G.level && !G.versus) small = 'On reprend au niveau ' + G.level + ', là où vous en étiez !';
       alpha = Math.min(1, G.timer / 0.5);
     } else if (G.status === 'win') {
       big = G.winText || 'Bravo !';
-      small = 'Niveau suivant…';
+      small = !lastLevel() ? 'Niveau suivant…' : G.versus ? 'Dernière manche jouée !' : 'Dernier niveau gagné !';
     } else if (G.status === 'over') {
       big = 'Partie terminée';
       small = 'Score ' + G.score + ' · appuie sur Saut pour rejouer';
@@ -3161,7 +3438,7 @@
     c.save();
     c.globalAlpha = alpha;
     text(c, big, G.W / 2, G.H * 0.4, Math.min(1.0 * u, G.W / (big.length * 0.85)), 'center', null, true);
-    if (small) text(c, small, G.W / 2, G.H * 0.4 + 1.1 * u, Math.min(0.45 * u, G.W / (small.length * 0.58)), 'center', '#fff4c2');
+    if (small) text(c, small, G.W / 2, G.H * 0.4 + 1.1 * u * textScale(), Math.min(0.45 * u, G.W / (small.length * 0.58)), 'center', '#fff4c2');
     c.restore();
   }
 
@@ -3214,7 +3491,8 @@
     }
     call('drawFoes', c, u);
     drawOrbs(c, u);
-    if (G.status !== 'over' && !ask('hideHeroes')) {
+    // Partie perdue : plus de héros. Partie gagnée : ils restent là, sous le feu d'artifice.
+    if ((G.status !== 'over' || G.victory) && !ask('hideHeroes')) {
       for (i = 0; i < G.players.length; i++) if (G.players[i].hero) drawHero(c, u, G.players[i]);
     }
     for (i = 0; i < G.booms.length; i++) {
@@ -3238,10 +3516,11 @@
     }
     // Avec un cadre de jeu, le QR code de la manette est dessiné dans le jeu (rien hors du cadre).
     if (G.frame && G.noPad) drawPadQr(c, u);
+    var ts = textScale();
     for (i = 0; i < G.toasts.length; i++) {
       var tt = G.toasts[i];
       c.globalAlpha = Math.min(1, tt.t / 0.4);
-      text(c, tt.text, G.W / 2, 0.55 * u + i * 0.55 * u, Math.min(0.4 * u, G.W / (tt.text.length * 0.6)), 'center', tt.color);
+      text(c, tt.text, G.W / 2, (0.55 * u + i * 0.55 * u) * ts, Math.min(0.4 * u, G.W / (tt.text.length * 0.6)), 'center', tt.color);
     }
     c.globalAlpha = 1;
     if (!ask('drawOver', c, u)) drawMessage(c, u);
@@ -3310,11 +3589,13 @@
   function hud() {
     var h = {
       coins: G.coins, score: G.score, level: G.level, status: G.intro > 0 ? 'intro' : G.status, time: G.timeName, mode: G.settings.mode,
-      msg: G.intro > 0 ? MODE_HINTS[G.settings.mode] || '' : '',
+      msg: G.intro > 0 ? modeHint() : G.status === 'over' && G.victory ? '🏆 Partie gagnée ! Score ' + G.score + '. Appuie sur Tir pour rejouer.' : '',
       players: G.players.map(function (p) {
         return { n: p.n, src: p.src || '', lives: p.lives, out: p.out, pts: p.wins || 0, tag: !!p.tag };
       })
     };
+    // Partie gagnée (« Fin de la partie ») : comme les petits jeux, won dit que la fin est une victoire.
+    if (G.status === 'over' && G.victory) h.won = true;
     call('hud', h);
     return h;
   }
@@ -3338,6 +3619,9 @@
     // à l'échelle de l'écran (pixels CSS).
     frame: function (c, W, H, dt, state, dpr) {
       ensure(state, W, H, dpr || 1);
+      // La partie demandée en entrant dans le jeu démarre ici, une fois les réglages du profil lus
+      // (« Reprendre au dernier niveau », cœurs au départ…).
+      if (G.newPending) newGame();
       G.noPad = !state.pads;
       update(Math.min(dt, 0.05));
       if (G.frame && root.WARP) {
@@ -3384,7 +3668,8 @@
       Sound.music(true);
       G.paused = false;
       G.wantIntro = true;
-      newGame();
+      // La nouvelle partie démarre à la prochaine image, après la lecture des réglages du profil.
+      G.newPending = true;
     },
     leave: function () {
       Sound.music(false);
@@ -3431,9 +3716,10 @@
   GAME.kit = {
     G: G, KEY: KEY, WORLD: WORLD, Sound: Sound, JUMP_V: JUMP_V, START_LIVES: START_LIVES, MAX_LIVES: MAX_LIVES,
     PLAYER_COLORS: PLAYER_COLORS, TIME_ORDER: TIME_ORDER,
+    diff: diff, startLives: startLives, maxLives: maxLives, quality: quality, glowR: glowR, many: many, textScale: textScale,
     live: live, heroAlive: heroAlive, playerOf: playerOf, maskOf: maskOf, hurt: hurt, lose: lose, knockOut: knockOut,
     win: win, gameOver: gameOver, startLevel: startLevel, newGame: newGame, spawnHero: spawnHero,
-    boom: boom, sparks: sparks, particle: particle, dust: dust, splash: splash, burn: burn, firework: firework,
+    boom: boom, sparks: sparks, particle: someParticle, dust: dust, splash: splash, burn: burn, firework: firework,
     text: text, drawFrame: drawFrame, has: has, img: img, theme: theme, toast: toast, emit: emit,
     defeat: defeat, makeWolf: makeWolf, makeEagle: makeEagle, heroSheet: heroSheet,
     pathPoly: pathPoly, walkChain: walkChain, offsetChain: offsetChain, star: star, drawCoin: drawCoin, drawHeart: drawHeart,

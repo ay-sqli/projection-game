@@ -11,6 +11,7 @@
   var K = GAME && GAME.kit;
   var Sound = K ? K.Sound : null;
   var MODES = root.MODES;
+  var R = root.REGLAGES || null;
   // ▲ ▼ : le stick de la manette va dans tous les sens. Sauf pour un jeu qui s'en sert lui-même
   // (dirs), ▲ fait comme Saut ; un jeu peut aussi réagir à ▼ (down).
   var KEY = { LEFT: 1, RIGHT: 2, JUMP: 4, FIRE: 8, UP: 16, DOWN: 32 };
@@ -51,8 +52,51 @@
     settings: null,
     hudKey: '',
     hudAt: 0,
-    noPad: true
+    noPad: true,
+    rules: {}, // règles du jeu en cours (écran « Règles » de la télécommande, voir modes.js)
+    rulesKey: '',
+    dur: 0, // durée de la partie (le chrono du jeu, allongé ou raccourci par la règle « Durée »)
+    padInfo: {}, // pseudo, couleur choisie et aide de chaque manette
+    padOrder: [], // ordre des manettes (écran « Qui joue ? »)
+    party: null // mode Soirée : plusieurs jeux à la suite, avec un classement qui s'additionne
   };
+
+  // ---------- pseudo, couleur, symbole et aide de chaque joueur ----------
+
+  function safeColors() {
+    return !!(R && R.safeColors && R.safeColors());
+  }
+
+  function infoOf(p) {
+    return (A.padInfo && A.padInfo[p.src]) || {};
+  }
+
+  // Le nom d'un joueur : son pseudo s'il en a un, sinon J1, J2…
+  function label(p) {
+    return p.name || 'J' + p.n;
+  }
+
+  // Couleurs : en mode daltonien, une palette qu'on distingue sans voir le rouge et le vert ; sinon la
+  // couleur choisie sur la manette si personne avant ne l'a prise, sinon la première couleur libre.
+  function paint() {
+    var safe = safeColors();
+    var used = [];
+    A.players.forEach(function (p, i) {
+      var info = infoOf(p);
+      p.name = info.name || '';
+      p.help = info.help > 0 ? Math.min(2, info.help) : 0;
+      p.sym = (R && R.SYMBOLS ? R.SYMBOLS : ['●', '▲', '■', '◆'])[(p.n - 1) % 4];
+      var col = null;
+      if (safe) col = (R.SAFE_COLORS || COLORS)[(p.n - 1) % 4];
+      else if (info.color && used.indexOf(info.color) < 0) col = info.color;
+      if (!col) {
+        col = COLORS[(p.n - 1) % COLORS.length];
+        for (var k = 0; used.indexOf(col) >= 0 && k < COLORS.length; k++) col = COLORS[k];
+      }
+      p.color = col;
+      used.push(col);
+    });
+  }
 
   // ---------- joueurs ----------
 
@@ -68,9 +112,10 @@
     var used = A.players.map(function (o) { return o.n; });
     var n = 1;
     while (used.indexOf(n) >= 0) n++;
-    p = { n: n, src: src, color: COLORS[n - 1], x: A.W / 2 + (n - 2.5) * A.u, y: A.H / 2, mask: 0, latch: 0, prev: 0, pts: 0, seen: A.t };
+    p = { n: n, src: src, color: COLORS[n - 1], x: A.W / 2 + (n - 2.5) * A.u, y: A.H / 2, mask: 0, latch: 0, prev: 0, pts: 0, seen: A.t, name: '', help: 0, sym: '●' };
     A.players.push(p);
     A.players.sort(function (a, b) { return a.n - b.n; });
+    paint();
     if (A.game && A.game.join) A.game.join(A, p);
     // Un joueur qui arrive en pleine partie : la voix l'accueille.
     if (A.status === 'play' && A.players.length > 1) say('nouveau_joueur');
@@ -94,6 +139,17 @@
     A.dpr = dpr;
     A.settings = WORLD.cleanSettings(state.game);
     if (Sound) Sound.setVolumes(state.settings);
+    A.padInfo = state.padInfo && typeof state.padInfo === 'object' ? state.padInfo : {};
+    A.padOrder = Array.isArray(state.padList) ? state.padList : [];
+    A.party = state.party && state.party.list ? state.party : null;
+    A.saved = state.settings || null;
+    // Un record vient d'être battu dans ce jeu : l'écran de fin le fête (pas un ancien, au chargement).
+    var rec = state.newRecord;
+    if (rec && rec.n !== A.recSeen) {
+      if (A.recSeen !== undefined && rec.game === A.id && A.status === 'end') A.newRec = true;
+      A.recSeen = rec.n;
+    } else if (!rec && A.recSeen === undefined) A.recSeen = 0;
+    paint();
     var all = state.shapes || [];
     // Les jeux de table (cartes, petits chevaux) ne suivent pas les repères : tout l'écran, à plat.
     var info = MODES.ARCADE[MODES.cleanArcade(state.arcade).game];
@@ -116,14 +172,34 @@
     }
     // L'explication passe quand on change de jeu ou qu'on revient aux petits jeux, pas quand on rejoue.
     if (id !== A.id || changed) start(id, id !== A.id || A.wantIntro);
+    // Les règles du jeu ont changé sur la télécommande : la partie recommence avec les nouvelles.
+    else if (rulesKeyOf(id) !== A.rulesKey) start(id, false);
+  }
+
+  function savedRules(id) {
+    var all = A.saved && A.saved.rules ? A.saved.rules : {};
+    return MODES.cleanRules ? MODES.cleanRules(id, all[id]) : {};
+  }
+
+  function rulesKeyOf(id) {
+    return JSON.stringify(savedRules(id));
   }
 
   // ---------- manches ----------
 
+  // L'explication du jeu, avec les règles choisies.
+  function hintOf(id) {
+    return MODES.hintFor ? MODES.hintFor(id, savedRulesRaw(id)) : (MODES.ARCADE[id] || {}).hint || '';
+  }
+
+  function savedRulesRaw(id) {
+    return A.saved && A.saved.rules ? A.saved.rules[id] : null;
+  }
+
   // Le temps de lire l'explication : plus elle est longue, plus elle reste (on peut la passer avec Tir).
   function introLength(id) {
     var info = MODES.ARCADE[id];
-    return info ? Math.min(16, 7 + (info.hint || '').length / 30) : 0;
+    return info ? Math.min(16, 7 + hintOf(id).length / 30) : 0;
   }
 
   // La voix off du présentateur (voir Sound.voice dans game/game.js et scripts/voix.js).
@@ -160,18 +236,31 @@
     A.winner = null;
     A.lost = false;
     A.confetti = null;
+    A.sentResult = false;
+    A.newRec = false;
+    A.rules = savedRules(id);
+    A.rulesKey = JSON.stringify(A.rules);
+    // L'ordre des manettes choisi dans « Qui joue ? » (la souris et le clavier à la fin).
+    var order = A.padOrder || [];
+    A.players.sort(function (a, b) {
+      var ia = order.indexOf(a.src);
+      var ib = order.indexOf(b.src);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.n - b.n;
+    });
     A.players.forEach(function (p, i) {
       // Chaque manche renumérote les joueurs 1, 2, 3… dans leur ordre d'arrivée : une manette partie
       // ne laisse pas de trou (un seul téléphone est toujours le joueur 1).
       p.n = i + 1;
-      p.color = COLORS[i];
       p.pts = 0;
       p.latch = 0;
       p.won = false;
       // Les vies sont propres à chaque jeu (la mémoire, la survie) : on repart sans.
       p.lives = undefined;
     });
-    A.left = A.game && A.game.duration ? A.game.duration : 0;
+    paint();
+    var factor = MODES.LEN_FACTOR && A.rules.len ? MODES.LEN_FACTOR[A.rules.len] || 1 : 1;
+    A.dur = A.game && A.game.duration ? Math.round(A.game.duration * factor) : 0;
+    A.left = A.dur;
     if (A.game && A.world) A.game.start(A);
     // Avec l'explication, la voix annonce le jeu.
     if (A.intro > 0) say('jeu_' + id);
@@ -179,6 +268,16 @@
 
   function restart() {
     if (A.id) start(A.id);
+  }
+
+  // Après la fin : en Soirée, on passe au jeu suivant (le serveur change de jeu) ; sinon on rejoue.
+  function again() {
+    if (A.party && ARCADE.onNext) {
+      ARCADE.onNext();
+      A.timer = 1; // le temps que le serveur change de jeu : pas de double appui
+      return;
+    }
+    restart();
   }
 
   // Fin de la manche : le texte en grand, puis on rejoue avec Tir.
@@ -198,12 +297,49 @@
     if (!small && A.winner) small = A.winner === lead ? lead.pts + (lead.pts > 1 ? ' points' : ' point') : '';
     else if (!small && best.length) small = best.length > 1 ? 'Égalité !' : best[0].pts + ' points';
     A.endSmall = small || '';
-    A.players.forEach(function (p) { p.won = !!A.winner && (A.winner === p || !!A.winner.team); });
+    A.players.forEach(function (p) { p.won = wonBy(A.winner, p); });
     startParty();
     if (Sound) Sound.play(A.lost ? 'lose' : 'win');
     if (Sound && !A.lost) Sound.play('applause');
     say(A.lost ? 'perdu' : winnerVoice(), 0.5);
     A.events.push(A.lost ? 'lose' : 'win');
+    sendResult();
+  }
+
+  // Le joueur p a-t-il gagné ? Un gagnant d'équipe (team) fête tous ses membres (members), ou tout le
+  // monde quand on jouait tous ensemble.
+  function wonBy(w, p) {
+    if (!w) return false;
+    if (w === p) return true;
+    if (!w.team) return false;
+    return Array.isArray(w.members) ? w.members.indexOf(p) >= 0 : true;
+  }
+
+  // Le résultat de la partie part vers le serveur : records, parties jouées, et classement de la Soirée.
+  function sendResult() {
+    if (A.sentResult || !ARCADE.onResult || !A.id) return;
+    A.sentResult = true;
+    var rank = A.players.slice().sort(function (a, b) { return b.pts - a.pts; });
+    var places = [];
+    rank.forEach(function (p, i) {
+      var place = i === 0 || p.pts < rank[i - 1].pts ? i + 1 : places[i - 1];
+      places.push(place);
+    });
+    var top = rank[0];
+    var w = A.winner;
+    var best = null;
+    if (top && top.pts > 0 && !A.lost) best = { label: top.name || 'Joueur ' + top.n, pts: top.pts };
+    ARCADE.onResult({
+      game: A.id,
+      lost: !!A.lost,
+      team: !!(w && w.team),
+      players: rank.map(function (p, i) {
+        // Gagnant désigné par le jeu (combat, course…) : il passe premier même à points égaux.
+        var won = wonBy(w, p);
+        return { src: p.src, name: label(p), color: p.color, pts: p.pts, place: won && !w.team ? 1 : places[i], won: won };
+      }),
+      best: best
+    });
   }
 
   // ---------- entrées ----------
@@ -246,7 +382,7 @@
         continue;
       }
       if (A.status === 'end') {
-        if (A.timer <= 0 && (pressed & (KEY.FIRE | KEY.JUMP))) restart();
+        if (A.timer <= 0 && (pressed & (KEY.FIRE | KEY.JUMP))) again();
         continue;
       }
       if (A.status === 'play' && !A.paused && A.game) {
@@ -274,9 +410,9 @@
         if (Sound) Sound.play('go');
       }
     } else if (A.status === 'play') {
-      if (A.game && A.game.duration) {
+      if (A.game && A.dur) {
         A.left -= dt;
-        if (!A.saidTen && A.game.duration >= 30 && A.left <= 10) {
+        if (!A.saidTen && A.dur >= 30 && A.left <= 10) {
           A.saidTen = true;
           say('dix_secondes');
         }
@@ -306,7 +442,8 @@
   // ---------- effets ----------
 
   function particle(x, y, vx, vy, life, color, r, g) {
-    if (A.parts.length > 500) return;
+    var q = R && R.quality ? R.quality() : 'haute';
+    if (A.parts.length > (q === 'basse' ? 150 : q === 'moyenne' ? 300 : 500)) return;
     A.parts.push({ x: x, y: y, vx: vx, vy: vy, life: life, max: life, color: color, r: r, g: g || 0 });
   }
 
@@ -412,7 +549,7 @@
     c.lineTo(p.x, p.y + r * 1.5);
     c.stroke();
     c.restore();
-    text(c, String(p.n), p.x + r * 1.1, p.y - r * 1.1, 0.3 * u, 'center', p.color);
+    text(c, safeColors() ? p.sym : String(p.n), p.x + r * 1.1, p.y - r * 1.1, 0.3 * u, 'center', p.color);
   }
 
   // ---------- dessin ----------
@@ -446,6 +583,11 @@
     }
   }
 
+  // Étiquette d'un joueur en haut de l'écran : son symbole (mode daltonien), son nom, 🛟 s'il a de l'aide.
+  function badgeName(p) {
+    return (safeColors() ? p.sym + ' ' : '') + label(p) + (p.help ? ' 🛟' : '');
+  }
+
   function drawHud(c, u) {
     var pad = 0.35 * u;
     var x = pad;
@@ -456,11 +598,11 @@
       var by = pad + 0.3 * u;
       for (var j = 0; j < A.players.length; j++) {
         var pj = A.players[j];
-        x += ART.badge(c, x, by, 'J' + pj.n + '  ' + pj.pts, { bg: pj.color, size: bs, display: true }) + 0.18 * u;
+        x += ART.badge(c, x, by, badgeName(pj) + '  ' + pj.pts, { bg: pj.color, size: bs, display: true }) + 0.18 * u;
       }
       var inf = MODES.ARCADE[A.id];
       if (inf) ART.badge(c, A.W - pad, by, inf.icon + ' ' + inf.label, { size: bs * 0.9, align: 'right' });
-      if (A.game && A.game.duration && A.status !== 'end') {
+      if (A.game && A.dur && A.status !== 'end') {
         ART.badge(c, A.W - pad, by + 0.62 * u, '⏱ ' + Math.ceil(A.left) + ' s', {
           size: bs, align: 'right', display: true, bg: A.left < 10 ? '#ff4a4a' : '#ffd426'
         });
@@ -473,12 +615,12 @@
     }
     for (var i = 0; i < A.players.length; i++) {
       var p = A.players[i];
-      text(c, 'J' + p.n + ' ' + p.pts, x, pad + 0.25 * u, 0.4 * u, 'left', p.color);
+      text(c, badgeName(p) + ' ' + p.pts, x, pad + 0.25 * u, 0.4 * u, 'left', p.color);
       x += 2.2 * u;
     }
     var info = MODES.ARCADE[A.id];
     text(c, info ? info.icon + ' ' + info.label : '', A.W - pad, pad + 0.25 * u, 0.36 * u, 'right');
-    if (A.game && A.game.duration && A.status !== 'end') {
+    if (A.game && A.dur && A.status !== 'end') {
       text(c, Math.ceil(A.left) + ' s', A.W - pad, pad + 0.8 * u, 0.4 * u, 'right', A.left < 10 ? '#ff8a8a' : '#fff4c2');
     }
     if (A.game && A.game.hudLine) {
@@ -498,7 +640,7 @@
       return;
     } else if (A.status === 'ready') {
       big = info ? info.icon + ' ' + info.label : '';
-      small = info ? info.hint : '';
+      small = info ? hintOf(A.id) : '';
     } else if (A.status === 'end') {
       drawParty(c, u);
       return;
@@ -520,7 +662,7 @@
   function winnerName() {
     var w = A.winner;
     if (!w) return '';
-    return w.label || 'Joueur ' + w.n;
+    return w.label || w.name || 'Joueur ' + w.n;
   }
 
   function startParty() {
@@ -609,6 +751,7 @@
       big = winnerName() + ' gagne !';
     }
     if (A.endSmall) lines.push(A.endSmall);
+    if (A.newRec) lines.unshift('🏅 Nouveau record !');
     if (w) {
       var b = Math.sin(t * 5) * 0.08 * u;
       c.save();
@@ -639,15 +782,37 @@
         var p = rank[i];
         var place = i === 0 || p.pts < rank[i - 1].pts ? i + 1 : rank[i - 1].place;
         p.place = place;
-        text(c, (place === 1 ? '🥇' : place === 2 ? '🥈' : place === 3 ? '🥉' : place + 'e') + ' J' + p.n + ' · ' + p.pts, rx + i * cw, ry, 0.32 * u, 'center', p.color);
+        text(c, (place === 1 ? '🥇' : place === 2 ? '🥈' : place === 3 ? '🥉' : place + 'e') + ' ' + badgeName(p) + ' · ' + p.pts, rx + i * cw, ry, 0.32 * u, 'center', p.color);
       }
     }
+    drawPartyTotals(c, u, cx);
     if (A.timer <= 0) {
       c.globalAlpha = 0.6 + 0.4 * Math.sin(t * 5);
       var onPhone = MODES.ARCADE[A.id] && MODES.ARCADE[A.id].pad === 'cards';
-      text(c, onPhone ? 'Touche « Rejouer » sur ton téléphone' : 'Tir pour rejouer', cx, A.H - 0.9 * u, 0.36 * u, 'center', '#ffffff');
+      var next = A.party ? (A.party.done ? 'finir la Soirée' : 'le jeu suivant') : 'rejouer';
+      text(c, onPhone ? 'Touche « ' + (A.party ? 'Suivant' : 'Rejouer') + ' » sur ton téléphone' : 'Tir pour ' + next, cx, A.H - 0.9 * u, 0.36 * u, 'center', '#ffffff');
     }
     c.restore();
+  }
+
+  // Mode Soirée : le classement qui s'additionne d'un jeu à l'autre, en bas de l'écran de fin.
+  function drawPartyTotals(c, u, cx) {
+    var P = A.party;
+    if (!P || !P.totals || !P.totals.length) return;
+    var t = A.endT || 0;
+    c.globalAlpha = Math.min(1, Math.max(0, (t - 1.3) * 3));
+    var y = A.H - 2.3 * u;
+    var title = P.done ? '🏁 Fin de la Soirée !' : '🎉 Soirée : jeu ' + Math.min(P.i + 1, P.list.length) + ' sur ' + P.list.length;
+    text(c, title, cx, y - 0.55 * u, 0.34 * u, 'center', '#ffd426');
+    var list = P.totals.slice(0, 6);
+    var cw = Math.min(3.2 * u, (A.W * 0.86) / list.length);
+    var x0 = cx - (list.length * cw) / 2 + cw / 2;
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      var medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + 'e';
+      text(c, medal + ' ' + e.name + ' · ' + e.pts, x0 + i * cw, y, 0.3 * u, 'center', e.color || '#ffffff');
+    }
+    c.globalAlpha = 1;
   }
 
   // ---------- l'explication avant le jeu : la règle, les boutons, et la couleur de chaque joueur ----------
@@ -659,7 +824,7 @@
       : moves + '   ·   Tir : ' + (info.a || 'Tir') + '   ·   Saut : ' + (info.b || 'Saut');
     K.intro(c, {
       W: A.W, H: A.H, u: u, t: A.t, left: A.intro, max: A.introMax,
-      icon: info.icon, label: info.label, sub: info.sub, hint: info.hint,
+      icon: info.icon, label: info.label, sub: info.sub, hint: hintOf(A.id),
       controls: controls,
       skip: info.pad === 'cards' ? 'Touche « Passer l\'explication » sur ton téléphone' : '',
       players: A.players
@@ -684,7 +849,7 @@
       coins: 0, score: A.players.reduce(function (s, p) { return s + p.pts; }, 0), level: A.round,
       status: A.intro > 0 ? 'intro' : A.status === 'end' ? 'over' : A.paused ? 'pause' : A.status,
       mode: 'arcade',
-      msg: A.intro > 0 && MODES.ARCADE[A.id] ? MODES.ARCADE[A.id].hint : A.status === 'end' ? (A.winner ? '🏆 ' + winnerName() + ' a gagné ! ' : '') +
+      msg: A.intro > 0 && MODES.ARCADE[A.id] ? hintOf(A.id) : A.status === 'end' ? (A.winner ? '🏆 ' + winnerName() + ' a gagné ! ' : '') +
         (MODES.ARCADE[A.id] && MODES.ARCADE[A.id].pad === 'cards' ? 'Touche « Rejouer ».' : 'Appuie sur Tir pour rejouer.') : A.game && A.game.padMsg ? A.game.padMsg(A) : '',
       players: A.players.map(function (p) {
         // Un jeu peut donner une manette différente à un joueur (le piégeur vise, les autres courent).
@@ -693,10 +858,10 @@
         if (kind === 'cards' && A.intro > 0) {
           own = { pad: 'cards', hand: [], opts: ['Passer l\'explication'], say: 'Tu es le joueur ' + p.n };
         } else if (kind === 'cards' && A.status === 'end') {
-          own = { pad: 'cards', hand: [], opts: A.timer <= 0 ? ['Rejouer'] : [], say: A.winner ? '🏆 ' + winnerName() + ' a gagné !' : 'Partie terminée' };
+          own = { pad: 'cards', hand: [], opts: A.timer <= 0 ? [A.party ? 'Suivant' : 'Rejouer'] : [], say: A.winner ? '🏆 ' + winnerName() + ' a gagné !' : 'Partie terminée' };
         }
         return {
-          n: p.n, src: p.src, lives: p.lives > 0 ? p.lives : 0, out: p.lives === 0, pts: p.pts, tag: false, won: !!p.won,
+          n: p.n, src: p.src, color: p.color, lives: p.lives > 0 ? p.lives : 0, out: p.lives === 0, pts: p.pts, tag: false, won: !!p.won,
           pad: own ? own.pad : '', a: own ? own.a : '', b: own ? own.b : '',
           hand: own && own.hand ? own.hand : [], opts: own && own.opts ? own.opts : [], sel: own && own.sel != null ? own.sel : -1,
           say: own && own.say ? own.say : ''
@@ -713,6 +878,9 @@
       games[id] = game;
     },
     onHud: null,
+    // Appelés par l'écran du projecteur : résultat d'une partie (records, Soirée) et « jeu suivant » en Soirée.
+    onResult: null,
+    onNext: null,
     frame: function (c, W, H, dt, state, dpr) {
       ensure(state, W, H, dpr || 1);
       A.noPad = !state.pads;
@@ -775,7 +943,7 @@
         return;
       }
       if (A.status === 'end') {
-        if (A.timer <= 0) restart();
+        if (A.timer <= 0) again();
         return;
       }
       if (A.status !== 'play' || A.paused || !A.game.choice) return;
@@ -873,7 +1041,17 @@
     A: A, WORLD: WORLD, Sound: Sound, KEY: KEY, K: K,
     particle: particle, sparks: sparks, toast: toast, text: text, finish: finish, restart: restart,
     drawShapes: drawShapes, spots: spots, crosshair: crosshair, playerOf: playerOf,
-    emit: function (ev) { A.events.push(ev); }
+    emit: function (ev) { A.events.push(ev); },
+    // Les règles choisies pour ce jeu (voir modes.js) ; aussi dans A.rules.
+    rules: function () { return A.rules || {}; },
+    // L'aide donnée à un joueur dans « Qui joue ? » : 0 aucune, 1 un peu, 2 beaucoup.
+    help: function (p) { return p && p.help ? p.help : 0; },
+    // Un temps pour réagir, allongé par le réglage « Temps pour réagir ».
+    react: function (t) { return R && R.react ? R.react(t) : t; },
+    // Le nom d'un joueur : son pseudo, sinon J1, J2…
+    label: label,
+    // Les réglages généraux (par exemple les questions ajoutées au quiz).
+    settings: function () { return A.saved || {}; }
   };
 
   root.ARCADE = ARCADE;

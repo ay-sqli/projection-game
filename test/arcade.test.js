@@ -623,3 +623,845 @@ test('petits chevaux : seul, un robot joue en face et la partie avance', () => {
   assert.ok(st.seats.some((s) => s.bot), 'un robot');
   assert.ok(st.seats.every((s) => s.pawns.some((r) => r >= 0)), 'les deux ont sorti des pions');
 });
+
+// Petits chevaux avec des règles choisies : comme arcade.js, on range A.rules puis on (re)lance la
+// partie. Renvoie de quoi jouer : lancer des dés forcés, lire et toucher les boutons de la manette.
+function chevauxWith(S, rules, pads) {
+  const ctx = fakeContext();
+  const state = { shapes: ROOM, arcade: { game: 'chevaux' }, game: { floor: true }, pads: pads.length };
+  S.ARCADE.enter();
+  pads.forEach((src) => S.ARCADE.connect(src));
+  const A = S.ARCADE.debug();
+  const run = (sec) => { for (let t = 0; t < sec; t += 1 / 30) S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1); };
+  run(1.2);
+  S.ARCADE.choice(pads[0], 100); // passe l'explication
+  run(2.6);
+  A.rules = rules;
+  A.game.start(A);
+  const st = A.game.state;
+  const opts = (seat) => A.game.padFor(A, seat.p).opts;
+  const pick = (seat, start) => {
+    const k = opts(seat).findIndex((o) => o.startsWith(start));
+    assert.ok(k >= 0, '« ' + start + ' » dans ' + opts(seat).join(' | '));
+    S.ARCADE.choice(seat.p.src, 100 + k);
+  };
+  const roll = (seat, a, b) => {
+    st.force = [a, b];
+    pick(seat, '🎲 Lancer les dés');
+    run(1);
+  };
+  return { A, st, run, opts, pick, roll };
+}
+
+// La place des pions d'un joueur pour être sur la case abs du parcours.
+const relAt = (seat, abs) => (abs - (1 + 13 * seat.k) + 52) % 52;
+
+test('petits chevaux, règles : on sort un pion sur un 5 (Parchís), plus sur un 6', () => {
+  const S = load();
+  const { A, st, run, opts, roll } = chevauxWith(S, { exit: 5 }, ['pad1', 'pad2']);
+  const me = st.seats[st.turn];
+  roll(me, 6, 6);
+  assert.strictEqual(st.phase, 'none', 'un double 6 ne fait pas sortir de pion');
+  assert.strictEqual(A.game.padMsg(A), 'Pas de 5 : encore un essai');
+  run(1.5);
+  assert.strictEqual(st.seats[st.turn], me, 'on réessaie');
+  roll(me, 5, 2);
+  assert.strictEqual(opts(me).join('|'), 'Sortir un pion', 'le 5 sort un pion');
+  run(4);
+  assert.strictEqual(me.pawns.slice().sort((a, b) => a - b).join(), '-1,-1,-1,2', 'sorti avec le 5, avancé de 2');
+});
+
+test('petits chevaux, règles : deux pions chacun, on gagne quand les deux sont au centre', () => {
+  const S = load();
+  const { A, st, run, pick, roll } = chevauxWith(S, { pawns: 2 }, ['pad1', 'pad2']);
+  assert.ok(st.seats.every((s) => s.pawns.length === 2), 'deux pions par joueur');
+  const me = st.seats[st.turn];
+  me.pawns = [56, 53];
+  roll(me, 3, 2);
+  pick(me, '🎲 3 pas');
+  pick(me, 'Pion 2 → au centre');
+  run(1.5);
+  assert.strictEqual(A.status, 'end', 'les deux pions au centre : partie gagnée');
+  assert.strictEqual(A.winner, me.p);
+  assert.strictEqual(me.p.pts, 2);
+  assert.ok(/deux pions/.test(A.endSmall), A.endSmall);
+});
+
+test('petits chevaux, règles : un barrage ne se passe pas, et un 6 doit l\'ouvrir', () => {
+  const S = load();
+  const { st, run, opts, pick, roll } = chevauxWith(S, { walls: true }, ['pad1', 'pad2']);
+  const me = st.seats[st.turn];
+  const other = st.seats[1 - st.turn];
+  // Deux pions adverses sur la même case, deux cases devant mon pion : ni 2 (s'y poser) ni 4 (passer).
+  const wall = (1 + 13 * me.k + 7) % 52;
+  me.pawns = [5, -1, -1, -1];
+  other.pawns = [relAt(other, wall), relAt(other, wall), -1, -1];
+  roll(me, 2, 4);
+  assert.strictEqual(st.phase, 'none', 'aucun coup possible : ' + opts(me).join(' | '));
+  run(2);
+  assert.strictEqual(me.pawns[0], 5, 'le pion n\'a pas bougé');
+  // Mon propre barrage : avec un 6, il faut l'ouvrir (pas sortir un pion, ni avancer le pion 3).
+  st.turn = st.seats.indexOf(me);
+  st.phase = 'roll';
+  st.counts = [];
+  other.pawns = [-1, -1, -1, -1];
+  me.pawns = [10, 10, 20, -1];
+  roll(me, 6, 1);
+  const six = opts(me);
+  assert.strictEqual(six[0], '🎲 6 pas ✓');
+  assert.ok(six.includes('Pion 1 → ouvre le barrage'), six.join(' | '));
+  assert.ok(!six.some((o) => o.startsWith('Pion 3') || o === 'Sortir un pion'), 'le 6 doit ouvrir le barrage : ' + six.join(' | '));
+  pick(me, '🎲 1 pas');
+  assert.ok(opts(me).includes('Pion 3'), 'le 1 se joue où l\'on veut : ' + opts(me).join(' | '));
+});
+
+test('petits chevaux, règles : le nombre de robots, dans la limite des quatre places', () => {
+  let r = chevauxWith(load(), { bots: 2 }, ['pad1']);
+  assert.strictEqual(r.st.seats.length, 3, 'un joueur et deux robots');
+  assert.strictEqual(r.st.seats.filter((s) => s.bot).map((s) => s.name).join(), 'Robot 1,Robot 2');
+  assert.strictEqual(new Set(r.st.seats.map((s) => s.color)).size, 3, 'trois couleurs différentes');
+  assert.strictEqual(new Set(r.st.seats.map((s) => s.k)).size, 3, 'trois coins différents');
+  r = chevauxWith(load(), { bots: 3 }, ['pad1', 'pad2']);
+  assert.strictEqual(r.st.seats.length, 4, 'deux joueurs et seulement deux robots');
+  assert.strictEqual(r.st.seats.filter((s) => s.bot).length, 2);
+  r = chevauxWith(load(), { bots: 0 }, ['pad1']);
+  assert.strictEqual(r.st.phase, 'wait', 'seul et sans robot : on attend');
+  assert.ok(/deuxième joueur/.test(r.A.game.padFor(r.A, r.A.players[0]).say));
+  r = chevauxWith(load(), { bots: 'auto' }, ['pad1', 'pad2']);
+  assert.ok(r.st.seats.every((s) => !s.bot), 'à deux, pas de robot (comme avant)');
+  r = chevauxWith(load(), {}, ['pad1']);
+  assert.strictEqual(r.st.seats.filter((s) => s.bot).map((s) => s.name).join(), 'Robot', 'seul : un robot (comme avant)');
+});
+
+test('petits chevaux, règles : robots faciles ou forts, avec barrages et trois pions, la partie avance', () => {
+  for (const lvl of ['facile', 'fort']) {
+    const S = load();
+    const { A, st, run } = chevauxWith(S, { bots: 3, botLvl: lvl, walls: true, pawns: 3 }, ['pad1']);
+    assert.strictEqual(st.seats.length, 4);
+    assert.ok(st.seats.every((s) => s.pawns.length === 3));
+    const me = st.seats.find((s) => !s.bot);
+    let moved = 0;
+    for (let k = 0; k < 120 * 30 / 12 && A.status !== 'end'; k++) {
+      run(12 / 30);
+      if (st.mover && st.mover.seat.bot) moved++;
+      const v = A.game.padFor(A, me.p);
+      const i = v.opts.findIndex((o) => !/ pas( ✓)?$/.test(o));
+      if (i >= 0) S.ARCADE.choice(me.p.src, 100 + i);
+    }
+    assert.ok(moved > 0, lvl + ' : les robots jouent');
+    assert.ok(st.seats.some((s) => s.bot && s.pawns.some((r) => r >= 0)), lvl + ' : un robot a sorti un pion');
+  }
+});
+
+test('petits chevaux : couleurs pour daltoniens, chaque place a aussi son symbole', () => {
+  const S = load();
+  S.REGLAGES = { safeColors: () => true, SYMBOLS: ['●', '▲', '■', '◆'], SAFE_COLORS: ['#f0e442', '#56b4e9', '#e69f00', '#cc79a7'] };
+  const { A, st, run } = chevauxWith(S, { bots: 2 }, ['pad1', 'pad2']);
+  run(1); // le dessin passe avec les symboles
+  const syms = st.seats.map((s, i) => {
+    st.turn = i;
+    st.phase = 'roll';
+    return A.game.padMsg(A).charAt(0);
+  });
+  assert.strictEqual(syms.slice().sort().join(''), '■▲◆●'.split('').sort().join(''), 'quatre symboles différents : ' + syms.join(' '));
+  const me = st.seats.find((s) => !s.bot);
+  st.turn = st.seats.indexOf(me);
+  assert.ok(/^[●▲■◆] À toi/.test(A.game.padFor(A, me.p).say), A.game.padFor(A, me.p).say);
+  run(0.5);
+});
+
+// ---------- règles, aide et « Temps pour réagir » : quiz, course, pêche, mémoire, cibles, lampe ----------
+
+// Une pièce pour un petit jeu, avec les réglages (règles, questions du quiz) et les manettes (aide).
+function roomFor(id, settings, padInfo) {
+  return { shapes: ROOM, arcade: { game: id }, game: { floor: true }, pads: 2, settings: settings || null, padInfo: padInfo || {} };
+}
+
+// Fait tourner le jeu jusqu'au départ (explication passée, décompte fini).
+function untilPlay(S, state) {
+  const ctx = fakeContext();
+  for (let i = 0; i < 400; i++) {
+    const A = S.ARCADE.debug();
+    if (A.intro > 0) A.intro = 0;
+    S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
+    if (A.status === 'play') break;
+  }
+  return S.ARCADE.debug();
+}
+
+test('quiz : nombre de questions, temps, thème, questions maison et jokers de l\'aide', () => {
+  const S = load();
+  S.ARCADE.enter();
+  S.ARCADE.connect('pad1');
+  let A = untilPlay(S, roomFor('quiz'));
+  let st = A.game.state;
+  assert.strictEqual(st.count, 10, 'dix questions par défaut');
+  assert.strictEqual(st.ask, 14, '14 s par défaut');
+  assert.strictEqual(st.pool.length, 45, 'toutes les questions');
+  assert.strictEqual(st.answers.length, 4);
+  assert.strictEqual(A.players[0].jokers, 1, 'un joker');
+
+  // Géographie, 5 questions de 20 s, avec « Temps pour réagir » doublé.
+  const react = S.ARCADE.kit.react;
+  S.ARCADE.kit.react = (t) => t * 2;
+  A = untilPlay(S, roomFor('quiz', { rules: { quiz: { count: 5, time: 20, theme: 'geo' } } }));
+  st = A.game.state;
+  S.ARCADE.kit.react = react;
+  assert.strictEqual(st.count, 5);
+  assert.strictEqual(st.ask, 40, '20 s, doublées');
+  assert.ok(st.t > 30, 'le chrono part du temps allongé');
+  assert.ok(st.pool.some((q) => q.q === 'Quelle est la capitale du Maroc ?'));
+  assert.ok(!st.pool.some((q) => q.q === 'Combien font 7 × 8 ?'), 'pas de calcul en géographie');
+
+  // Chaque thème a au moins dix questions, et les quatre font les 45.
+  let total = 0;
+  for (const theme of ['geo', 'nature', 'sciences', 'culture']) {
+    A = untilPlay(S, roomFor('quiz', { rules: { quiz: { theme, count: 20 } } }));
+    st = A.game.state;
+    assert.ok(st.pool.length >= 10, theme + ' : ' + st.pool.length + ' questions');
+    assert.strictEqual(st.count, st.pool.length, '20 demandées : on s\'arrête aux questions du thème');
+    total += st.pool.length;
+  }
+  assert.strictEqual(total, 45);
+
+  // Mes questions : seulement elles, un meuble par réponse.
+  const mine = { rules: { quiz: { theme: 'miennes' } }, questions: [{ q: 'Ma question ?', a: ['Oui', 'Non'] }, { q: 'Et celle-ci ?', a: ['A', 'B', 'C'] }] };
+  A = untilPlay(S, roomFor('quiz', mine));
+  st = A.game.state;
+  assert.strictEqual(st.pool.length, 2);
+  assert.strictEqual(st.count, 2, 'pas plus de questions qu\'on en a écrit');
+  assert.ok(['Ma question ?', 'Et celle-ci ?'].includes(st.q));
+  assert.strictEqual(st.zones.length, st.answers.length, 'un meuble par réponse');
+  assert.ok(st.answers.length === 2 || st.answers.length === 3);
+  assert.strictEqual(st.answers.filter((a) => a.good).length, 1);
+  // « Tous » : elles s'ajoutent aux autres.
+  A = untilPlay(S, roomFor('quiz', Object.assign({}, mine, { rules: { quiz: { theme: 'tout' } } })));
+  assert.strictEqual(A.game.state.pool.length, 47);
+  // « Mes questions » sans questions : toutes les autres, et on le dit au départ.
+  A = untilPlay(S, roomFor('quiz', { rules: { quiz: { theme: 'miennes', count: 5 } } }));
+  assert.strictEqual(A.game.state.pool.length, 45);
+  assert.ok(A.toasts.some((t) => /Pas encore de questions à toi/.test(t.text)), A.toasts.map((t) => t.text).join(' | '));
+
+  // L'aide : un ou deux jokers de plus, et toujours un seul par question.
+  S.ARCADE.connect('pad2');
+  A = untilPlay(S, roomFor('quiz', { rules: { quiz: { count: 15 } } }, { pad1: { help: 2 }, pad2: { help: 1 } }));
+  const p1 = A.players.find((p) => p.src === 'pad1');
+  const p2 = A.players.find((p) => p.src === 'pad2');
+  assert.strictEqual(p1.jokers, 3);
+  assert.strictEqual(p2.jokers, 2);
+  A.game.press(A, p1, S.ARCADE.KEY.JUMP);
+  A.game.press(A, p1, S.ARCADE.KEY.JUMP);
+  assert.strictEqual(p1.jokers, 2, 'un seul joker par question');
+  assert.ok(p1.double);
+});
+
+test('course : nombre de tours, robot toujours ou jamais, et l\'aide donne un peu de vitesse', () => {
+  const S = load();
+  S.ARCADE.enter();
+  S.ARCADE.connect('pad1');
+  let A = untilPlay(S, roomFor('course'));
+  let G = A.game.state;
+  assert.strictEqual(G.laps, 3, 'trois tours par défaut');
+  assert.ok(G.bot, 'seul : contre le robot');
+  A = untilPlay(S, roomFor('course', { rules: { course: { bot: 'jamais' } } }));
+  assert.strictEqual(A.game.state.bot, null, 'robot : jamais');
+
+  S.ARCADE.connect('pad2');
+  // Pose la voiture de J1 sur la ligne d'arrivée, à la fin de son premier tour.
+  const finishLap = (state) => {
+    A = untilPlay(S, state);
+    G = A.game.state;
+    const car = G.cars.pad1;
+    car.x = G.gates[0].x;
+    car.y = G.gates[0].y;
+    car.next = 0;
+    car.v = 0;
+    car.bump = 0;
+    S.ARCADE.frame(fakeContext(), 1280, 720, 1 / 30, state, 1);
+    return car;
+  };
+  let car = finishLap(roomFor('course', { rules: { course: { bot: 'toujours', laps: 1 } } }, { pad1: { help: 2 } }));
+  assert.ok(G.bot, 'à deux, le robot court quand même');
+  assert.strictEqual(G.laps, 1);
+  assert.strictEqual(car.lap, 1);
+  assert.ok(car.done, 'un seul tour : la course est finie');
+  assert.ok(Math.abs(car.fast - 1.16) < 1e-9, 'aide 2 : +16 % de vitesse de pointe (' + car.fast + ')');
+  assert.strictEqual(G.cars.pad2.fast, 1, 'sans aide : vitesse normale');
+  car = finishLap(roomFor('course', { rules: { course: { laps: 5 } } }));
+  assert.strictEqual(G.bot, null, 'à deux, robot « seulement si on est seul » : pas de robot');
+  assert.strictEqual(car.lap, 1);
+  assert.ok(!car.done, 'cinq tours : il en reste quatre');
+});
+
+test('course : le robot facile, normal ou fort finit la course, et le plus fort va le plus vite', () => {
+  const times = {};
+  for (const lvl of ['facile', 'normal', 'fort']) {
+    const S = load();
+    S.ARCADE.enter();
+    const state = roomFor('course', { rules: { course: { bot: 'toujours', botLvl: lvl } } });
+    const ctx = fakeContext();
+    let t = 0;
+    for (; t < 120; t += 1 / 30) {
+      const A = S.ARCADE.debug();
+      if (A.intro > 0) A.intro = 0;
+      S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
+      if (A.game && A.game.state.bot && A.game.state.bot.done) break;
+    }
+    times[lvl] = Math.round(t);
+  }
+  assert.ok(times.facile < 120, 'le robot facile finit aussi : ' + JSON.stringify(times));
+  assert.ok(times.fort < times.normal && times.normal < times.facile, JSON.stringify(times));
+});
+
+test('pêche : « Temps pour réagir » et l\'aide laissent plus de temps pour ferrer', () => {
+  const S = load();
+  S.ARCADE.enter();
+  S.ARCADE.connect('pad1');
+  S.ARCADE.connect('pad2');
+  const state = roomFor('peche', null, { pad2: { help: 2 } });
+  const A = untilPlay(S, state);
+  const G = A.game.state;
+  // Un petit poisson juste sous l'hameçon de ce joueur : il mord tout de suite.
+  const bite = (src) => {
+    for (const k in G.lines) {
+      G.lines[k].state = 'idle';
+      G.lines[k].fish = null;
+    }
+    const p = A.players.find((q) => q.src === src);
+    const l = G.lines[src];
+    l.state = 'wait';
+    l.hx = p.x = A.W / 2;
+    l.hy = p.y = A.H * 0.6;
+    G.fish = [{ kind: 'petit', x: l.hx, y: l.hy, y0: l.hy, vx: A.u, ph: 0, size: 0.3 * A.u, flee: 0, shy: 0 }];
+    G.spawnT = 99;
+    S.ARCADE.frame(fakeContext(), 1280, 720, 1 / 30, state, 1);
+    assert.strictEqual(l.state, 'bite', src + ' : ça mord');
+    return l.t;
+  };
+  const base = bite('pad1');
+  assert.ok(Math.abs(base - (0.65 - 1 / 30)) < 1e-6, 'comme avant : ' + base);
+  assert.ok(Math.abs(bite('pad2') - (1.3 - 1 / 30)) < 1e-6, 'aide 2 : deux fois plus de temps');
+  S.ARCADE.kit.react = (t) => t * 1.5;
+  assert.ok(Math.abs(bite('pad1') - (0.975 - 1 / 30)) < 1e-6, '« Temps pour réagir » : plus long');
+});
+
+test('mémoire : l\'aide donne des cœurs en plus, « Temps pour réagir » laisse plus de temps', () => {
+  const S = load();
+  S.ARCADE.enter();
+  S.ARCADE.connect('pad1');
+  S.ARCADE.connect('pad2');
+  const state = roomFor('memoire', null, { pad1: { help: 1 }, pad2: { help: 2 } });
+  let A = untilPlay(S, state);
+  assert.strictEqual(A.players.map((p) => p.lives).join(','), '4,5', 'trois cœurs, plus un ou deux');
+  const inputTime = () => {
+    for (let i = 0; i < 600 && A.game.state.phase !== 'input'; i++) S.ARCADE.frame(fakeContext(), 1280, 720, 1 / 30, state, 1);
+    return A.game.state.t;
+  };
+  const normal = inputTime();
+  assert.ok(normal > 7 && normal <= 7.4, 'deux lumières : 7,4 s pour répondre (' + normal + ')');
+  S.ARCADE.kit.react = (t) => t * 2;
+  S.ARCADE.command('restart');
+  A = untilPlay(S, state);
+  assert.ok(inputTime() > 14, 'temps doublé');
+});
+
+test('cibles et lampe : l\'aide élargit la visée du joueur aidé (pas les bombes)', () => {
+  const S = load();
+  const K = S.ARCADE.KEY;
+  S.ARCADE.enter();
+  S.ARCADE.connect('pad1');
+  S.ARCADE.connect('pad2');
+  let A = untilPlay(S, roomFor('cibles', null, { pad2: { help: 2 } }));
+  const G = A.game.state;
+  // Une cible posée dans le vide, et un tir à une fois et demie son rayon.
+  const shoot = (src, kind) => {
+    const p = A.players.find((q) => q.src === src);
+    const r = 0.55 * A.u;
+    const t = { kind: kind || 'cible', r, t: 1, life: 99, hit: 0, x: A.W * 0.2, y: A.H * 0.3, y0: A.H * 0.3, y1: A.H * 0.3 };
+    G.targets = [t];
+    p.x = t.x + 1.5 * r;
+    p.y = t.y;
+    p.ammo = 6;
+    p.reload = 0;
+    A.game.press(A, p, K.FIRE);
+    return t.hit > 0;
+  };
+  assert.strictEqual(shoot('pad1'), false, 'sans aide : à côté');
+  assert.strictEqual(shoot('pad2'), true, 'avec l\'aide : touchée');
+  assert.strictEqual(shoot('pad2', 'bombe'), false, 'l\'aide n\'agrandit pas les bombes');
+
+  const lstate = roomFor('lampe', null, { pad2: { help: 2 } });
+  A = untilPlay(S, lstate);
+  const L = A.game.state;
+  const p1 = A.players.find((q) => q.src === 'pad1');
+  const p2 = A.players.find((q) => q.src === 'pad2');
+  const grab = (p) => {
+    L.gems = [{ x: A.W / 2, y: A.H / 2, color: '#ffffff', got: false, ph: 0 }];
+    L.ghosts = [];
+    p.x = A.W / 2 + 1.1 * A.u;
+    p.y = A.H / 2;
+    A.game.press(A, p, K.FIRE);
+    return L.gems[0].got;
+  };
+  assert.strictEqual(grab(p1), false, 'sans aide : trop loin');
+  assert.strictEqual(grab(p2), true, 'avec l\'aide : attrapée');
+  // La lumière du joueur aidé porte plus loin : un fantôme à 3 cases est éclairé par elle.
+  p1.x = A.W * 0.1;
+  p1.y = A.H * 0.1;
+  p2.x = A.W / 2;
+  p2.y = A.H / 2;
+  L.ghosts = [{ x: A.W / 2 + 3 * A.u, y: A.H / 2, vx: 0, vy: 0, tx: A.W / 2 + 3 * A.u, ty: A.H / 2, lit: 0, litBy: null, caught: 0, hue: 0, ph: 0, moan: 1, freeze: 0 }];
+  S.ARCADE.frame(fakeContext(), 1280, 720, 1 / 30, lstate, 1);
+  assert.strictEqual(L.ghosts[0].litBy, p2);
+});
+
+test('quiz : un pseudo trop long est raccourci sous la question, pour ne pas toucher le voisin', () => {
+  const S = load();
+  S.ARCADE.enter();
+  ['pad1', 'pad2', 'pad3', 'pad4'].forEach((src) => S.ARCADE.connect(src));
+  const A = untilPlay(S, roomFor('quiz', null, { pad1: { name: 'Bérénice-Alexandra la Grande' }, pad2: { name: 'Zoé' } }));
+  const seen = [];
+  S.GAME.kit.text = (c, str) => seen.push(String(str));
+  A.game.drawTop(fakeContext(), A, A.u);
+  const max = 1.45 * A.u;
+  const tags = seen.filter((s) => /^(Bér|Zoé|J\d)/.test(s));
+  assert.ok(tags.some((s) => s.includes('…')), 'le long pseudo est coupé : ' + tags.join(' | '));
+  assert.ok(tags.includes('Zoé'), 'un pseudo court reste entier');
+  // Le faux canevas mesure 10 px par lettre.
+  tags.forEach((s) => assert.ok(s.length * 10 <= max, s + ' tient dans ' + Math.round(max) + ' px'));
+});
+
+// ---------- jeux de combat : règles, deux contre deux, aide, même personnage deux fois ----------
+
+// Une pièce pour un jeu de combat, avec ses règles (settings.rules) et l'aide des manettes (padInfo).
+function fightRoom(id, rules, padInfo, pads) {
+  return { shapes: ROOM, arcade: { game: id }, game: { floor: true }, pads: pads || 2, settings: { rules: { [id]: rules || {} } }, padInfo: padInfo || {} };
+}
+
+// Quelques secondes de jeu (l'explication est sautée) ; input(k, A) règle les manettes à chaque image.
+function fightRun(S, state, seconds, input) {
+  const ctx = fakeContext();
+  for (let t = 0; t < seconds; t += 1 / 30) {
+    const A = S.ARCADE.debug();
+    if (A.intro > 0) A.intro = 0;
+    if (input) input(Math.round(t * 30), A);
+    S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
+  }
+  return S.ARCADE.debug();
+}
+
+// Joue jusqu'à ce que ok(état du jeu, A) soit vrai.
+function fightUntil(S, state, ok) {
+  const ctx = fakeContext();
+  for (let i = 0; i < 900; i++) {
+    const A = S.ARCADE.debug();
+    if (A.intro > 0) A.intro = 0;
+    if (A.game && A.game.state && ok(A.game.state, A)) return A;
+    S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1);
+  }
+  return S.ARCADE.debug();
+}
+
+// Démarre un jeu de combat : manettes branchées, J1 valide la carte « contre qui ».
+function fightStart(S, id, rules, padInfo, pads) {
+  S.ARCADE.enter();
+  for (let i = 1; i <= pads; i++) S.ARCADE.connect('pad' + i);
+  const state = fightRoom(id, rules, padInfo, pads);
+  fightUntil(S, state, (s, A) => A.status === 'play');
+  if (fightStep(S) === 'mode') fightRun(S, state, 0.3, (k) => S.ARCADE.setInput('pad1', k < 2 ? 8 : 0));
+  return state;
+}
+function fightStep(S) {
+  const A = S.ARCADE.debug();
+  return A.game && A.game.state ? A.game.state.step : null;
+}
+
+test('combat, règles : une manche, sans chrono, 150 points de vie, au hasard ; l\'aide donne plus de vie', () => {
+  const S = load();
+  const state = fightStart(S, 'combat', { rounds: 1, time: 0, hp: 150, pick: 'hasard' }, { pad2: { help: 2 } }, 2);
+  let A = S.ARCADE.debug();
+  const st = A.game.state;
+  assert.notStrictEqual(st.phase, 'choose', 'au hasard : pas d\'écran de choix');
+  assert.strictEqual(st.mode, 'duo');
+  const f1 = st.fighters.find((f) => f.p.src === 'pad1');
+  const f2 = st.fighters.find((f) => f.p.src === 'pad2');
+  assert.notStrictEqual(f1.id, f2.id, 'deux combattants différents');
+  assert.strictEqual(f1.maxHp, 150);
+  assert.strictEqual(f2.maxHp, 225, 'beaucoup d\'aide : +50 % de vie');
+  assert.ok(Math.abs(f2.take - 0.6) < 1e-9, 'et 40 % de coups en moins');
+  A = fightUntil(S, state, (s) => s.phase === 'fight');
+  assert.strictEqual(st.roundT, Infinity, 'sans chrono');
+  fightRun(S, state, 2);
+  assert.strictEqual(st.phase, 'fight', 'la manche ne s\'arrête pas toute seule');
+  f2.hp = 0;
+  f2.state = 'ko';
+  A = fightRun(S, state, 6);
+  assert.strictEqual(A.status, 'end', 'une seule manche suffit');
+  assert.strictEqual(A.winner.src, 'pad1');
+});
+
+test('combat, règles : à quatre en deux contre deux, on ne touche pas son équipier, l\'équipe gagne', () => {
+  const S = load();
+  const state = fightStart(S, 'combat', { rounds: 1, teams: true, pick: 'hasard' }, {}, 4);
+  let A = fightUntil(S, state, (s) => s.phase === 'fight');
+  const st = A.game.state;
+  const by = (src) => st.fighters.find((f) => f.p.src === src);
+  const [j1, j2, j3, j4] = ['pad1', 'pad2', 'pad3', 'pad4'].map(by);
+  assert.deepStrictEqual([j1.team, j2.team, j3.team, j4.team], [1, 2, 1, 2], 'J1 + J3 contre J2 + J4');
+  assert.strictEqual(j3.teamColor, j1.color, 'l\'équipe 1 a la couleur de J1');
+  assert.strictEqual(j4.teamColor, j2.color);
+  // J2 et J3 collés devant J1, qui frappe : seul l'adversaire est touché.
+  for (let k = 0; k < 30; k++) {
+    for (const f of [j2, j3]) {
+      f.x = j1.x + 0.5 * A.u;
+      f.y = j1.y;
+      f.vx = 0;
+      f.inv = 0;
+    }
+    j1.face = 1;
+    fightRun(S, state, 1 / 30, () => S.ARCADE.setInput('pad1', k % 6 === 0 ? 8 : 0));
+  }
+  assert.ok(j2.hp < j2.maxHp, 'l\'adversaire est touché (' + j2.hp + ')');
+  assert.strictEqual(j3.hp, j3.maxHp, 'l\'équipier ne l\'est pas');
+  j2.hp = 0;
+  j2.state = 'ko';
+  j4.hp = 0;
+  j4.state = 'ko';
+  A = fightRun(S, state, 6);
+  assert.strictEqual(A.status, 'end');
+  assert.match(A.endText, /L'équipe 1 \(J1 \+ J3\) gagne/);
+  assert.strictEqual(A.winner.team, true);
+  assert.strictEqual(A.winner.label, 'Équipe 1');
+  assert.strictEqual(A.winner.color, j1.color);
+});
+
+test('combat : les règles par défaut ne changent rien, et un personnage pris deux fois change de couleurs', () => {
+  const S = load();
+  const state = fightStart(S, 'combat', {}, {}, 2);
+  const A = S.ARCADE.debug();
+  const st = A.game.state;
+  assert.strictEqual(st.step, 'pick', 'chacun choisit son combattant');
+  A.players[1].pick = A.players[0].pick;
+  fightRun(S, state, 0.3, (k) => {
+    S.ARCADE.setInput('pad1', k < 2 ? 8 : 0);
+    S.ARCADE.setInput('pad2', k < 2 ? 8 : 0);
+  });
+  assert.strictEqual(st.fighters.length, 2);
+  assert.strictEqual(st.fighters[0].id, st.fighters[1].id, 'le même personnage');
+  assert.strictEqual(st.fighters.map((f) => f.alt).join(','), '0,1', 'le second a d\'autres couleurs');
+  assert.strictEqual(st.fighters.map((f) => f.maxHp).join(','), '100,100');
+  assert.strictEqual(st.roundT, 60, 'manche de 60 s');
+  assert.strictEqual(st.teams, null);
+});
+
+test('éjection, règles : vies, vies en plus de l\'aide, et niveau de l\'ordinateur', () => {
+  const seen = {};
+  for (const cpu of ['facile', 'normal', 'fort']) {
+    const S = load();
+    fightStart(S, 'ejection', { lives: 1, cpu, pick: 'hasard' }, { pad1: { help: 2 } }, 1);
+    const st = S.ARCADE.debug().game.state;
+    const me = st.fighters.find((f) => !f.bot);
+    const bot = st.fighters.find((f) => f.bot);
+    assert.ok(bot, 'seul : contre l\'ordinateur');
+    assert.strictEqual(bot.lives, 1, 'une vie');
+    assert.strictEqual(me.lives, 3, 'une vie, plus deux pour l\'aide');
+    seen[cpu] = bot;
+  }
+  assert.strictEqual(seen.normal.lvl, 0.55, 'normal : comme avant');
+  assert.strictEqual(seen.normal.power, 1);
+  assert.strictEqual(seen.normal.react, 0);
+  assert.ok(seen.facile.lvl < seen.normal.lvl && seen.facile.power < 1 && seen.facile.react > 0, 'facile : plus maladroit et plus lent');
+  assert.ok(seen.fort.lvl > seen.normal.lvl && seen.fort.power > 1, 'fort : plus adroit et plus fort');
+});
+
+test('colline, survie, tournoi : points pour gagner, vies, difficulté des vagues, nombre de combats', () => {
+  // Roi de la colline à 15 points.
+  let S = load();
+  let state = fightStart(S, 'colline', { goal: 15, pick: 'hasard' }, {}, 2);
+  let A = fightUntil(S, state, (s) => s.phase === 'fight');
+  const st = A.game.state;
+  const Z = A.game.zone;
+  const f1 = st.fighters.find((f) => f.p.src === 'pad1');
+  st.fighters.find((f) => f.p.src === 'pad2').out = true;
+  Z.t = 99;
+  f1.score = 14.2;
+  f1.x = Z.x;
+  f1.y = Z.y - 0.3 * A.u;
+  f1.vx = 0;
+  f1.vy = 0;
+  A = fightRun(S, state, 3);
+  assert.strictEqual(A.status, 'end', 'gagné à 15 points (score ' + f1.score.toFixed(1) + ')');
+
+  // Survie : cinq vies (plus une pour l'aide), vagues faciles, normales ou difficiles.
+  const waves = {};
+  for (const diff of ['facile', 'normal', 'difficile']) {
+    S = load();
+    state = fightStart(S, 'survie', { lives: 5, diff, pick: 'hasard' }, { pad1: { help: 1 } }, 1);
+    A = fightUntil(S, state, (s) => s.phase === 'count');
+    const queue = A.game.waves.queue;
+    const me = A.game.state.fighters.find((f) => !f.bot);
+    assert.strictEqual(me.lives, 6);
+    assert.strictEqual(me.maxHp, 125, 'un peu d\'aide : +25 % de vie');
+    A = fightUntil(S, state, (s) => s.fighters.some((f) => f.bot));
+    waves[diff] = { queue, foe: A.game.state.fighters.find((f) => f.bot) };
+  }
+  assert.strictEqual(waves.normal.queue, 2, 'vague 1 normale : comme avant');
+  assert.strictEqual(waves.normal.foe.maxHp, 38);
+  assert.ok(waves.facile.queue < 2 && waves.difficile.queue > 2);
+  assert.ok(waves.facile.foe.maxHp < 38 && waves.difficile.foe.maxHp > 38);
+
+  // Tournoi en trois combats, facile, puis six combats normaux comme avant.
+  S = load();
+  state = fightStart(S, 'tournoi', { fights: 3, diff: 'facile', pick: 'hasard' }, {}, 1);
+  A = fightUntil(S, state, (s) => s.phase === 'count');
+  assert.strictEqual(A.game.tournoi.ladder.length, 3);
+  const easy = A.game.state.fighters.find((f) => f.bot);
+  S = load();
+  state = fightStart(S, 'tournoi', { pick: 'hasard' }, {}, 1);
+  A = fightUntil(S, state, (s) => s.phase === 'count');
+  assert.strictEqual(A.game.tournoi.ladder.length, 6);
+  const normal = A.game.state.fighters.find((f) => f.bot);
+  assert.strictEqual(normal.maxHp, 70);
+  assert.strictEqual(normal.lvl, 0.15);
+  assert.ok(easy.maxHp < normal.maxHp && easy.lvl < normal.lvl);
+});
+
+// ---------- dernière carte : règles de la maison, robots et accessibilité ----------
+
+// Une table de « Dernière carte » avec des règles choisies (rangées comme celles de la télécommande),
+// prête à jouer. Renvoie de quoi préparer les mains, lire et toucher la manette de chaque place.
+function cartesWith(S, rules, pads, padInfo) {
+  const ctx = fakeContext();
+  const state = {
+    shapes: ROOM, arcade: { game: 'cartes' }, game: { floor: true }, pads: pads.length,
+    settings: { rules: { cartes: rules } }, padInfo: padInfo || {}
+  };
+  S.ARCADE.enter();
+  pads.forEach((src) => S.ARCADE.connect(src));
+  const A = S.ARCADE.debug();
+  const run = (sec) => { for (let t = 0; t < sec; t += 1 / 30) S.ARCADE.frame(ctx, 1280, 720, 1 / 30, state, 1); };
+  run(1.2);
+  S.ARCADE.choice(pads[0], 100); // passe l'explication
+  run(2.6);
+  const st = A.game.state;
+  const view = (seat) => A.game.padFor(A, seat.p);
+  // Touche le bouton dont le libellé commence par… (comme sur le téléphone).
+  const pick = (seat, start) => {
+    const k = view(seat).opts.findIndex((o) => o.startsWith(start));
+    assert.ok(k >= 0, '« ' + start + ' » dans ' + view(seat).opts.join(' | '));
+    S.ARCADE.choice(seat.p.src, 100 + k);
+  };
+  // Touche la carte code dans la main de ce joueur.
+  const put = (seat, code) => {
+    const i = seat.hand.indexOf(code);
+    assert.ok(i >= 0, code + ' dans ' + seat.hand.join());
+    S.ARCADE.choice(seat.p.src, i);
+  };
+  // Prépare la table : au tour de la première place, la carte du dessus, la main de chacun.
+  const deal = (top, hands) => {
+    Object.assign(st, { turn: 0, dir: 1, discard: [top], color: top[0], phase: 'turn', drew: false, passT: 0, debt: 0, chal: null, pendingWild: null });
+    hands.forEach((h, i) => {
+      st.seats[i].hand = h.slice();
+      st.seats[i].called = false;
+    });
+  };
+  return { A, st, run, view, pick, put, deal };
+}
+
+test('dernière carte, règles : cartes au départ, nombre de robots (quatre places), un joueur qui arrive prend la place d\'un robot', () => {
+  const S = load();
+  let r = cartesWith(S, { hand: 5, bots: 3 }, ['pad1']);
+  assert.strictEqual(r.st.seats.length, 4, 'un joueur et trois robots');
+  assert.strictEqual(r.st.seats.filter((s) => s.bot).map((s) => s.name).join(), 'Robot 1,Robot 2,Robot 3');
+  assert.ok(r.st.seats.every((s) => s.hand.length === 5), 'cinq cartes chacun : ' + r.st.seats.map((s) => s.hand.length).join());
+  const robot = r.st.seats[3];
+  S.ARCADE.connect('pad2');
+  assert.strictEqual(r.st.seats.length, 4, 'table pleine : toujours quatre places');
+  assert.strictEqual(robot.p.src, 'pad2', 'le nouveau prend la place du dernier robot');
+  assert.ok(!robot.bot && robot.hand.length === 5, 'et garde sa main');
+  r = cartesWith(load(), { hand: 10, bots: 3 }, ['pad1', 'pad2']);
+  assert.strictEqual(r.st.seats.length, 4, 'deux joueurs et seulement deux robots');
+  assert.strictEqual(r.st.seats.filter((s) => s.bot).length, 2);
+  assert.strictEqual(r.view(r.st.seats[0]).hand.length, 10, 'dix cartes sur la manette');
+  r = cartesWith(load(), { bots: 1 }, ['pad1', 'pad2']);
+  assert.strictEqual(r.st.seats.length, 3, 'deux joueurs et un robot');
+  r = cartesWith(load(), { bots: 0 }, ['pad1']);
+  assert.strictEqual(r.st.phase, 'wait', 'seul et sans robot : on attend');
+  assert.ok(/deuxième joueur/.test(r.A.game.padFor(r.A, r.A.players[0]).say));
+  r = cartesWith(load(), {}, ['pad1', 'pad2']);
+  assert.ok(r.st.seats.every((s) => !s.bot && s.hand.length === 7), 'à deux : pas de robot, sept cartes (comme avant)');
+  r = cartesWith(load(), {}, ['pad1']);
+  assert.strictEqual(r.st.seats.filter((s) => s.bot).map((s) => s.name).join(), 'Robot 1,Robot 2', 'seul : deux robots (comme avant)');
+});
+
+test('dernière carte, règles : on cumule les +2 et les +4, le premier qui ne cumule pas pioche le tout', () => {
+  const { st, view, pick, put, deal } = cartesWith(load(), { stack: true }, ['pad1', 'pad2', 'pad3']);
+  const [a, b, c] = st.seats;
+  deal('r3', [['rD', 'g5', 'g6'], ['bD', 'y1', 'y2'], ['g1', 'g2', 'g3']]);
+  put(a, 'rD');
+  assert.strictEqual(st.seats[st.turn], b, 'le +2 attend le suivant');
+  assert.strictEqual(view(b).opts[0], 'Piocher 2');
+  assert.ok(view(b).hand.includes('bD*') && !view(b).hand.includes('y1*'), 'seul son +2 peut cumuler : ' + view(b).hand.join());
+  put(b, 'bD');
+  assert.strictEqual(c.hand.length, 7, 'le troisième n\'a ni +2 ni +4 : il pioche 2 + 2 tout de suite');
+  assert.strictEqual(st.debt, 0);
+  assert.strictEqual(st.seats[st.turn], a, 'et passe son tour');
+  // Un +4 sur un +2 : le suivant ne peut plus cumuler qu'un +4.
+  deal('r3', [['rD', 'g5', 'g6'], ['wQ', 'y1', 'y2'], ['gD', 'wQ', 'g3']]);
+  put(a, 'rD');
+  put(b, 'wQ');
+  pick(b, 'Bleu');
+  assert.strictEqual(st.debt, 6);
+  assert.ok(view(c).hand.includes('wQ*') && !view(c).hand.includes('gD*'), 'sur un +4, seul un +4 cumule : ' + view(c).hand.join());
+  pick(c, 'Piocher 6');
+  assert.strictEqual(c.hand.length, 9);
+  assert.strictEqual(st.seats[st.turn], a);
+  // Sans la règle (comme avant) : le +2 fait piocher le suivant tout de suite, qui passe son tour.
+  const d = cartesWith(load(), {}, ['pad1', 'pad2', 'pad3']);
+  d.deal('r3', [['rD', 'g5', 'g6'], ['bD', 'y1', 'y2'], ['g1', 'g2', 'g3']]);
+  d.put(d.st.seats[0], 'rD');
+  assert.strictEqual(d.st.seats[1].hand.length, 5);
+  assert.strictEqual(d.st.seats[d.st.turn], d.st.seats[2]);
+});
+
+test('dernière carte, règles : piocher jusqu\'à pouvoir jouer', () => {
+  const { st, view, pick, deal } = cartesWith(load(), { drawUntil: true }, ['pad1', 'pad2']);
+  const a = st.seats[0];
+  deal('r3', [['g1', 'g2', 'y4'], ['b1', 'b2']]);
+  st.pile = ['b5', 'r5', 'b9', 'y7', 'g8']; // la pioche se tire par la fin
+  pick(a, 'Piocher');
+  assert.strictEqual(a.hand.length, 7, 'trois cartes qui ne vont pas, puis le 5 rouge');
+  assert.strictEqual(st.pile.join(), 'b5', 'on s\'arrête à la première qui va');
+  assert.strictEqual(view(a).opts[0], 'Passer');
+  assert.ok(view(a).hand.includes('r5*'), view(a).hand.join());
+  // Sans la règle (comme avant) : une seule carte.
+  const d = cartesWith(load(), {}, ['pad1', 'pad2']);
+  d.deal('r3', [['g1', 'g2', 'y4'], ['b1', 'b2']]);
+  d.st.pile = ['b5', 'r5', 'b9', 'y7', 'g8'];
+  d.pick(d.st.seats[0], 'Piocher');
+  assert.strictEqual(d.st.seats[0].hand.length, 4);
+});
+
+test('dernière carte, règles : le 7 échange sa main avec le joueur choisi, le 0 fait tourner toutes les mains', () => {
+  const { st, view, pick, put, deal } = cartesWith(load(), { sevenZero: true }, ['pad1', 'pad2', 'pad3']);
+  const [a, b, c] = st.seats;
+  deal('r3', [['r7', 'g1', 'g2'], ['b1'], ['y1', 'y2', 'y3', 'y4']]);
+  b.called = true;
+  put(a, 'r7');
+  assert.strictEqual(st.phase, 'swap');
+  assert.strictEqual(view(a).opts.join('|'), 'Joueur 2 · 1 carte|Joueur 3 · 4 cartes');
+  pick(a, 'Joueur 2');
+  assert.strictEqual(a.hand.join(), 'b1', 'il prend la main du joueur 2');
+  assert.strictEqual(b.hand.join(), 'g1,g2', 'qui reçoit la sienne');
+  assert.ok(a.called, 'une seule carte reçue : « Dernière carte ! » d\'office');
+  assert.strictEqual(st.seats[st.turn], b);
+  b.hand = ['r0', 'y9', 'y8'];
+  put(b, 'r0');
+  assert.strictEqual(c.hand.join(), 'y9,y8', 'chaque main passe au suivant');
+  assert.strictEqual(a.hand.join(), 'y1,y2,y3,y4');
+  assert.strictEqual(b.hand.join(), 'b1');
+  assert.strictEqual(st.seats[st.turn], c);
+});
+
+test('dernière carte, règles : contester un +4', () => {
+  const { st, view, pick, put, deal } = cartesWith(load(), { challenge: true }, ['pad1', 'pad2']);
+  const [a, b] = st.seats;
+  // a avait du rouge : contesté avec raison, c'est lui qui pioche 4, et b joue.
+  deal('r3', [['wQ', 'r1', 'g2'], ['b1', 'b2', 'y3']]);
+  put(a, 'wQ');
+  pick(a, 'Bleu');
+  assert.strictEqual(st.seats[st.turn], b);
+  assert.strictEqual(view(b).opts.join('|'), 'Piocher 4|Contester le +4');
+  pick(b, 'Contester');
+  assert.strictEqual(a.hand.length, 6, 'le joueur du +4 pioche 4');
+  assert.strictEqual(b.hand.length, 3);
+  assert.strictEqual(st.seats[st.turn], b, 'le contestataire joue');
+  assert.ok(view(b).hand.includes('b1*'), 'dans la couleur choisie');
+  // a n'avait pas de rouge : contesté à tort, b pioche 6 et passe son tour.
+  deal('r3', [['wQ', 'g1', 'g2'], ['b1', 'b2', 'y3']]);
+  put(a, 'wQ');
+  pick(a, 'Vert');
+  pick(b, 'Contester');
+  assert.strictEqual(b.hand.length, 9);
+  assert.strictEqual(a.hand.length, 2);
+  assert.strictEqual(st.seats[st.turn], a);
+  // Sans contester : il pioche 4 et passe son tour, comme sans la règle.
+  deal('r3', [['wQ', 'g1', 'g2'], ['b1', 'b2', 'y3']]);
+  put(a, 'wQ');
+  pick(a, 'Vert');
+  pick(b, 'Piocher 4');
+  assert.strictEqual(b.hand.length, 7);
+  assert.strictEqual(st.seats[st.turn], a);
+});
+
+test('dernière carte, règles : partie en points, les manches s\'enchaînent jusqu\'à l\'objectif', () => {
+  const { A, st, run, view, put, deal } = cartesWith(load(), { goal: 100 }, ['pad1', 'pad2']);
+  const [a] = st.seats;
+  deal('r3', [['r5'], ['wJ', 'bD', 'g7']]);
+  a.called = true;
+  put(a, 'r5');
+  assert.strictEqual(st.phase, 'round', 'la manche est finie, pas la partie');
+  assert.strictEqual(A.status, 'play');
+  assert.strictEqual(a.p.pts, 77, '★ 50 + (+2) 20 + 7');
+  assert.ok(/77 \/ 100/.test(view(a).say), view(a).say);
+  assert.ok(/^Manche 1/.test(A.game.hudLine(A)), A.game.hudLine(A));
+  run(8.5);
+  assert.strictEqual(st.phase, 'turn', 'la manche suivante commence toute seule');
+  assert.ok(st.seats.every((s) => s.hand.length === 7));
+  assert.ok(/^Manche 2/.test(A.game.hudLine(A)));
+  assert.strictEqual(a.p.pts, 77, 'les points restent');
+  const a2 = st.seats[0];
+  deal('y3', [['y5'], ['wQ']]);
+  a2.called = true;
+  put(a2, 'y5');
+  assert.strictEqual(A.status, 'end', '127 points : la partie est gagnée');
+  assert.strictEqual(A.winner, a2.p);
+  assert.strictEqual(a2.p.pts, 127);
+  assert.ok(/127 points/.test(A.endSmall), A.endSmall);
+  // Une seule manche (comme avant) : le premier sans carte gagne la partie.
+  const d = cartesWith(load(), {}, ['pad1', 'pad2']);
+  d.deal('r3', [['r5'], ['wJ']]);
+  d.st.seats[0].called = true;
+  d.put(d.st.seats[0], 'r5');
+  assert.strictEqual(d.A.status, 'end');
+  assert.strictEqual(d.st.seats[0].p.pts, 1);
+});
+
+test('dernière carte, règles : robots faciles, normaux ou forts, avec toutes les règles, la partie va jusqu\'au bout', () => {
+  for (const lvl of ['facile', 'normal', 'fort']) {
+    const S = load();
+    const { A, st, run, view } = cartesWith(S, { bots: 3, botLvl: lvl, stack: true, drawUntil: true, sevenZero: true, challenge: true, hand: 5 }, ['pad1']);
+    const me = st.seats.find((s) => !s.bot);
+    for (let k = 0; k < (900 * 30) / 12 && A.status !== 'end'; k++) {
+      run(12 / 30);
+      const v = view(me);
+      let i = v.opts.indexOf('Dernière carte !');
+      if (i >= 0) i += 100;
+      else i = v.hand.findIndex((c) => c.endsWith('*'));
+      if (i < 0 && v.opts.length) i = 100;
+      if (i >= 0) S.ARCADE.choice(me.p.src, i);
+    }
+    assert.strictEqual(A.status, 'end', lvl + ' : la partie se termine');
+    assert.ok(A.winner, lvl + ' : un gagnant est fêté');
+  }
+});
+
+test('dernière carte : en mode daltonien chaque couleur a son signe, « Temps pour réagir » laisse plus de temps, et le pseudo s\'affiche', () => {
+  const S = load();
+  S.REGLAGES = { safeColors: () => true };
+  const { A, st, run, view, put, deal } = cartesWith(S, {}, ['pad1', 'pad2'], { pad2: { name: 'Zoé' } });
+  const [a, b] = st.seats;
+  deal('r3', [['wJ', 'g1', 'g2'], ['b1', 'b2', 'b4']]);
+  assert.strictEqual(view(a).say, 'À toi de jouer ! Couleur : Rouge ♥');
+  put(a, 'wJ');
+  assert.strictEqual(view(a).opts.join('|'), 'Rouge ♥|Jaune ♦|Vert ♣|Bleu ♠');
+  assert.ok(view(a).hand.every((c) => /^[rygbw][0-9SRDJQ]\*?$/.test(c)), 'la main garde le format que la manette sait lire');
+  run(0.5); // le dessin passe avec les signes
+  S.ARCADE.kit.react = (t) => t * 2;
+  deal('r3', [['r1', 'r2'], ['b1', 'b2', 'b4']]);
+  put(a, 'r1');
+  assert.strictEqual(st.callT, 5, '« Dernière carte ! » : 5 s au lieu de 2,5');
+  assert.strictEqual(st.turnT, 60, '60 s pour jouer au lieu de 30');
+  assert.strictEqual(st.seats[st.turn], b);
+  assert.strictEqual(view(a).say, 'Tour de Zoé · couleur : Rouge ♥');
+});
