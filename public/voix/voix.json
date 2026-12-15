@@ -108,5 +108,85 @@
     "file": "bienvenue.mp3",
     "text": "Bienvenue dans la salle de jeux ! Choisis ton jeu !",
     "voice": "AI Studio"
+  },
+  "jeu_chevaux": {
+    "file": "jeu_chevaux.mp3",
+    "text": "Petits chevaux !",
+    "voice": "AI Studio"
+  },
+  "jeu_cartes": {
+    "file": "jeu_cartes.mp3",
+    "text": "Dernière carte !",
+    "voice": "AI Studio"
+  },
+  "jeu_ejection": {
+    "file": "jeu_ejection.mp3",
+    "text": "Éjection !",
+    "voice": "AI Studio"
+  },
+  "jeu_tournoi": {
+    "file": "jeu_tournoi.mp3",
+    "text": "Tournoi !",
+    "voice": "AI Studio"
+  },
+  "jeu_survie": {
+    "file": "jeu_survie.mp3",
+    "text": "Survie !",
+    "voice": "AI Studio"
+  },
+  "jeu_colline": {
+    "file": "jeu_colline.mp3",
+    "text": "Roi de la colline !",
+    "voice": "AI Studio"
+  },
+  "jeu_combat": {
+    "file": "jeu_combat.mp3",
+    "text": "Combat !",
+    "voice": "AI Studio"
+  },
+  "jeu_piegeur": {
+    "file": "jeu_piegeur.mp3",
+    "text": "Le piégeur !",
+    "voice": "AI Studio"
+  },
+  "jeu_fenetre": {
+    "file": "jeu_fenetre.mp3",
+    "text": "Fenêtre magique !",
+    "voice": "AI Studio"
+  },
+  "jeu_enigme": {
+    "file": "jeu_enigme.mp3",
+    "text": "Énigme de la pièce !",
+    "voice": "AI Studio"
+  },
+  "jeu_peche": {
+    "file": "jeu_peche.mp3",
+    "text": "Pêche au mur !",
+    "voice": "AI Studio"
+  },
+  "jeu_course": {
+    "file": "jeu_course.mp3",
+    "text": "Course autour des meubles !",
+    "voice": "AI Studio"
+  },
+  "jeu_chaine": {
+    "file": "jeu_chaine.mp3",
+    "text": "Réaction en chaîne !",
+    "voice": "AI Studio"
+  },
+  "jeu_tour": {
+    "file": "jeu_tour.mp3",
+    "text": "Tour en équilibre !",
+    "voice": "AI Studio"
+  },
+  "jeu_couleurs": {
+    "file": "jeu_couleurs.mp3",
+    "text": "Guerre des couleurs !",
+    "voice": "AI Studio"
+  },
+  "jeu_quiz": {
+    "file": "jeu_quiz.mp3",
+    "text": "Quiz des meubles !",
+    "voice": "AI Studio"
   }
 }
