@@ -751,14 +751,19 @@
       return 'Cube flottant : il paraît en relief depuis ta place. Pour régler l\'illusion, touche « Régler mon point de vue ».' + where;
     }
     if (state.mode === 'game') {
-      if (!state.shapes.length) return 'Pose d\'abord des formes en mode Calage : elles deviennent le sol du jeu.';
+      if (!state.shapes.length) {
+        return 'Pose d\'abord des formes en mode Calage : elles deviennent le sol du jeu. Mur blanc sans meuble ? ' +
+          '« ▦ Plans » propose ' + PLANS.list.length + ' terrains tout prêts.';
+      }
       const frames = state.shapes.filter((x) => x.type === 'face').length;
       if (s && s.type === 'face') return 'Cadre de jeu : le jeu s\'affiche ici, redressé sur le mur. Il n\'a pas de matière.';
       let framedText = '';
       if (frames > 1) framedText = 'Les cadres sont les façades d\'un même monde : le héros passe librement de l\'un à l\'autre. ';
       else if (frames === 1) framedText = 'Le jeu s\'affiche seulement dans le cadre de jeu. ';
       else framedText = 'Le jeu occupe toute l\'image : « ▢ + Cadre » le limite à un pan de mur. ';
-      return 'Touche une forme sur la mini-vue pour choisir sa matière et son décor. ' + framedText + 'On joue avec la page Manette.';
+      const plan = state.plan && PLANS.byId(state.plan);
+      return (plan ? 'Plan « ' + plan.name + ' ». ' : '') +
+        'Touche une forme sur la mini-vue pour choisir sa matière et son décor. ' + framedText + 'On joue avec la page Manette.';
     }
     if (state.mode === 'demo') return 'Lumières 2D : l\'animation suit tes formes sur le mur.';
     if (state.mode === 'arcade') return '';
@@ -779,7 +784,13 @@
       if (state.app === 'view') {
         return 'Pour la vue 3D : pose « ▢ + Cadre » sur chaque mur du coin (un cadre par mur) et glisse ses 4 coins, puis passe en « Vue 3D ».';
       }
-      return 'Pour un jeu : commence par « ▢ + Cadre » et glisse ses 4 coins sur le mur. « + Forme » pose les autres repères.';
+      return 'Mur blanc sans meuble ? « ▦ Plans » propose ' + PLANS.list.length + ' terrains tout prêts. Sinon, commence par « ▢ + Cadre » ' +
+        'et glisse ses 4 coins sur le mur ; « + Forme » pose les autres repères.';
+    }
+    const plan = state.plan && PLANS.byId(state.plan);
+    if (plan && (!s || s.locked)) {
+      return 'Plan « ' + plan.name + ' » : ses formes sont projetées telles quelles sur le mur blanc. ' +
+        '« ▦ Plans » en change ; Modifier ajuste la forme choisie.';
     }
     if (!s) return 'Touche une forme pour la sélectionner.';
     if (s.locked) return 'Forme validée. Touche Modifier pour la déplacer.';
@@ -838,11 +849,20 @@
   }
 
   function renderChips() {
-    const key = JSON.stringify([state.sel.shape, state.shapes.map((s) => [s.id, s.name, s.locked])]);
+    const key = JSON.stringify([state.sel.shape, state.plan, state.shapes.map((s) => [s.id, s.name, s.locked])]);
     if (key === chipsKey) return;
     chipsKey = key;
     const box = $('chips');
     box.textContent = '';
+
+    // Mur blanc sans meuble : les plans tout prêts. Le bouton s'allume tant qu'aucune forme n'est posée.
+    const plans = document.createElement('button');
+    plans.id = 'plansBtn';
+    plans.textContent = '▦ Plans';
+    plans.setAttribute('aria-label', 'Plans tout prêts pour un mur blanc');
+    plans.classList.toggle('primary', !state.shapes.length);
+    plans.onclick = openPlansSheet;
+    box.appendChild(plans);
 
     // Le cadre du jeu a son propre bouton : c'est lui qui délimite où le jeu s'affiche.
     const frame = document.createElement('button');
@@ -1390,11 +1410,24 @@
     return svg;
   }
 
-  function openSheet(title, items) {
+  function openSheet(title, items, intro) {
     $('sheetTitle').textContent = title;
     const list = $('sheetList');
     list.textContent = '';
+    if (intro) {
+      const p = document.createElement('p');
+      p.textContent = intro;
+      list.appendChild(p);
+    }
     for (const it of items) {
+      // Titre d'un groupe dans la liste (les thèmes des plans tout prêts).
+      if (it.heading) {
+        const h = document.createElement('h3');
+        h.className = 'sheetHead';
+        h.textContent = it.heading;
+        list.appendChild(h);
+        continue;
+      }
       const b = document.createElement('button');
       b.className = 'item' + (it.current ? ' on' : '');
       if (it.icon) b.appendChild(it.icon);
@@ -1438,6 +1471,82 @@
         }
       }))
     );
+  }
+
+  // Aperçu d'un plan tout prêt : ses formes aux couleurs de leur matière, sur l'écran sombre du mur.
+  function planIcon(plan) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const PW = 160;
+    const PH = 90;
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + PW + ' ' + PH);
+    svg.setAttribute('class', 'planIcon');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const s of plan.shapes) {
+      const o = WORLD.shapeOutline(s, PW, PH);
+      if (!o || o.pts.length < 2) continue;
+      const color = WORLD.MATERIAL_COLORS[WORLD.cleanShapeGame(s.type, s.game).mat];
+      const el = document.createElementNS(NS, o.closed ? 'polygon' : 'polyline');
+      el.setAttribute('points', o.pts.map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' '));
+      if (o.closed) {
+        el.setAttribute('fill', color);
+      } else {
+        el.setAttribute('fill', 'none');
+        el.setAttribute('stroke', color);
+        el.setAttribute('stroke-width', '4');
+        el.setAttribute('stroke-linecap', 'round');
+      }
+      svg.appendChild(el);
+    }
+    return svg;
+  }
+
+  function openPlansSheet() {
+    if (!state) return;
+    const items = [];
+    for (const g of PLANS.groups) {
+      const plans = PLANS.list.filter((plan) => plan.group === g.id);
+      if (!plans.length) continue;
+      items.push({ heading: g.name });
+      for (const plan of plans) {
+        items.push({ label: plan.name, hint: plan.hint, icon: planIcon(plan), current: state.plan === plan.id, action: () => choosePlan(plan) });
+      }
+    }
+    openSheet(
+      'Mur blanc : ' + PLANS.list.length + ' plans',
+      items,
+      'Pas de meuble à caler ? Choisis un plan : ses formes sont projetées telles quelles sur le mur, ' +
+        'prêtes pour le jeu, les petits jeux et les ambiances.'
+    );
+  }
+
+  // Un plan remplace les formes du profil. Un calage fait à la main n'est jamais écrasé sans question :
+  // le plan s'ouvre alors dans le profil « Mur blanc ».
+  async function choosePlan(plan) {
+    const n = state.shapes.length;
+    if (!n || state.plan) {
+      send({ t: 'plan', id: plan.id });
+      buzz();
+      return;
+    }
+    const forms = n + (n > 1 ? ' formes' : ' forme');
+    if (state.profile.indexOf(PLANS.PROFILE) === 0) {
+      const ok = await ask({
+        title: 'Remplacer tes formes ?',
+        text: 'Le profil « ' + state.profile + ' » a ' + forms + ' que tu as posées ou retouchées. Le plan « ' +
+          plan.name + ' » les remplace.',
+        ok: 'Remplacer', danger: true
+      });
+      if (ok) send({ t: 'plan', id: plan.id });
+      return;
+    }
+    const ok = await ask({
+      title: 'Ton calage reste à sa place',
+      text: 'Le profil « ' + state.profile + ' » garde ses ' + forms + '. Le plan « ' + plan.name +
+        ' » s\'ouvre dans le profil « ' + PLANS.PROFILE + ' ». Pour revenir à ton calage, touche Profil en haut.',
+      ok: 'Ouvrir le plan'
+    });
+    if (ok) send({ t: 'plan', id: plan.id, own: true });
   }
 
   const DIM_INTRO = {

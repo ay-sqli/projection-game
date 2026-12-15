@@ -15,6 +15,7 @@
   const SPACE = isNode ? require('../view/space.js') : root.SPACE;
   const SOLVER = isNode ? require('./solver.js') : root.SOLVER;
   const MODESLIST = isNode ? require('../modes.js') : root.MODES;
+  const PLANS = isNode ? require('../plans.js') : root.PLANS;
 
   const DEFAULT_PROFILE = 'Chambre';
   const MAX_SHAPES = 60;
@@ -27,6 +28,8 @@
   // Scène de la vue 3D → mode de l'écran du projecteur (les anciens modes Démo et 3D sont des scènes).
   const sceneMode = (scene) => (scene === 'lights' ? 'demo' : scene === 'furniture' ? '3d' : 'view');
   const VIEW_MODES = ['view', 'demo', '3d'];
+  // Messages qui changent les formes d'un plan tout prêt : le profil n'est plus ce plan tel quel.
+  const PLAN_EDITS = new Set(['add', 'move', 'addPoint', 'removePoint', 'delete', 'rename', 'dims', 'world']);
   // Une manette donne signe de vie toutes les 2 s. Sans nouvelles depuis plus longtemps que ça
   // (téléphone en veille, page rechargée ou fermée sans que la connexion le dise), elle ne compte
   // plus : son joueur quitte la partie, et revient dès que la manette reparle.
@@ -135,15 +138,29 @@
       if (!data) {
         return {
           shapes: [], game: WORLD.cleanSettings(null), view: SPACE.cleanView(null),
-          arcade: MODESLIST.cleanArcade(null), ambiance: MODESLIST.cleanAmbiance(null)
+          arcade: MODESLIST.cleanArcade(null), ambiance: MODESLIST.cleanAmbiance(null), plan: ''
         };
       }
       const view = SPACE.cleanView(data.view);
       view.tune = false;
       return {
         shapes: sanitizeShapes(data.shapes), game: WORLD.cleanSettings(data.game), view,
-        arcade: MODESLIST.cleanArcade(data.arcade), ambiance: MODESLIST.cleanAmbiance(data.ambiance)
+        arcade: MODESLIST.cleanArcade(data.arcade), ambiance: MODESLIST.cleanAmbiance(data.ambiance),
+        // Plan tout prêt dont viennent les formes, tant qu'on ne les a pas retouchées ('' sinon).
+        plan: typeof data.plan === 'string' && PLANS.byId(data.plan) ? data.plan : ''
       };
+    }
+
+    // Profil où ouvrir un plan sans toucher au calage fait à la main : « Mur blanc », ou « Mur blanc 2 »…
+    // si ce profil-là a lui aussi des formes posées à la main.
+    function planProfile() {
+      for (let n = 1; n < 100; n++) {
+        const name = PLANS.PROFILE + (n > 1 ? ' ' + n : '');
+        if (name === state.profile) return name;
+        const p = loadProfile(name);
+        if (!p.shapes.length || p.plan) return name;
+      }
+      return null;
     }
 
     // Une forme telle qu'on l'écrit dans le fichier : son passage vers une autre forme par son rang.
@@ -164,7 +181,9 @@
         const shapes = state.shapes.map(savedShape);
         const view = Object.assign({}, state.view);
         delete view.tune;
-        storage.write(state.profile, { version: 1, shapes, game: state.game, view, arcade: state.arcade, ambiance: state.ambiance });
+        const data = { version: 1, shapes, game: state.game, view, arcade: state.arcade, ambiance: state.ambiance };
+        if (state.plan) data.plan = state.plan;
+        storage.write(state.profile, data);
         storage.writeLast(state.profile);
         if (!profilesCache.includes(state.profile)) refreshProfiles();
       } catch (e) {
@@ -198,9 +217,11 @@
       game: WORLD.cleanSettings(null), // réglages du jeu : taille du héros, sol de secours, oiseaux, sons
       view: SPACE.cleanView(null), // vue 3D : scène, place de l'œil du spectateur, angle du coin
       arcade: MODESLIST.cleanArcade(null), // petit jeu choisi
-      ambiance: MODESLIST.cleanAmbiance(null) // ambiance choisie et ses couleurs
+      ambiance: MODESLIST.cleanAmbiance(null), // ambiance choisie et ses couleurs
+      plan: '' // plan tout prêt (mur blanc) dont viennent les formes, '' pour un calage fait à la main
     };
     function applyProfile(p) {
+      state.plan = p.plan;
       state.shapes = p.shapes;
       state.game = p.game;
       state.view = p.view;
@@ -663,6 +684,25 @@
           switchProfile(name);
           return 'show';
         }
+        case 'plan': {
+          // Mur blanc : les formes d'un plan tout prêt remplacent celles du profil. Avec own: true (le
+          // profil en cours garde un calage fait à la main), le plan s'ouvre dans le profil « Mur blanc ».
+          const plan = PLANS.byId(m.id);
+          if (!plan) return null;
+          if (m.own === true && state.shapes.length && !state.plan) {
+            const name = planProfile();
+            if (!name) return null;
+            switchProfile(name);
+          }
+          state.shapes = sanitizeShapes(plan.shapes);
+          state.plan = plan.id;
+          // Le moment de la journée et la météo qui vont avec le plan (la neige sur la banquise…).
+          state.game = WORLD.cleanSettings(Object.assign({}, state.game, plan.game));
+          state.sel = { shape: state.shapes.length ? state.shapes[0].id : null, point: 0 };
+          // On voit tout de suite le plan dans la partie choisie (jeu, petits jeux, ambiance).
+          if (APP_MODE[state.app]) state.mode = APP_MODE[state.app];
+          return 'save';
+        }
         default:
           return null;
       }
@@ -744,6 +784,7 @@
           return;
         }
         if (result === 'save') {
+          if (PLAN_EDITS.has(m.t)) state.plan = '';
           scheduleSave();
           recalibrate();
         } else if (result === 'store') {

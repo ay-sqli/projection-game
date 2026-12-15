@@ -34,6 +34,8 @@ Pour essayer la version sans PC en local, comme sur GitHub Pages : `npm run page
 3. Pour le jeu, ajoute les formes du terrain avec « + Forme », puis choisis leur matière en mode Jeu.
 4. Pour la vue 3D, choisis une scène et touche « Régler mon point de vue » : déplace ton œil sur le plan vu de dessus jusqu'à ce que l'illusion soit juste depuis ta place.
 
+**Juste un mur blanc, sans meuble ?** Touche « ▦ Plans » : 40 terrains tout prêts, rangés par thème (nature, glace et feu, constructions, fantaisie, défis, à plusieurs), avec un aperçu de chacun. Le plan choisi projette ses formes telles quelles sur le mur, avec sa matière, son décor, son moment de la journée et sa météo ; il sert au jeu, aux petits jeux et aux ambiances. Chaque plan se joue de bout en bout dans les deux sens, quelle que soit la taille du héros. Un calage fait à la main n'est jamais écrasé : le plan s'ouvre alors dans le profil « Mur blanc ».
+
 ## Jouer à plusieurs
 
 - Chaque téléphone qui ouvre la manette, chaque manette branchée au projecteur et le clavier sont des manettes à part.
@@ -76,7 +78,7 @@ Dans la télécommande, en mode Jeu, « Moment de la journée » choisit l'ambia
   - `host/core.js` : la logique du serveur, partagée par le PC et la page du projecteur. `host/solver.js` : le calcul 3D du projecteur.
   - `game/` : le jeu de plateforme (`weather.js` la météo, `boss.js` le boss, `versus.js` les modes contre les amis, `gm.js` le maître du jeu, `travel.js` le passage vers la salle 3D).
   - `arcade/` : les petits jeux (`arcade/combat/` : les bandes de poses des combattants, découpées par `scripts/decoupe-combattants.py`). `ambiance/` : les ambiances. `view/` : la vue 3D immersive (`scenes.js` : aquarium, espace, mur, inondation).
-  - `modes.js` : la liste des petits jeux et des ambiances. `micro.js` : l'écoute du micro.
+  - `modes.js` : la liste des petits jeux et des ambiances. `micro.js` : l'écoute du micro. `plans.js` : les plans tout prêts pour un mur blanc.
 - `server.js` : le serveur du PC.
 - `projector-app/` : l'app Android du projecteur (React Native), qui affiche la page en plein écran.
 - `test/` : les tests, à lancer avec `npm test`.

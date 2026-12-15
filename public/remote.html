@@ -68,6 +68,8 @@
   #chips button { flex: none; min-height: 42px; white-space: nowrap; }
   #addBtn { border-style: dashed; color: var(--ok-ink); font-weight: 700; }
   #frameBtn { border-style: dashed; color: var(--frame-ink); font-weight: 700; }
+  #plansBtn { border-style: dashed; color: var(--label); font-weight: 700; }
+  #plansBtn.primary { border-style: solid; color: var(--ink); }
   .chip.locked { color: var(--done-ink); }
   .chip.frame { color: var(--frame-ink); }
   .chip.on, .chip.frame.on, .chip.locked.on { color: var(--ink); }
@@ -166,6 +168,9 @@
   .list button.on strong { color: var(--ink); }
   #sheetList { display: flex; flex-direction: column; gap: 6px; }
   .item svg { width: 44px; height: 44px; flex: none; background: var(--screen); border: var(--bw) solid var(--ink); border-radius: 10px; padding: 3px; }
+  /* Aperçu d'un plan tout prêt : l'image du mur en 16:9. */
+  .item svg.planIcon { width: 104px; height: 64px; padding: 2px; }
+  .sheetHead { margin: 10px 0 0; font: 800 13px/1.2 var(--font-display); text-transform: uppercase; letter-spacing: .06em; color: var(--label); }
   .itemText { display: flex; flex-direction: column; }
   .sheetBody p { margin: 0; color: var(--text-dim); font-size: 14px; }
   .sheetBody p.error { color: var(--danger-ink); min-height: 1.3em; font-weight: 600; }
@@ -400,6 +405,7 @@
 <script src="templates.js"></script>
 <script src="curves.js"></script>
 <script src="game/world.js"></script>
+<script src="plans.js"></script>
 <script src="game/frame.js"></script>
 <script src="view/space.js"></script>
 <script src="view/portal.js"></script>
