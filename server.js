@@ -16,6 +16,8 @@ const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const PROFILE_DIR = path.join(__dirname, 'profiles');
 const LAST_FILE = path.join(PROFILE_DIR, '.last');
+// Réglages généraux (son, sous-titres, flashs) : les mêmes pour tous les profils.
+const SETTINGS_FILE = path.join(PROFILE_DIR, '.reglages');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -62,6 +64,17 @@ const storage = {
   writeLast: (name) => {
     fs.mkdirSync(PROFILE_DIR, { recursive: true });
     fs.writeFileSync(LAST_FILE, name);
+  },
+  readSettings: () => {
+    try {
+      return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    } catch {
+      return null;
+    }
+  },
+  writeSettings: (data) => {
+    fs.mkdirSync(PROFILE_DIR, { recursive: true });
+    fs.writeFileSync(SETTINGS_FILE, JSON.stringify(data, null, 2));
   }
 };
 
