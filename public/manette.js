@@ -31,13 +31,48 @@
   let wonBefore = false;
   let mySrc = '';
   let introBefore = false;
+
+  // Réglages propres à ce téléphone, gardés dans son navigateur.
+  const lsGet = (k) => {
+    try { return localStorage.getItem(k); } catch (e) { return null; }
+  };
+  const lsSet = (k, v) => {
+    try { localStorage.setItem(k, v); } catch (e) { /* stockage interdit */ }
+  };
+
+  // Vibration : coupée, douce, normale ou forte. Un téléphone ne sait pas vibrer plus ou moins fort :
+  // on raccourcit ou on allonge chaque secousse.
+  const VIBE_KEY = 'pg-vibration';
+  const VIBES = [['off', 'Non'], ['doux', 'Douce'], ['normal', 'Normale'], ['fort', 'Forte']];
+  const VIBE_SCALE = { off: 0, doux: 0.45, normal: 1, fort: 1.8 };
+  let vibe = VIBE_SCALE[lsGet(VIBE_KEY)] !== undefined ? lsGet(VIBE_KEY) : 'normal';
+
   const vibrate = (pattern) => {
+    const k = VIBE_SCALE[vibe];
+    if (!k) return;
     // Le navigateur refuse de vibrer tant que l'écran n'a pas été touché une première fois.
     const active = !navigator.userActivation || navigator.userActivation.hasBeenActive;
+    // Les secousses sont aux places paires du motif, les pauses aux places impaires.
+    const scaled = Array.isArray(pattern) ? pattern.map((v, i) => (i % 2 ? v : Math.max(5, Math.round(v * k)))) : Math.max(5, Math.round(pattern * k));
     try {
-      if (active && navigator.vibrate) navigator.vibrate(pattern);
+      if (active && navigator.vibrate) navigator.vibrate(scaled);
     } catch (e) { /* pas de vibreur */ }
   };
+
+  // Identifiant de cette manette, gardé le temps de l'onglet : après une coupure (veille, Wi-Fi, page
+  // rechargée), elle le redonne au projecteur et retrouve son joueur, sa couleur et sa place.
+  const padId = (() => {
+    const KEY = 'pg-pad-id';
+    let id = null;
+    try { id = sessionStorage.getItem(KEY); } catch (e) { /* pas de stockage */ }
+    if (!/^\d{6,12}$/.test(id || '')) {
+      const r = new Uint32Array(1);
+      crypto.getRandomValues(r);
+      id = String(100000000 + (r[0] % 900000000));
+      try { sessionStorage.setItem(KEY, id); } catch (e) { /* identifiant gardé le temps de la page */ }
+    }
+    return id;
+  })();
 
   // ---------- connexion ----------
 
@@ -47,7 +82,7 @@
     ws.onopen = () => {
       connected = true;
       sentMask = -1;
-      send({ t: 'hello', role: 'pad' });
+      send({ t: 'hello', role: 'pad', id: padId });
       flush();
       render();
     };
@@ -101,6 +136,8 @@
   };
 
   function render() {
+    // « Réduire les flashs » (réglages de la télécommande) : l'écran du téléphone ne clignote plus.
+    document.body.classList.toggle('calm', !!(state && state.settings && state.settings.calm));
     $('conn').classList.toggle('on', connected);
     $('conn').setAttribute('aria-label', connected ? 'Connecté' : 'Déconnecté');
     const inGame = !!state && state.app === 'game' && state.mode === 'game';
@@ -202,6 +239,7 @@
     else if (layout === 'gm') msg = 'Maître du jeu : choisis un piège, puis touche la carte pour le poser.';
     else if ((inArcade || inGame) && h.status === 'intro') msg = 'Tu es le joueur ' + badge + ' ! ' + (h.msg || (arcade ? arcade.hint : '')) + (layout === 'cards' ? '' : ' Appuie sur Tir pour passer.');
     else if (inArcade && arcade && h.status === 'over' && h.won) msg = '🏆 Tu as gagné ! Bravo ! ' + (layout === 'cards' ? 'Touche « Rejouer ».' : 'Appuie sur Tir pour rejouer.');
+    else if (inArcade && arcade && h.status === 'pause') msg = STATUS.pause;
     else if (inArcade && arcade) msg = h.msg || arcade.label + ' : ' + arcade.hint;
     else if (inGame && h.full) msg = 'La partie est complète : 4 joueurs jouent déjà.';
     else if (inGame && !me && h.status !== 'empty') msg = 'Appuie sur Saut pour rejoindre la partie.';
@@ -483,6 +521,33 @@
   };
   $('inviteClose').onclick = () => {
     $('inviteBox').hidden = true;
+  };
+
+  // Réglages de la manette : la vibration de ce téléphone.
+  function renderVibes() {
+    document.querySelectorAll('#vibeSeg button').forEach((b) => {
+      b.classList.toggle('on', b.dataset.vibe === vibe);
+      b.setAttribute('aria-pressed', b.dataset.vibe === vibe ? 'true' : 'false');
+    });
+  }
+  for (const [key, label] of VIBES) {
+    const b = document.createElement('button');
+    b.dataset.vibe = key;
+    b.textContent = label;
+    b.onclick = () => {
+      vibe = key;
+      lsSet(VIBE_KEY, key);
+      renderVibes();
+      vibrate([60, 50, 60]); // pour sentir la force choisie
+    };
+    $('vibeSeg').appendChild(b);
+  }
+  $('setBtn').onclick = () => {
+    renderVibes();
+    $('setBox').hidden = false;
+  };
+  $('setClose').onclick = () => {
+    $('setBox').hidden = true;
   };
 
   // ---------- maître du jeu ----------

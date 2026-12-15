@@ -4,6 +4,8 @@
 // quand tout le monde a perdu ses cœurs. Revoir : rejoue la suite (−2 points). Écrit en ES5.
 (function (root) {
   'use strict';
+  // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
+  var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
   var ARCADE = root.ARCADE;
   if (!ARCADE) return;
@@ -15,7 +17,8 @@
   var S = { zones: [], seq: [], phase: 'show', t: 0, idx: 0, lit: -1, litT: 0, flash: [] };
 
   function speed() {
-    return Math.max(0.28, 0.62 - S.seq.length * 0.025);
+    // Avec « Réduire les flashs », chaque lumière reste allumée plus longtemps (moins de 3 éclats par seconde).
+    return Math.max(FX.live.calm ? 0.45 : 0.28, 0.62 - S.seq.length * 0.025);
   }
 
   function beginShow() {
@@ -138,7 +141,7 @@
           } else {
             S.phase = 'input';
             S.t = 5 + S.seq.length * 1.2;
-            X.Sound.play('pop');
+            X.Sound.play('go');
           }
         }
       } else if (S.phase === 'input') {
@@ -169,10 +172,10 @@
         c.save();
         X.zonePath(c, z);
         c.fillStyle = z.color;
-        c.globalAlpha = on ? 1 : 0.22;
+        c.globalAlpha = on ? (FX.live.calm ? 0.7 : 1) : 0.22;
         if (on) {
           c.shadowColor = z.color;
-          c.shadowBlur = 60;
+          c.shadowBlur = FX.live.calm ? 18 : 60;
         }
         c.fill();
         c.globalAlpha = 1;

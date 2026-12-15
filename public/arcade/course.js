@@ -125,7 +125,8 @@
         // De face : on rebondit en arrière et on perd sa vitesse.
         car.v = -Math.max(1.2 * u, 0.3 * Math.abs(car.v));
         car.bump = 0.35;
-        if (who) X.Sound.play('slam');
+        if (who) X.Sound.play('skid');
+        if (who) X.Sound.play('bonk');
         return;
       }
     }
@@ -239,6 +240,7 @@
   ARCADE.add('course', {
     duration: 180,
     start: function () {
+      X.Sound.play('engine');
       S.gates = buildGates();
       S.cars = {};
       S.order = [];

@@ -61,6 +61,7 @@
       var keep = S.discard.pop();
       S.pile = shuffle(S.discard);
       S.discard = [keep];
+      if (X.Sound) X.Sound.play('card_shuffle');
     }
     return S.pile.pop() || null;
   }
@@ -125,6 +126,7 @@
   // ---------- la partie ----------
 
   function newRound() {
+    if (X.Sound) X.Sound.play('card_shuffle');
     var humans = A.players.slice().sort(function (a, b) { return a.n - b.n; });
     S.seats = humans.map(function (p) {
       return { p: p, bot: false, hand: [], color: p.color, called: false, sel: 0 };
@@ -190,7 +192,7 @@
     }
     sortHand(seat.hand);
     if (seat.hand.length > 1) seat.called = false;
-    if (X.Sound) X.Sound.play('tick');
+    if (X.Sound) X.Sound.play('card_flip');
   }
 
   function say(seat, text) {
@@ -201,7 +203,8 @@
     var code = seat.hand.splice(idx, 1)[0];
     fly(seatPos(S.seats.indexOf(seat)), discardPos(), code, false);
     S.discard.push(code);
-    if (X.Sound) X.Sound.play(code[0] === 'w' ? 'zap' : 'pop');
+    if (X.Sound) X.Sound.play('card_place');
+    if (X.Sound && code[0] === 'w') X.Sound.play('twinkle');
     if (code[0] !== 'w') S.color = code[0];
     if (!seat.hand.length) {
       win(seat);

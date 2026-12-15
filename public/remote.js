@@ -94,6 +94,7 @@
     }
     renderWarn();
     $('profileName').textContent = state.profile;
+    renderSettings();
     // Accueil : seulement les deux choix.
     const app = state.app || 'home';
     document.body.classList.toggle('atHome', app === 'home');
@@ -202,7 +203,8 @@
 
   // ---------- mode jeu : matière, décor, réglages ----------
 
-  const GAME_TOGGLES = [['floor', 'Sol en bas'], ['birds', 'Oiseaux'], ['music', 'Musique'], ['sfx', 'Sons'], ['travel', 'Passage 3D']];
+  // La musique et les sons se règlent maintenant piste par piste dans les réglages (⚙).
+  const GAME_TOGGLES = [['floor', 'Sol en bas'], ['birds', 'Oiseaux'], ['travel', 'Passage 3D']];
   const APP_LABEL = { game: 'Jeu', view: 'Vue 3D', arcade: 'Petits jeux', ambiance: 'Ambiance' };
   const MODE_HINTS = {
     aventure: 'Aventure : on joue ensemble jusqu\'au drapeau. Tous les 4 niveaux, un boss garde le coin.',
@@ -1662,6 +1664,166 @@
     });
     openSheet('Profils', items);
   }
+
+  // ---------- réglages généraux : son, sous-titres, flashs, tremblements ----------
+  // Les mêmes pour tous les profils ; l'écran du projecteur les applique tout de suite.
+  let setBuilt = false;
+  let setLocal = null; // réglages affichés juste après un appui, avant que le projecteur confirme
+  let setLocalAt = 0;
+
+  function settingsNow() {
+    return setLocal || REGLAGES.clean(state && state.settings);
+  }
+
+  function changeSettings(s, msg) {
+    setLocal = s;
+    setLocalAt = Date.now();
+    send(Object.assign({ t: 'settingsSet' }, msg));
+    buzz();
+    paintSettings();
+  }
+
+  function setVolume(key, v) {
+    const s = settingsNow();
+    v = Math.max(0, Math.min(REGLAGES.MAX, Math.round(v)));
+    if (s.vol[key] === v) return;
+    s.vol[key] = v;
+    changeSettings(s, { vol: { [key]: v } });
+  }
+
+  function buildSettings() {
+    if (setBuilt) return;
+    setBuilt = true;
+    for (const key of REGLAGES.VOLUMES) {
+      const label = REGLAGES.VOLUME_LABELS[key];
+      const box = document.createElement('div');
+      box.className = 'vol';
+      const head = document.createElement('div');
+      head.className = 'volHead';
+      const name = document.createElement('strong');
+      name.textContent = label;
+      const val = document.createElement('span');
+      val.dataset.val = key;
+      head.append(name, val);
+      const row = document.createElement('div');
+      row.className = 'volRow';
+      const minus = document.createElement('button');
+      minus.textContent = '−';
+      minus.setAttribute('aria-label', label + ' : moins fort');
+      minus.onclick = () => setVolume(key, settingsNow().vol[key] - 1);
+      const plus = document.createElement('button');
+      plus.textContent = '+';
+      plus.setAttribute('aria-label', label + ' : plus fort');
+      plus.onclick = () => setVolume(key, settingsNow().vol[key] + 1);
+      // La barre : on touche ou on glisse le doigt dessus pour choisir le volume.
+      const meter = document.createElement('div');
+      meter.className = 'meter';
+      meter.dataset.vol = key;
+      meter.tabIndex = 0;
+      meter.setAttribute('role', 'slider');
+      meter.setAttribute('aria-label', label);
+      meter.setAttribute('aria-valuemin', '0');
+      meter.setAttribute('aria-valuemax', String(REGLAGES.MAX));
+      for (let i = 0; i < REGLAGES.MAX; i++) meter.appendChild(document.createElement('i'));
+      const pick = (e) => {
+        const r = meter.getBoundingClientRect();
+        setVolume(key, ((e.clientX - r.left) / r.width) * REGLAGES.MAX);
+      };
+      meter.addEventListener('pointerdown', (e) => {
+        meter.setPointerCapture(e.pointerId);
+        pick(e);
+      });
+      meter.addEventListener('pointermove', (e) => {
+        if (meter.hasPointerCapture(e.pointerId)) pick(e);
+      });
+      meter.addEventListener('keydown', (e) => {
+        const step = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0;
+        if (!step) return;
+        e.preventDefault();
+        setVolume(key, settingsNow().vol[key] + step);
+      });
+      row.append(minus, meter, plus);
+      box.append(head, row);
+      $('volList').appendChild(box);
+    }
+    // Musique de fond : celle du moment de la journée, une des musiques au choix, ou aucune.
+    for (const t of REGLAGES.TRACKS) {
+      const b = document.createElement('button');
+      b.dataset.track = t;
+      b.textContent = t === 'auto' ? 'Auto' : REGLAGES.TRACK_LABELS[t];
+      if (t === 'auto') b.title = REGLAGES.TRACK_LABELS.auto;
+      b.onclick = () => {
+        const s = settingsNow();
+        if (s.track === t) return;
+        s.track = t;
+        changeSettings(s, { track: t });
+      };
+      $('trackSeg').appendChild(b);
+    }
+    for (const key of REGLAGES.TOGGLES) {
+      const box = document.createElement('div');
+      box.className = 'setToggle';
+      const b = document.createElement('button');
+      b.className = 'toggle';
+      b.dataset.set = key;
+      b.textContent = REGLAGES.TOGGLE_LABELS[key];
+      b.onclick = () => {
+        const s = settingsNow();
+        s[key] = !s[key];
+        changeSettings(s, { [key]: s[key] });
+      };
+      const hint = document.createElement('small');
+      hint.textContent = REGLAGES.TOGGLE_HINTS[key];
+      box.append(b, hint);
+      $('setToggles').appendChild(box);
+    }
+  }
+
+  function paintSettings() {
+    const s = settingsNow();
+    for (const key of REGLAGES.VOLUMES) {
+      const v = s.vol[key];
+      const text = v === 0 ? 'Coupé' : v + ' / ' + REGLAGES.MAX;
+      document.querySelector('[data-val="' + key + '"]').textContent = text;
+      const meter = document.querySelector('.meter[data-vol="' + key + '"]');
+      meter.setAttribute('aria-valuenow', String(v));
+      meter.setAttribute('aria-valuetext', text);
+      // Au-delà du volume d'origine (8), les barres passent en jaune.
+      meter.querySelectorAll('i').forEach((bar, i) => {
+        bar.classList.toggle('on', i < v);
+        bar.classList.toggle('hi', i >= REGLAGES.BASE);
+      });
+    }
+    document.querySelectorAll('#setToggles button').forEach((b) => setToggleEl(b, !!s[b.dataset.set]));
+    document.querySelectorAll('#trackSeg button').forEach((b) => {
+      const on = s.track === b.dataset.track;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  // À chaque nouvel état du projecteur : on lui refait confiance une fois les appuis terminés.
+  function renderSettings() {
+    if (!setBuilt || $('setSheet').hidden) return;
+    if (setLocal && Date.now() - setLocalAt > 800) setLocal = null;
+    paintSettings();
+  }
+
+  $('setBtn').onclick = () => {
+    buildSettings();
+    setLocal = null;
+    paintSettings();
+    $('setSheet').hidden = false;
+    buzz();
+  };
+  const closeSettings = () => {
+    $('setSheet').hidden = true;
+  };
+  $('setClose').onclick = closeSettings;
+  $('setSheet').addEventListener('click', (e) => {
+    if (e.target === $('setSheet')) closeSettings();
+  });
+  $('setReset').onclick = () => changeSettings(REGLAGES.defaults(), { reset: true });
 
   $('profileBtn').onclick = openProfileSheet;
   $('sheetClose').onclick = closeSheet;

@@ -287,6 +287,13 @@
   body.introFlash #flash { display: flex; }
   @keyframes padFlash { 0% { opacity: 0.55; } 50% { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { #flash::before { animation: none; opacity: 0.3; } }
+  body.calm #flash::before { animation: none; opacity: 0.3; }
+
+  /* Réglages de la manette : la vibration de ce téléphone. */
+  #setBox .seg { width: min(440px, 100%); }
+  #setBox .seg button { min-height: 52px; font-weight: 700; }
+  #setBox .label { font: 700 12px/1 var(--font-display); letter-spacing: .08em; text-transform: uppercase; color: var(--label); }
+  #setBox .small { font-size: 14px; color: var(--text-dim); font-weight: 500; }
 </style>
 </head>
 <body>
@@ -310,6 +317,7 @@
     <button id="pause" class="c-orange" aria-label="Pause">⏸</button>
     <button id="restart" class="c-orange" aria-label="Recommencer la partie">↻</button>
     <button id="menu" class="c-red" aria-label="Quitter la partie et revenir au menu">☰ Menu</button>
+    <button id="setBtn" aria-label="Réglages de la manette">⚙</button>
     <button id="fs" aria-label="Plein écran">⛶</button>
   </div>
 </header>
@@ -365,6 +373,13 @@
   <p>Un ami scanne ce code avec son téléphone pour jouer avec toi. Jusqu'à 4 joueurs.</p>
   <img id="inviteQr" alt="QR code de la manette">
   <button id="inviteClose">Fermer</button>
+</div>
+<div id="setBox" class="overlay" role="dialog" aria-modal="true" aria-labelledby="setTitle" hidden>
+  <div class="logo" id="setTitle">Réglages</div>
+  <span class="label">Vibration de ce téléphone</span>
+  <div class="seg" id="vibeSeg" role="group" aria-label="Vibration"></div>
+  <p class="small">Le son, les sous-titres et les flashs se règlent sur la télécommande, avec ⚙.</p>
+  <button id="setClose" class="primary">Fermer</button>
 </div>
 <div id="banner" class="overlay" hidden>
   <div class="logo">Press start</div>

@@ -5,6 +5,8 @@
 // Les personnages viennent de public/arcade/combat (bandes de poses, voir persos.js). Écrit en ES5.
 (function (root) {
   'use strict';
+  // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
+  var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
   var ARCADE = root.ARCADE;
   if (!ARCADE) return;
@@ -247,11 +249,11 @@
       } else {
         if (lead.tapL) {
           S.modeSel = (S.modeSel + cards.length - 1) % cards.length;
-          X.Sound.play('tick');
+          X.Sound.play('click');
         }
         if (lead.tapR) {
           S.modeSel = (S.modeSel + 1) % cards.length;
-          X.Sound.play('tick');
+          X.Sound.play('click');
         }
         if (lead.pressed & KEY.FIRE) {
           S.mode = cards[S.modeSel].id;
@@ -276,28 +278,28 @@
         if (!p.ready && p.pressed & (KEY.JUMP | KEY.DOWN)) {
           // Saut ou ▼ : une ligne plus bas dans la grille.
           p.pick = (p.pick + cols) % n;
-          X.Sound.play('tick');
+          X.Sound.play('click');
           p.pressed &= ~KEY.JUMP;
         }
         if (!p.ready && p.pressed & KEY.UP) {
           // ▲ : une ligne plus haut.
           p.pick = (p.pick + n - cols % n) % n;
-          X.Sound.play('tick');
+          X.Sound.play('click');
         }
         if (!p.ready && p.tapL) {
           p.pick = (p.pick + n - 1) % n;
-          X.Sound.play('tick');
+          X.Sound.play('click');
         }
         if (!p.ready && p.tapR) {
           p.pick = (p.pick + 1) % n;
-          X.Sound.play('tick');
+          X.Sound.play('click');
         }
         if (p.pressed & KEY.FIRE && !p.ready) {
           p.ready = true;
-          X.Sound.play('coin');
+          X.Sound.play('powerup');
         } else if (p.pressed & KEY.JUMP && p.ready) {
           p.ready = false;
-          X.Sound.play('tick');
+          X.Sound.play('click');
         }
         p.pressed = 0;
       });
@@ -331,7 +333,8 @@
       t.onGround = false;
       t.floor = null;
       t.charged = false;
-      X.Sound.play('roar');
+      X.Sound.play('hit');
+      X.Sound.play('fall');
       S.flash = 0.2;
       if (by && by.p && !cfg.noKoPoints) by.p.pts += 1;
       if (cfg.onKO) cfg.onKO(E, t, by);
@@ -348,10 +351,10 @@
         dmg *= 0.2;
         kx *= 0.3;
         ky = 0;
-        X.Sound.play('tick');
+        X.Sound.play('bonk');
         X.sparks(t.x - dir * 0.3 * u, t.y - t.h * 0.6, '#ffffff', 8);
       } else {
-        X.Sound.play(dmg >= 12 ? 'slam' : 'stomp');
+        X.Sound.play(dmg >= 12 ? 'hit' : 'punch');
         X.sparks(t.x - dir * 0.2 * u, t.y - t.h * 0.6, by ? by.color : '#ffffff', dmg >= 12 ? 20 : 10);
       }
       var boost;
@@ -413,7 +416,7 @@
         }
       }
       f.comboT = 0.55;
-      X.Sound.play('shoot');
+      X.Sound.play('whoosh');
     }
 
     function shoot(f) {
@@ -447,7 +450,7 @@
 
     // Sorti de l'arène (tombé en bas, ou envoyé dans un bord du mur en Éjection).
     function fall(f) {
-      X.Sound.play('splash');
+      X.Sound.play(cfg.percent ? 'explode' : 'splash');
       if (cfg.onFall && cfg.onFall(E, f)) return;
       f.hp = Math.max(0, f.hp - 25);
       if (f.hp <= 0) {
@@ -697,7 +700,7 @@
         if (S.t <= 0) {
           S.phase = 'fight';
           banner(cfg.goText || 'Combattez !', 0.9);
-          X.Sound.play('roar');
+          X.Sound.play('whistle');
         }
       } else if (S.phase === 'fight') {
         S.roundT -= dt;
@@ -821,7 +824,7 @@
     function drawFighter(c, f, u) {
       var meta = PERSOS[f.id];
       if (!meta || f.out) return;
-      if (f.inv > 0 && f.state !== 'ko' && Math.floor(f.inv * 12) % 2) return;
+      if (f.inv > 0 && f.state !== 'ko' && Math.floor(f.inv * FX.hz(6) * 2) % 2) return;
       var scale = (2.2 * u * f.scale) / meta.height;
       var im = image(f.id);
       var bob = f.state === 'idle' ? Math.sin(A.t * 4 + f.x) * 0.03 * u : 0;
@@ -862,7 +865,7 @@
       }
       if (f.charged) {
         c.save();
-        c.globalAlpha = 0.5 + 0.3 * Math.sin(A.t * 25);
+        c.globalAlpha = 0.5 + 0.3 * Math.sin(A.t * FX.hz(4) * 6.283);
         c.fillStyle = meta.color;
         c.beginPath();
         c.arc(f.x + f.face * 0.55 * u * f.scale, f.y - f.h * 0.6, 0.22 * u, 0, Math.PI * 2);
@@ -1090,7 +1093,7 @@
           }
           if (S.phase === 'count' && S.bannerT <= 0) X.text(c, String(Math.ceil(S.t)), A.W / 2, A.H * 0.42, 1.3 * u, 'center', '#ffd426', true);
           if (S.flash > 0) {
-            c.fillStyle = 'rgba(255,255,255,' + (S.flash * 1.6).toFixed(2) + ')';
+            c.fillStyle = 'rgba(255,255,255,' + FX.flash(S.flash * 1.6).toFixed(2) + ')';
             c.fillRect(0, 0, A.W, A.H);
           }
         },

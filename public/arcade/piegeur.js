@@ -6,6 +6,8 @@
 // Écrit en ES5.
 (function (root) {
   'use strict';
+  // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
+  var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
   var ARCADE = root.ARCADE;
   if (!ARCADE) return;
@@ -81,7 +83,7 @@
     if (r.dead || r.inv > 0 || r.safe) return;
     r.dead = 1;
     X.sparks(r.x, r.y - r.h / 2, p.color, 22);
-    X.Sound.play('hurt');
+    X.Sound.play('tag');
     if (S.trapper && why !== 'monde') {
       S.trapper.pts += 2;
       X.toast('Piégé ! J' + S.trapper.n + ' +2', S.trapper.color);
@@ -215,7 +217,7 @@
       if (p === S.trapper) {
         if (bit === X.KEY.JUMP) {
           S.kind = (S.kind + 1) % TRAPS.length;
-          X.Sound.play('tick');
+          X.Sound.play('click');
           return;
         }
         if (S.charges < 1) {
@@ -224,7 +226,7 @@
         }
         if (place(p.x, p.y, TRAPS[S.kind].id)) {
           S.charges--;
-          X.Sound.play('stomp');
+          X.Sound.play('card_place');
         } else {
           X.Sound.play('bad');
         }
@@ -437,7 +439,7 @@
   function drawTrap(c, t, u) {
     if (t.kind === 'pics') {
       var on = t.t > 0.6;
-      var blink = !on && Math.floor(t.t * 10) % 2;
+      var blink = !on && Math.floor(t.t * FX.hz(5) * 2) % 2;
       c.save();
       c.globalAlpha = on ? 1 : blink ? 0.7 : 0.25;
       c.fillStyle = '#e8e8f0';
@@ -533,7 +535,7 @@
 
   function drawRunner(c, r, p, u) {
     if (r.dead > 0) return;
-    if (r.inv > 0 && Math.floor(r.inv * 10) % 2) return;
+    if (r.inv > 0 && Math.floor(r.inv * FX.hz(5) * 2) % 2) return;
     var x = r.x;
     var y = r.y;
     c.save();

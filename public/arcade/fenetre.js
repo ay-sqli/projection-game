@@ -80,12 +80,12 @@
     press: function (A, p, bit) {
       if (bit === X.KEY.JUMP) {
         p.food = ((p.food || 0) + 1) % FOODS.length;
-        X.Sound.play('tick');
+        X.Sound.play('click');
         return;
       }
       if (S.shots.filter(function (s) { return s.p === p; }).length >= 2) return;
       S.shots.push({ p: p, food: FOODS[p.food || 0], x0: p.x, y0: A.H + 0.5 * A.u, tx: p.x, ty: p.y, z: zAt(p.y), t: 0, dur: 0.45 + zAt(p.y) * 0.4 });
-      X.Sound.play('shoot');
+      X.Sound.play('whoosh');
     },
     update: function (A, dt) {
       if (!dt) return;
@@ -139,6 +139,7 @@
           s.p.pts += pts;
           hit.happy = 1.2;
           hit.gone = true;
+          X.Sound.play('chomp');
           X.Sound.play('chime');
           X.sparks(s.tx, s.ty, '#ff7ad9', 16);
           X.toast('Miam ! J' + s.p.n + ' +' + pts, s.p.color);

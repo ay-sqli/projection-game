@@ -90,7 +90,7 @@
     S.gold += bonus;
     if (owner) owner.pts += f.kind === 'costaud' ? 30 : 10;
     X.sparks(f.x, f.y - f.h / 2, f.kind === 'chauve' ? '#b38cff' : '#7dff8a', 12);
-    X.Sound.play('stomp');
+    X.Sound.play('explode8');
   }
 
   function stepFoe(f, dt) {
@@ -213,7 +213,7 @@
       if (!S.lay) return;
       if (bit === X.KEY.JUMP) {
         p.tower = ORDER[(ORDER.indexOf(p.tower || 'arc') + 1) % ORDER.length];
-        X.Sound.tone('square', 700, 900, 0.05, 0.05);
+        X.Sound.play('click');
         return;
       }
       var t = towerAt(p.x, p.y);
@@ -222,7 +222,7 @@
         if (S.gold < UPGRADE) return X.toast('Pas assez d\'or (' + UPGRADE + ')', '#ffd0a0');
         S.gold -= UPGRADE;
         t.lvl++;
-        X.Sound.play('chime');
+        X.Sound.play('powerup');
         X.sparks(t.x, t.y - 1.1 * A.u, '#ffe066', 12);
         return;
       }
@@ -239,7 +239,7 @@
       }
       S.gold -= def.cost;
       S.towers.push({ x: site.x, y: site.y, kind: p.tower || 'arc', lvl: 1, cool: 0, owner: p, aim: -Math.PI / 2 });
-      X.Sound.play('pop');
+      X.Sound.play('blocks');
       X.sparks(site.x, site.y - 0.5 * A.u, def.color, 10);
     },
     update: function (A, dt) {
@@ -254,7 +254,8 @@
         }
       } else if (!S.foes.length) {
         if (S.wave >= WAVES) {
-          X.finish('Victoire ! Le cristal est sauvé', 'Les ' + WAVES + ' vagues sont repoussées');
+          X.finish('Victoire ! Le cristal est sauvé', 'Les ' + WAVES + ' vagues sont repoussées',
+            A.players.length > 1 ? { label: 'L\'équipe', color: '#ffd426', team: true } : undefined);
           return;
         }
         S.breakT -= dt;
@@ -275,7 +276,7 @@
       S.shots = S.shots.filter(function (s) { return !s.dead; });
       if (S.hp <= 0) {
         S.hp = 0;
-        X.finish('Le cristal est détruit…', 'Vous avez tenu jusqu\'à la vague ' + S.wave);
+        X.finish('Le cristal est détruit…', 'Vous avez tenu jusqu\'à la vague ' + S.wave, false, true);
       }
     },
     draw: function (c, A, u) {

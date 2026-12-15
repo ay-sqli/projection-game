@@ -85,7 +85,7 @@
         updateOverlay();
       } else if (m.t === 'input') {
         // Chaque téléphone est une manette à part : il a son héros, jusqu'à 4 joueurs.
-        if (m.gone) releaseInput(m.src || 'tel');
+        if (m.gone) padGone(m.src || 'tel');
         else setInput(m.src || 'tel', m.k);
       } else if (m.t === 'gameCmd') {
         if (effMode() === 'arcade') ARCADE.command(m.cmd);
@@ -156,10 +156,13 @@
   function syncPads() {
     var list = state && Array.isArray(state.padList) ? state.padList : [];
     var mode = effMode();
+    // Une manette revenue à temps reprend son joueur.
+    list.forEach(function (src) { delete away[src]; });
     // Seules les manettes vraiment ouvertes sont des joueurs : un joueur de téléphone absent de la
-    // liste (son départ s'est perdu en route) quitte la partie.
-    GAME.prune(list);
-    if (window.ARCADE) ARCADE.prune(list);
+    // liste (son départ s'est perdu en route) quitte la partie, sauf s'il a encore le temps de revenir.
+    var keep = list.concat(Object.keys(away));
+    GAME.prune(keep);
+    if (window.ARCADE) ARCADE.prune(keep);
     list.forEach(function (src) {
       if (mode === 'game') GAME.connect(src);
       else if (mode === 'arcade' && window.ARCADE) ARCADE.connect(src);
@@ -169,6 +172,45 @@
   function releaseInput(src) {
     GAME.release(src);
     if (window.ARCADE) ARCADE.release(src);
+  }
+
+  // Un téléphone qui se coupe (écran en veille, Wi-Fi, page rechargée) garde son joueur un moment :
+  // il revient avec le même identifiant (manette.js) et retrouve tout, sa couleur, ses vies, ses points,
+  // ses cartes. Passé ce délai, son joueur quitte la partie. Un bandeau en haut du mur le signale.
+  var PAD_GRACE = 20000;
+  var away = {}; // identifiant de la manette → heure limite pour revenir
+  var hudPlayers = []; // joueurs de la partie en cours (numéro et manette), pour le bandeau
+  var awayEl = document.getElementById('away');
+  var awayShown = '';
+
+  function padGone(src) {
+    if (!/^pad\d+$/.test(src)) {
+      releaseInput(src);
+      return;
+    }
+    GAME.setInput(src, 0);
+    if (window.ARCADE) ARCADE.setInput(src, 0);
+    if (!away[src]) away[src] = Date.now() + PAD_GRACE;
+  }
+
+  function checkAway() {
+    var now = Date.now();
+    var lines = [];
+    Object.keys(away).forEach(function (src) {
+      if (now >= away[src]) {
+        delete away[src];
+        releaseInput(src);
+        return;
+      }
+      var p = null;
+      for (var i = 0; i < hudPlayers.length; i++) if (hudPlayers[i] && hudPlayers[i].src === src) p = hudPlayers[i];
+      if (p) lines.push('📵 Manette du joueur ' + p.n + ' coupée : elle a ' + Math.ceil((away[src] - now) / 1000) + ' s pour revenir');
+    });
+    var text = lines.join(' · ');
+    if (text === awayShown || !awayEl) return;
+    awayShown = text;
+    if (text) awayEl.textContent = text;
+    awayEl.classList.toggle('on', !!text);
   }
 
   // ---------- QR code et messages ----------
@@ -1090,6 +1132,27 @@
     ctx.restore();
   }
 
+  // Réglages généraux (reglages.js), à chaque image : volumes de chaque piste, flashs et tremblements
+  // lus par les jeux, son suspendu pendant une pause, et sous-titre de la voix en bas du mur.
+  var captionEl = document.getElementById('caption');
+  var captionShown = '';
+  function applySettings(mode) {
+    var R = window.REGLAGES;
+    var Sound = GAME.kit && GAME.kit.Sound;
+    if (!R || !state) return;
+    R.use(state.settings);
+    if (!Sound) return;
+    Sound.setVolumes(R.live);
+    var paused = (mode === 'game' && GAME.isPaused()) || (mode === 'arcade' && window.ARCADE && ARCADE.isPaused());
+    Sound.hold(paused);
+    var text = R.live.subs ? Sound.caption() : '';
+    if (text !== captionShown) {
+      captionShown = text;
+      if (text) captionEl.textContent = text;
+      captionEl.classList.toggle('on', !!text);
+    }
+  }
+
   function frame(now) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#000';
@@ -1097,6 +1160,8 @@
     var dt = Math.min(0.04, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
     var mode = effMode();
+    applySettings(mode);
+    checkAway();
     if (mode === 'home') {
       drawHome(now / 1000);
     } else if (mode === 'game') {
@@ -1472,6 +1537,7 @@
   // ---------- jeu : score vers les manettes, manette branchée au projecteur ----------
 
   GAME.onHud = function (hud, events) {
+    hudPlayers = hud && Array.isArray(hud.players) ? hud.players : [];
     send({ t: 'hud', hud: hud, events: events });
   };
   if (window.ARCADE) ARCADE.onHud = GAME.onHud;

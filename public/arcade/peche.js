@@ -76,7 +76,7 @@
     l.ty = Math.max(surface() + 0.6 * u, p.y);
     l.hx = p.x;
     l.hy = surface();
-    X.Sound.play('jump');
+    X.Sound.play('whoosh');
   }
 
   ARCADE.add('peche', {
@@ -105,7 +105,7 @@
       if (bit === X.KEY.JUMP) {
         if (l.state === 'wait' || l.state === 'cast' || l.state === 'bite') {
           reset(l);
-          X.Sound.play('tick');
+          X.Sound.play('reel');
         }
         return;
       }
@@ -118,6 +118,7 @@
         l.t = 0;
         f.caught = p;
         X.Sound.play(f.kind === 'dore' ? 'oneup' : 'splash');
+        X.Sound.play('reel');
       } else if (l.state === 'wait') {
         // Trop tôt : les poissons tout près prennent peur.
         X.Sound.play('bad');
@@ -191,7 +192,7 @@
                 lure.state = 'bite';
                 lure.t = f.kind === 'dore' ? 0.45 : f.kind === 'gros' ? 0.8 : 0.65;
                 lure.fish = f;
-                X.Sound.play('tick');
+                X.Sound.play('pop');
               }
             }
           } else {
@@ -229,7 +230,7 @@
           }
           if (l.t <= 0) {
             // Trop tard : il a filé.
-            X.Sound.play('ghost');
+            X.Sound.play('whoosh');
             reset(l);
           }
         } else if (l.state === 'catch') {

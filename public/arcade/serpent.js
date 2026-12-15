@@ -5,6 +5,8 @@
 // marque des points. Les meubles font rebondir. Écrit en ES5.
 (function (root) {
   'use strict';
+  // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
+  var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
   var ARCADE = root.ARCADE;
   if (!ARCADE) return;
@@ -81,7 +83,7 @@
     var u = A.u;
     var h = s.pts[0];
     X.sparks(h[0], h[1], p.color, 26);
-    X.Sound.play('slam');
+    X.Sound.play('explode8');
     // Le corps se transforme en étincelles à manger.
     for (var i = 6; i < s.pts.length; i += 6) S.food.push({ x: s.pts[i][0], y: s.pts[i][1], gold: false, t: 0, crumb: true });
     if (by && by !== p) {
@@ -180,7 +182,8 @@
         S.food.splice(f, 1);
         s.len += (fd.gold ? 1.6 : fd.crumb ? 0.3 : 0.6) * u;
         p.pts += fd.gold ? 5 : 1;
-        X.Sound.play(fd.gold ? 'chime' : 'coin');
+        X.Sound.play('chomp');
+        if (fd.gold) X.Sound.play('chime');
         X.sparks(fd.x, fd.y, fd.gold ? '#ffe066' : p.color, fd.gold ? 14 : 6);
       }
     }
@@ -296,7 +299,7 @@
     c.save();
     c.lineCap = 'round';
     c.lineJoin = 'round';
-    if (s.inv > 0 && Math.floor(s.inv * 8) % 2) c.globalAlpha = 0.45;
+    if (s.inv > 0 && Math.floor(s.inv * FX.hz(4) * 2) % 2) c.globalAlpha = 0.45;
     c.shadowColor = p.color;
     c.shadowBlur = 16;
     c.strokeStyle = p.color;

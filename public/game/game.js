@@ -3,6 +3,8 @@
 // Écrit en ES5 pour les vieux navigateurs Android.
 (function (root) {
   'use strict';
+  // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
+  var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
   var WORLD = root.WORLD;
   var KEY = { LEFT: 1, RIGHT: 2, JUMP: 4, FIRE: 8, UP: 16, DOWN: 32 };
@@ -89,8 +91,17 @@
     var ambNode = null;
     var musicName = 'music'; // musique du moment de la journée
     var ambName = null; // ambiance du moment (oiseaux, cigales, grillons…)
-    var prefs = { sfx: true, music: true };
+    // Pistes allumées (volume au-dessus de 0), d'après les réglages généraux (reglages.js).
+    var prefs = { sfx: true, music: true, voice: true, amb: true };
     var wantMusic = false; // vrai pendant la partie
+    var wantBg = false; // vrai pendant les petits jeux : la musique de fond seule, sans l'ambiance
+    var lastTrack = null; // musique de fond choisie dans les réglages, au dernier passage
+    // Une piste par sorte de son, chacune avec son volume : musique, bruitages, voix, ambiance
+    // (sons du moment de la journée, pluie, vent, feu). Toutes passent par le volume général.
+    var MASTER = 0.7; // volume général d'origine
+    var bus = {};
+    var levels = { master: 1, music: 1, sfx: 1, voice: 1, amb: 1 };
+    var held = false; // partie en pause : tout le son est suspendu
 
     function init() {
       if (ctx) return;
@@ -98,8 +109,13 @@
       if (!AC) return;
       try { ctx = new AC(); } catch (e) { return; }
       master = ctx.createGain();
-      master.gain.value = 0.7;
+      master.gain.value = MASTER * levels.master;
       master.connect(ctx.destination);
+      ['music', 'sfx', 'voice', 'amb'].forEach(function (k) {
+        bus[k] = ctx.createGain();
+        bus[k].gain.value = levels[k];
+        bus[k].connect(master);
+      });
       var xhr = new XMLHttpRequest();
       xhr.open('GET', 'game/sounds/sounds.json');
       xhr.onload = function () {
@@ -124,6 +140,9 @@
     // scripts/voix.js. Une seule phrase à la fois ; la musique et l'ambiance baissent pendant qu'elle parle.
     var voiceBufs = {};
     var voiceNode = null;
+    // Le texte de chaque phrase, pour les sous-titres, et la phrase sous-titrée en ce moment.
+    var voiceText = {};
+    var caption = { text: '', from: 0, until: 0 };
 
     function loadVoices() {
       var xhr = new XMLHttpRequest();
@@ -133,6 +152,7 @@
         try { list = JSON.parse(xhr.responseText); } catch (e) { return; }
         Object.keys(list || {}).forEach(function (name) {
           var file = typeof list[name] === 'string' ? list[name] : list[name] && list[name].file;
+          if (list[name] && typeof list[name].text === 'string') voiceText[name] = list[name].text;
           if (file) loadVoice(name, file);
         });
       };
@@ -150,17 +170,23 @@
       xhr.send();
     }
 
-    // Dit une phrase (après delay secondes) ; faux si elle n'est pas là ou si le son est coupé.
+    // Dit une phrase (après delay secondes) ; faux si elle n'est pas là ou si la voix est coupée.
+    // Son sous-titre s'affiche même quand la voix est coupée (s'il est demandé dans les réglages).
     function voice(name, delay) {
-      if (!prefs.sfx || !running() || !voiceBufs[name]) return false;
       var buf = voiceBufs[name];
+      if (voiceText[name]) {
+        var now = Date.now();
+        var from = now + (delay || 0) * 1000;
+        caption = { text: voiceText[name], from: from, until: from + ((buf ? buf.duration : 1.6) + 0.8) * 1000 };
+      }
+      if (!prefs.voice || !running() || !buf) return false;
       var t0 = ctx.currentTime + (delay || 0);
       if (voiceNode) {
         try { voiceNode.stop(t0); } catch (e) { /* déjà finie */ }
       }
       var src = ctx.createBufferSource();
       src.buffer = buf;
-      src.connect(master);
+      src.connect(bus.voice);
       src.start(t0);
       voiceNode = src;
       [musicNode, ambNode].forEach(function (n) {
@@ -199,7 +225,7 @@
 
     function unlock() {
       init();
-      if (ctx && ctx.state === 'suspended') {
+      if (ctx && ctx.state === 'suspended' && !held) {
         try {
           var p = ctx.resume();
           if (p && p.then) p.then(updateMusic, function () {});
@@ -223,7 +249,7 @@
       if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
       env(g, t0, vol, dur);
       o.connect(g);
-      g.connect(master);
+      g.connect(bus.sfx);
       o.start(t0);
       o.stop(t0 + dur + 0.02);
     }
@@ -243,7 +269,7 @@
       env(g, t0, vol, dur);
       src.connect(f);
       f.connect(g);
-      g.connect(master);
+      g.connect(bus.sfx);
       src.start(t0);
     }
 
@@ -283,7 +309,7 @@
     var loops = {};
     function setLoop(name, vol, freq, filterType) {
       if (!ctx) return;
-      var want = vol > 0.001 && prefs.sfx && wantLoops && running();
+      var want = vol > 0.001 && prefs.amb && wantLoops && running();
       var L = loops[name];
       if (!want) {
         if (L) {
@@ -313,7 +339,7 @@
         g.gain.linearRampToValueAtTime(vol, ctx.currentTime + 1);
         src.connect(f);
         f.connect(g);
-        g.connect(master);
+        g.connect(bus.amb);
         src.start();
         loops[name] = { src: src, gain: g, filter: f, name: name };
         return;
@@ -343,7 +369,7 @@
           g.gain.linearRampToValueAtTime(0.0001, t0 + (end - start));
         }
         src.connect(g);
-        g.connect(master);
+        g.connect(bus.sfx);
         src.start(t0, start, end - start);
         return;
       }
@@ -351,8 +377,8 @@
       if (SYNTH[name]) SYNTH[name]();
     }
 
-    // Une boucle (musique ou ambiance) qui arrive en fondu.
-    function loopNode(name, defVol) {
+    // Une boucle (musique ou ambiance) qui arrive en fondu, sur sa piste (track : 'music' ou 'amb').
+    function loopNode(name, defVol, track) {
       var o = opts[name] || {};
       var buf = buffers[name];
       var src = ctx.createBufferSource();
@@ -368,7 +394,7 @@
       g.gain.setValueAtTime(0.0001, t);
       g.gain.linearRampToValueAtTime(vol, t + 1.2);
       src.connect(g);
-      g.connect(master);
+      g.connect(bus[track]);
       src.start();
       return { src: src, gain: g, name: name, vol: vol };
     }
@@ -383,24 +409,34 @@
       } catch (e) { /* déjà arrêtée */ }
     }
 
+    // La musique à jouer : celle du moment de la journée, ou celle choisie dans les réglages
+    // (« Musique de fond »), ou aucune quand elle est désactivée (null).
+    function currentMusic() {
+      var R = root.REGLAGES;
+      return R && R.musicFor ? R.musicFor(R.live, musicName) : musicName;
+    }
+
     function updateMusic() {
       if (!ctx) return;
-      if (wantMusic && prefs.music) need(musicName);
-      var on = wantMusic && prefs.music && running() && !!buffers[musicName];
-      if (musicNode && (!on || musicNode.name !== musicName)) {
+      var name = currentMusic();
+      // La musique joue pendant la partie, et aussi pendant les petits jeux (wantBg).
+      var want = (wantMusic || wantBg) && prefs.music && !!name;
+      if (want) need(name);
+      var on = want && running() && !!buffers[name];
+      if (musicNode && (!on || musicNode.name !== name)) {
         fadeOut(musicNode);
         musicNode = null;
       }
-      if (on && !musicNode) musicNode = loopNode(musicName, 0.3);
-      // L'ambiance du moment suit le réglage des bruitages.
-      var amb = wantMusic && prefs.sfx ? ambName : null;
+      if (on && !musicNode) musicNode = loopNode(name, 0.3, 'music');
+      // L'ambiance du moment (oiseaux, cigales, grillons…) a sa propre piste.
+      var amb = wantMusic && prefs.amb ? ambName : null;
       if (amb) need(amb);
       var ambOn = !!amb && running() && !!buffers[amb];
       if (ambNode && (!ambOn || ambNode.name !== amb)) {
         fadeOut(ambNode);
         ambNode = null;
       }
-      if (ambOn && !ambNode) ambNode = loopNode(amb, 0.25);
+      if (ambOn && !ambNode) ambNode = loopNode(amb, 0.25, 'amb');
     }
 
     return {
@@ -424,16 +460,64 @@
         wantLoops = on;
         if (!on) Object.keys(loops).forEach(function (k) { setLoop(k, 0); });
       },
+      // Musique de fond seule (sans l'ambiance du moment), pour les petits jeux.
+      background: function (on) {
+        wantBg = !!on;
+        updateMusic();
+      },
       tone: function (type, f0, f1, dur, vol, delay) {
         if (prefs.sfx && running()) tone(type, f0, f1, dur, vol, delay);
       },
       noise: function (dur, vol, freq, delay) {
         if (prefs.sfx && running()) noise(dur, vol, freq, delay);
       },
-      setPrefs: function (s) {
-        prefs.sfx = s.sfx;
-        prefs.music = s.music;
+      // Volumes des réglages généraux (reglages.js) : { vol: { master, music, sfx, voice, amb } }, de 0 à 10.
+      setVolumes: function (settings) {
+        var R = root.REGLAGES;
+        if (!R) return;
+        var changed = false;
+        ['master', 'music', 'sfx', 'voice', 'amb'].forEach(function (k) {
+          var v = R.gain(settings, k);
+          if (v !== levels[k]) changed = true;
+          levels[k] = v;
+        });
+        // Autre musique de fond choisie (ou désactivée) : on change de musique en fondu.
+        var track = settings && settings.track;
+        if (track !== lastTrack) {
+          lastTrack = track;
+          changed = true;
+        }
+        if (!changed) return;
+        prefs.music = levels.master > 0 && levels.music > 0;
+        prefs.sfx = levels.master > 0 && levels.sfx > 0;
+        prefs.voice = levels.master > 0 && levels.voice > 0;
+        prefs.amb = levels.master > 0 && levels.amb > 0;
+        if (ctx) {
+          var t = ctx.currentTime;
+          master.gain.setTargetAtTime(MASTER * levels.master, t, 0.05);
+          Object.keys(bus).forEach(function (k) { bus[k].gain.setTargetAtTime(levels[k], t, 0.05); });
+          if (!prefs.amb) Object.keys(loops).forEach(function (k) { setLoop(k, 0); });
+          if (!prefs.voice && voiceNode) {
+            try { voiceNode.stop(); } catch (e) { /* déjà finie */ }
+          }
+        }
         updateMusic();
+      },
+      // Pause : tout le son s'arrête net (musique, ambiance, pluie…) et repart d'où il en était.
+      hold: function (on) {
+        on = !!on;
+        if (on === held) return;
+        held = on;
+        if (!ctx) return;
+        try {
+          var p = on ? ctx.suspend() : ctx.resume();
+          if (!on && p && p.then) p.then(updateMusic, function () {});
+        } catch (e) { /* le navigateur refuse : sans importance */ }
+      },
+      // Sous-titre de la phrase que dit la voix en ce moment ('' s'il n'y en a pas).
+      caption: function () {
+        var now = Date.now();
+        return now >= caption.from && now < caption.until ? caption.text : '';
       },
       // Musique et ambiance du moment de la journée ; elles changent en fondu.
       setTheme: function (music, amb) {
@@ -733,7 +817,7 @@
     G.sh = H;
     G.dpr = dpr;
     G.settings = WORLD.cleanSettings(state.game);
-    Sound.setPrefs(G.settings);
+    Sound.setVolumes(state.settings);
     // Nouvelles règles choisies sur la télécommande : on les explique avant de jouer.
     if (G.introMode !== undefined && G.settings.mode !== G.introMode) {
       if (G.intro <= 0) {
@@ -2453,7 +2537,7 @@
     for (var i = 0; i < G.fragiles.length; i++) {
       var p = G.fragiles[i];
       if (p.gone) {
-        if (p.back < 1 && Math.floor(G.t * 10) % 2) continue;
+        if (p.back < 1 && Math.floor(G.t * FX.hz(5) * 2) % 2) continue;
         c.save();
         if (c.setLineDash) c.setLineDash([0.15 * u, 0.12 * u]);
         c.strokeStyle = 'rgba(255,230,180,0.35)';
@@ -2463,7 +2547,7 @@
         c.restore();
         continue;
       }
-      var shake = p.crumble > 0 ? Math.sin(G.t * 70) * 0.05 * u : 0;
+      var shake = p.crumble > 0 ? FX.shake(Math.sin(G.t * 70) * 0.05 * u) : 0;
       c.save();
       c.translate(shake, 0);
       pathPoly(c, p.poly, true);
@@ -2839,7 +2923,7 @@
       c.fillStyle = lg;
       c.fillRect(h.x - lr, cy - lr, 2 * lr, 2 * lr);
     }
-    if (h.inv > 0 && Math.floor(G.t * 12) % 2 === 0) return;
+    if (h.inv > 0 && Math.floor(G.t * FX.hz(6) * 2) % 2 === 0) return;
     if (h.onGround) {
       c.fillStyle = 'rgba(0,0,0,0.22)';
       c.save();
@@ -2993,7 +3077,7 @@
     if (list.length) {
       var cw = Math.min(3 * u, (o.W * 0.86) / list.length);
       var x0 = cx - (list.length * cw) / 2;
-      var on = Math.floor(o.t * 4) % 2 === 0;
+      var on = Math.floor(o.t * FX.hz(2) * 2) % 2 === 0;
       for (i = 0; i < list.length; i++) {
         var p = list[i];
         var color = p.color || PLAYER_COLORS[p.n - 1];
@@ -3087,7 +3171,7 @@
     drawBackdrop(c, u);
     if (!G.world) return;
     // Secousse (coup du boss) : tout le monde tremble un court instant.
-    var shaking = G.shake > 0;
+    var shaking = G.shake > 0 && FX.live.shake;
     if (shaking) {
       c.save();
       c.translate(Math.sin(G.t * 90) * G.shake * 0.2 * u, Math.cos(G.t * 77) * G.shake * 0.2 * u);
@@ -3112,7 +3196,7 @@
     for (i = 0; i < G.hearts.length; i++) {
       var hp = G.hearts[i];
       if (hp.got) continue;
-      if (hp.drop && hp.life < 3 && Math.floor(G.t * 8) % 2 === 0) continue; // clignote avant de disparaître
+      if (hp.drop && hp.life < 3 && Math.floor(G.t * FX.hz(4) * 2) % 2 === 0) continue; // clignote avant de disparaître
       drawHeart(c, hp.x, hp.y + (hp.landed ? Math.sin(G.t * 2.5 + hp.phase) * 0.07 * u : 0), 0.52 * u);
     }
     for (i = 0; i < G.wolves.length; i++) {
@@ -3311,6 +3395,9 @@
     release: release,
     MAX_PLAYERS: MAX_PLAYERS,
     PLAYER_COLORS: PLAYER_COLORS,
+    isPaused: function () {
+      return !!G.paused && G.status === 'pause';
+    },
     command: function (cmd) {
       if (cmd === 'restart') {
         G.paused = false;

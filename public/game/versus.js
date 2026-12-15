@@ -7,6 +7,8 @@
 // Chaque manche gagnée donne une étoile. Module du jeu (game.js), écrit en ES5.
 (function (root) {
   'use strict';
+  // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
+  var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
   var GAME = root.GAME;
   if (!GAME || !GAME.kit) return;
@@ -231,7 +233,7 @@
         c.stroke();
         if (Math.random() < 0.3) K.particle(pc.bbox.x0 + Math.random() * (pc.bbox.x1 - pc.bbox.x0), pc.bbox.y0, 0, -1.5 * u, 0.5, '#ffb02e', 0.06 * u, 0);
       } else {
-        var blink = Math.floor(G.t * 8) % 2;
+        var blink = Math.floor(G.t * FX.hz(4) * 2) % 2;
         c.strokeStyle = blink ? '#ff8a3d' : '#ffe066';
         c.lineWidth = 0.12 * u;
         c.stroke();

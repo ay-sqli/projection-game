@@ -93,6 +93,7 @@
         });
         E.banner('Vague ' + W.wave + ' réussie !', 2);
         X.Sound.play('win');
+        X.Sound.play('applause');
         E.after(2.6, function () { nextWave(false); }, true);
       }
     },
@@ -144,7 +145,7 @@
     });
     E.respawn(f, true);
     f.inv = 0.6;
-    X.Sound.play('zap');
+    X.Sound.play('warp');
   }
 
   function gameOver() {

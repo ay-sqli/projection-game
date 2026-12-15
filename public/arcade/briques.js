@@ -4,6 +4,8 @@
 // au fond pendant quelques secondes. L'équipe a 3 balles. Écrit en ES5.
 (function (root) {
   'use strict';
+  // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
+  var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
   var ARCADE = root.ARCADE;
   if (!ARCADE) return;
@@ -144,7 +146,7 @@
       if (br.hp <= 0) {
         br.dead = true;
         if (b.last) b.last.pts += br.hard ? 20 : 10;
-        X.Sound.play('pop');
+        X.Sound.play(br.hard ? 'glass' : 'pop');
         for (var k = 0; k < 8; k++) X.particle(br.x + Math.random() * br.w, br.y + Math.random() * br.h, (Math.random() - 0.5) * 3 * u, Math.random() * 2 * u, 0.6, 'hsl(' + br.hue + ',80%,60%)', 0.07 * u, 12 * u);
         if (Math.random() < 0.12) S.drops.push({ x: br.x + br.w / 2, y: br.y + br.h / 2, kind: Math.random() < 0.5 ? 'multi' : 'large' });
       } else X.Sound.tone('square', 300, 300, 0.05, 0.06);
@@ -222,7 +224,7 @@
         if (S.shieldCool > 0) return;
         S.shield = 3;
         S.shieldCool = 15;
-        X.Sound.play('zap');
+        X.Sound.play('freeze');
       }
     },
     update: function (A, dt, rdt) {
@@ -260,7 +262,7 @@
         X.Sound.play('hurt');
         X.emit('hurt');
         if (S.lives <= 0) {
-          X.finish('Plus de balle !', 'Niveau ' + S.level + ' atteint');
+          X.finish('Plus de balle !', 'Niveau ' + S.level + ' atteint', false, true);
           return;
         }
         X.toast('Balle perdue : plus que ' + S.lives, '#ff8a8a');
@@ -274,7 +276,7 @@
         A.players.forEach(function (p) {
           if (!d.dead && Math.abs(d.x - p.padX) < paddleW(p) / 2 && Math.abs(d.y - py) < 0.4 * u) {
             d.dead = true;
-            X.Sound.play('chime');
+            X.Sound.play('powerup');
             if (d.kind === 'large') p.wide = 12;
             else {
               var src = S.balls.filter(function (o) { return !o.held; })[0];
@@ -293,6 +295,7 @@
         S.level++;
         X.toast('Niveau ' + S.level + ' !', '#ffe066');
         X.Sound.play('win');
+        X.Sound.play('applause');
         buildBricks();
         S.balls = [];
         newBall(A.players[0]);
@@ -365,7 +368,7 @@
         c.shadowBlur = 0;
       });
       if (S.shield > 0) {
-        c.fillStyle = 'rgba(120,230,255,' + (0.4 + 0.2 * Math.sin(A.t * 20)).toFixed(2) + ')';
+        c.fillStyle = 'rgba(120,230,255,' + (0.4 + 0.2 * Math.sin(A.t * FX.hz(3.2) * 6.283)).toFixed(2) + ')';
         c.fillRect(0, A.H - 0.3 * u, A.W, 0.12 * u);
       }
       for (i = 0; i < S.balls.length; i++) {

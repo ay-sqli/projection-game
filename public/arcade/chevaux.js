@@ -247,7 +247,7 @@
     S.phase = 'rolling';
     S.rollT = 0.75;
     for (var k = 0; k < 2; k++) S.dice[k] = S.force && S.force.length ? S.force.shift() : 1 + Math.floor(Math.random() * 6);
-    if (X.Sound) X.Sound.play('tick');
+    if (X.Sound) X.Sound.play('dice');
   }
 
   function rolled() {
@@ -309,7 +309,8 @@
       S.counts.push({ n: PRISE, kind: 'prise' });
       X.toast(seatName(s) + ' prend un pion de ' + seatName(v.seat) + ' : ' + PRISE + ' pas de bonus !', s.color);
       X.sparks(g.x0 + at.x * g.s, g.y0 + at.y * g.s, v.seat.color, 26);
-      if (X.Sound) X.Sound.play('stomp');
+      if (X.Sound) X.Sound.play('tag');
+      if (X.Sound) X.Sound.play('neigh');
       if (v.seat.p) X.emit('hurt@' + v.seat.p.src);
     });
     if (m.to === LAST) {
@@ -317,13 +318,14 @@
       if (s.p) s.p.pts = home;
       X.sparks(g.x0 + at.x * g.s, g.y0 + at.y * g.s, s.color, 30);
       if (X.Sound) X.Sound.play('chime');
+      if (X.Sound) X.Sound.play('applause');
       if (home === 4) {
         win(s);
         return;
       }
       S.counts.push({ n: ARRIVEE, kind: 'arrivée' });
       X.toast('Un pion de ' + seatName(s) + ' est arrivé (' + home + '/4) : ' + ARRIVEE + ' pas de bonus !', s.color);
-    } else if (X.Sound) X.Sound.play('jump');
+    } else if (X.Sound) X.Sound.play('gallop');
     // Encore des pas à jouer ? Sinon un double fait rejouer, et c'est au suivant.
     if (anyUsable(s)) choosePhase();
     else if (S.double) rollPrompt();

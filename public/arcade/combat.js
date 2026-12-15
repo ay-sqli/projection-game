@@ -56,9 +56,10 @@
       if (winner.p) winner.p.pts += 1;
       E.banner((winner.bot ? 'Le robot' : winner.label + ' (' + M.PERSOS[winner.id].label + ')') + ' gagne la manche !', 2.4);
       X.Sound.play('win');
+      X.Sound.play('applause');
     } else {
       E.banner('Égalité !', 2.4);
-      X.Sound.play('tick');
+      X.Sound.play('whistle');
     }
     E.after(2.6, afterRound);
   }

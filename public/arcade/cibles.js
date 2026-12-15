@@ -4,6 +4,8 @@
 // points. Six balles, Saut pour recharger. Écrit en ES5.
 (function (root) {
   'use strict';
+  // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
+  var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
   var ARCADE = root.ARCADE;
   if (!ARCADE) return;
@@ -69,13 +71,13 @@
       if (bit === X.KEY.JUMP) {
         if (p.ammo < AMMO && p.reload <= 0) {
           p.reload = 0.6;
-          X.Sound.tone('square', 300, 600, 0.12, 0.06);
+          X.Sound.play('reel');
         }
         return;
       }
       if (p.reload > 0) return;
       if (p.ammo <= 0) {
-        X.Sound.tone('square', 150, 120, 0.08, 0.06);
+        X.Sound.play('click');
         X.toast('J' + p.n + ' : recharge (Saut) !', p.color);
         return;
       }
@@ -94,13 +96,13 @@
         var d = Math.sqrt(dx * dx + dy * dy) / t.r;
         if (t.kind === 'bombe') {
           p.pts = Math.max(0, p.pts - 20);
-          X.Sound.play('slam');
+          X.Sound.play('explode');
           X.sparks(t.x, t.y, '#ff8a3d', 24);
           X.toast('Boum ! J' + p.n + ' −20', '#ff8a3d');
         } else {
           var pts = t.kind === 'or' ? 50 : d < 0.3 ? 30 : d < 0.65 ? 20 : 10;
           p.pts += pts;
-          X.Sound.play(t.kind === 'or' ? 'chest' : 'stomp');
+          X.Sound.play(t.kind === 'or' ? 'chest' : 'balloon');
           X.sparks(t.x, t.y, t.kind === 'or' ? '#ffe066' : '#ffffff', 14);
           S.holes.push({ x: p.x, y: p.y, t: 0.8, text: '+' + pts, color: p.color });
         }
@@ -205,7 +207,7 @@
       c.moveTo(t.x + r * 0.4, t.y - r * 0.7);
       c.quadraticCurveTo(t.x + r * 0.8, t.y - r * 1.2, t.x + r * 0.5, t.y - r * 1.35);
       c.stroke();
-      if (Math.floor(t.t * 12) % 2) {
+      if (Math.floor(t.t * FX.hz(6) * 2) % 2) {
         c.fillStyle = '#ffd23f';
         c.beginPath();
         c.arc(t.x + r * 0.5, t.y - r * 1.35, 0.08 * u, 0, Math.PI * 2);

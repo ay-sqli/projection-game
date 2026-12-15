@@ -4,6 +4,8 @@
 // pousse les héros et emporte des feuilles. Module du jeu (game.js), écrit en ES5.
 (function (root) {
   'use strict';
+  // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
+  var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
   var GAME = root.GAME;
   if (!GAME || !GAME.kit) return;
@@ -291,7 +293,7 @@
       }
       c.stroke();
       if (M.flash > 0) {
-        c.fillStyle = 'rgba(235,240,255,' + (0.55 * M.flash).toFixed(3) + ')';
+        c.fillStyle = 'rgba(235,240,255,' + FX.flash(0.55 * M.flash).toFixed(3) + ')';
         c.fillRect(0, 0, G.W, G.H);
       }
     } else if (M.kind === 'neige') {

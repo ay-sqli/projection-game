@@ -129,7 +129,7 @@
       if (Math.abs(pot.x - b.x) < 0.55 * u && Math.abs(pot.y - (b.y - b.h / 2)) < 0.65 * u) {
         S.pots.splice(i, 1);
         var n = paint(p, pot.x, pot.y, 2.2 * u);
-        X.Sound.play('splash');
+        X.Sound.play('splat');
         X.sparks(pot.x, pot.y, p.color, 30);
         X.toast('J' + p.n + ' : SPLASH ! +' + n, p.color);
       }

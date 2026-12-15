@@ -4,6 +4,8 @@
 // Contre l'ordinateur ou contre un joueur 2 (tous contre tous à trois ou quatre). Moteur : arcade/combat/moteur.js. ES5.
 (function (root) {
   'use strict';
+  // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
+  var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
   var ARCADE = root.ARCADE;
   var M = root.COMBAT_MOTEUR;
@@ -94,7 +96,7 @@
       E.drawSprite(c, f.id, M.PERSOS[f.id].roles.idle, x + 0.6 * u, top + 1.4 * u, 1.2 * u, 1);
       var p = Math.round(f.pct);
       var col = p < 50 ? '#ffffff' : p < 100 ? '#ffd426' : '#ff4a4a';
-      var shake = p >= 100 && f.flash > 0 ? Math.sin(A.t * 60) * 0.05 * u : 0;
+      var shake = p >= 100 && f.flash > 0 ? FX.shake(Math.sin(A.t * 60) * 0.05 * u) : 0;
       X.text(c, f.out ? '—' : p + '%', x + w * 0.62 + shake, top + 0.6 * u, 0.6 * u, 'center', col, true);
       for (var k = 0; k < LIVES; k++) {
         c.fillStyle = k < f.lives ? '#ff4a6a' : 'rgba(255,255,255,0.25)';

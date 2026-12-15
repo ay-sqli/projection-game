@@ -5,6 +5,8 @@
 // Le drapeau n'apparaît qu'une fois le golem vaincu. Module du jeu (game.js), écrit en ES5.
 (function (root) {
   'use strict';
+  // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
+  var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
   var GAME = root.GAME;
   if (!GAME || !GAME.kit) return;
@@ -90,6 +92,8 @@
       B.fire = [];
       G.score += 1500;
       K.Sound.play('roar');
+      K.Sound.play('explode');
+      K.Sound.play('applause');
       K.toast('Golem vaincu ! Le drapeau apparaît', '#ffe066');
     }
   }
@@ -299,7 +303,7 @@
     c.lineTo(x + R * 0.5, y + R * 2);
     c.stroke();
     // Tête.
-    var shake = B.hurtT > 0 ? Math.sin(G.t * 60) * 0.06 * u : 0;
+    var shake = B.hurtT > 0 ? FX.shake(Math.sin(G.t * 60) * 0.06 * u) : 0;
     stone(c, x + shake, y, R, B.hurtT > 0 ? '#ffd0c0' : '#a39888');
     c.beginPath();
     c.moveTo(x - R + shake, y + R * 0.6);

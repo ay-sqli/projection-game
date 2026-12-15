@@ -117,12 +117,15 @@
     });
     var z = S.zones[S.good];
     if (z) X.sparks(z.x, z.y, '#ffe066', 30);
-    X.Sound.play(any ? 'chime' : 'tick');
+    X.Sound.play(any ? 'chime' : 'bad');
+    if (any) X.Sound.play('applause');
   }
 
   ARCADE.add('quiz', {
     duration: 0,
-    start: function () {
+    start: function (A) {
+      // Chaque partie rend son joker à chaque joueur.
+      A.players.forEach(function (p) { p.jokerUsed = false; p.double = false; });
       S.order = shuffle(QUESTIONS.map(function (q, i) { return i; }));
       S.qi = 0;
       S.zones = X.zones(4);
@@ -139,7 +142,7 @@
         if (p.jokerUsed || p.choice >= 0) return;
         p.jokerUsed = true;
         p.double = true;
-        X.Sound.play('oneup');
+        X.Sound.play('powerup');
         X.toast('J' + p.n + ' joue son joker : ×2 !', p.color);
         return;
       }
@@ -151,7 +154,7 @@
       }
       p.choice = z.i;
       p.at = S.t;
-      X.Sound.play('pop');
+      X.Sound.play('click');
       if (A.players.every(function (o) { return o.choice >= 0; })) S.t = Math.min(S.t, 0.6);
     },
     update: function (A, dt) {

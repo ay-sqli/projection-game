@@ -62,7 +62,7 @@
     var h = S.hang;
     S.falling = { x: S.crane + Math.sin(h.swing) * 0.25 * A.u, y: craneY() + 0.9 * A.u + h.h, vy: 0, vx: 0, w: h.w, h: h.h, color: h.color, owner: h.owner };
     S.hang = null;
-    X.Sound.play('shoot');
+    X.Sound.play('whoosh');
   }
 
   function newSite() {
@@ -111,10 +111,10 @@
     b.vx = side * 2.5 * A.u;
     S.lost.push(b);
     S.lives--;
-    X.Sound.play('crumble');
+    X.Sound.play('fall');
     X.toast(S.lives > 0 ? 'Le bloc tombe ! Plus que ' + S.lives + ' vie' + (S.lives > 1 ? 's' : '') : 'La tour s\'écroule !', '#ff8a8a');
     if (S.lives <= 0) {
-      X.finish('La tour s\'écroule !', 'Chantier ' + A.round + ' · ' + S.blocks.length + ' blocs posés');
+      X.finish('La tour s\'écroule !', 'Chantier ' + A.round + ' · ' + S.blocks.length + ' blocs posés', false, true);
     }
   }
 
@@ -142,7 +142,8 @@
       p.pts += perfect ? 3 : 1;
       if (perfect) X.toast('Parfait ! J' + p.n + ' +3', p.color);
     }
-    X.Sound.play(perfect ? 'chime' : 'stomp');
+    X.Sound.play('blocks');
+    if (perfect) X.Sound.play('chime');
     X.sparks(b.x, b.y, perfect ? '#ffe066' : b.color, perfect ? 18 : 6);
     if (towerTop() <= S.goal) {
       A.players.forEach(function (o) { o.pts += 5; });
@@ -177,7 +178,7 @@
         var t = S.hang.w;
         S.hang.w = S.hang.h;
         S.hang.h = t;
-        X.Sound.play('pop');
+        X.Sound.play('click');
       }
     },
     // Stick vers le bas : on lâche le bloc, comme avec Lâcher (▲ le tourne, comme Tourner).

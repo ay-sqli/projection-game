@@ -40,6 +40,21 @@
   #padQr.on { display: flex; }
   #padQr img { width: 14vmin; height: 14vmin; background: #fff; padding: .7vmin; border-radius: 1vmin; border: .3vmin solid var(--ink); }
   #padQr strong { display: block; font: 900 2.6vmin/1.1 var(--font-display); text-transform: uppercase; color: var(--ink); }
+  /* Sous-titres de la voix du présentateur (réglage « Sous-titres de la voix »), en bas du mur. */
+  #caption {
+    position: absolute; left: 50%; bottom: 5vmin; transform: translateX(-50%); max-width: 80vw;
+    padding: 1vmin 2.4vmin; border-radius: 1.4vmin; background: rgba(2, 2, 3, .82); color: var(--white);
+    border: .3vmin solid var(--yellow); font: 700 3.4vmin/1.25 var(--font-body); text-align: center;
+    opacity: 0; transition: opacity .2s; pointer-events: none;
+  }
+  #caption.on { opacity: 1; }
+  /* Manette de téléphone coupée qui a encore le temps de revenir, au-dessus des sous-titres. */
+  #away {
+    position: absolute; left: 50%; bottom: 13vmin; transform: translateX(-50%); max-width: 90vw; display: none;
+    padding: .8vmin 2vmin; border-radius: 1.2vmin; background: var(--orange); color: var(--ink);
+    border: .3vmin solid var(--ink); font: 700 2.4vmin/1.25 var(--font-body); text-align: center;
+  }
+  #away.on { display: block; }
 </style>
 </head>
 <body>
@@ -56,11 +71,14 @@
   <span><strong>Manette</strong>Scanne pour jouer</span>
 </div>
 <div id="status"></div>
+<div id="caption" aria-hidden="true"></div>
+<div id="away" aria-hidden="true"></div>
 <script src="config.js"></script>
 <script src="vendor/peerjs.min.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="net.js"></script>
 <script src="examples.js"></script>
+<script src="reglages.js"></script>
 <script src="templates.js"></script>
 <script src="curves.js"></script>
 <script src="game/world.js"></script>

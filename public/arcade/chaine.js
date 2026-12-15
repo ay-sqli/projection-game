@@ -113,7 +113,7 @@
     press: function (A, p, bit) {
       if (bit === X.KEY.JUMP) {
         p.ang = ((p.ang || 0) + 1) % ANGLES.length;
-        X.Sound.play('tick');
+        X.Sound.play('click');
         return;
       }
       var hit = nearPlank(p.x, p.y);
@@ -129,7 +129,7 @@
       var mine = planksOf(p);
       if (mine.length >= PER_PLAYER) S.planks.splice(S.planks.indexOf(mine[0]), 1);
       S.planks.push(plankSeg(p.x, p.y, ANGLES[p.ang || 0], p));
-      X.Sound.play('stomp');
+      X.Sound.play('blocks');
     },
     update: function (A, dt) {
       if (!dt) return;

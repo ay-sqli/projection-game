@@ -16,6 +16,7 @@
   var HOST_KEY = 'pg-host'; // dernier projecteur rejoint par ce téléphone
   var PROFILE_PREFIX = 'pg-profile:';
   var LAST_KEY = 'pg-last';
+  var SETTINGS_KEY = 'pg-reglages'; // réglages généraux (son, sous-titres, flashs), pour tous les profils
   var PEER_OPTS = { debug: 1 };
 
   function lsGet(k) {
@@ -110,7 +111,13 @@
     },
     write: function (name, data) { lsSet(PROFILE_PREFIX + name, JSON.stringify(data)); },
     readLast: function () { return lsGet(LAST_KEY); },
-    writeLast: function (name) { lsSet(LAST_KEY, name); }
+    writeLast: function (name) { lsSet(LAST_KEY, name); },
+    readSettings: function () {
+      var raw = lsGet(SETTINGS_KEY);
+      if (!raw) return null;
+      try { return JSON.parse(raw); } catch (e) { return null; }
+    },
+    writeSettings: function (data) { lsSet(SETTINGS_KEY, JSON.stringify(data)); }
   };
 
   var host = null;

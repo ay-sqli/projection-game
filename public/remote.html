@@ -25,6 +25,25 @@
   #profileBtn { flex: 1; min-width: 0; text-align: left; display: flex; align-items: center; gap: 8px; }
   #profileBtn .tag { font: 700 9px/1 var(--font-display); letter-spacing: .08em; text-transform: uppercase; color: var(--label); }
   #profileName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+  #setBtn { flex: none; width: 48px; padding: 0; font-size: 22px; }
+
+  /* Réglages généraux : un curseur par piste de son, puis les interrupteurs de confort. */
+  .vol { display: flex; flex-direction: column; gap: 6px; }
+  .vol .volHead { display: flex; justify-content: space-between; font-weight: 700; }
+  .vol .volHead span { font-variant-numeric: tabular-nums; color: var(--text-dim); }
+  .vol .volRow { display: flex; align-items: center; gap: 8px; }
+  .vol .volRow > button { flex: none; width: 48px; padding: 0; font-size: 22px; }
+  .meter {
+    flex: 1; height: 44px; display: flex; gap: 3px; padding: 5px; touch-action: none; cursor: pointer;
+    background: var(--screen); border: var(--bw) solid var(--ink); border-radius: 10px;
+  }
+  .meter i { flex: 1; border-radius: 3px; background: rgba(255, 255, 255, .14); }
+  .meter i.on { background: var(--green); }
+  .meter i.on.hi { background: var(--yellow); }
+  .meter:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .setToggle { display: flex; flex-direction: column; gap: 4px; }
+  .setToggle button { justify-content: flex-start; text-align: left; min-height: 52px; }
+  .setToggle small { color: var(--text-dim); font-size: 13px; font-weight: 500; padding: 0 4px; }
   .caret { color: var(--blue-lo); }
   .tabs button { font: 800 12px/1 var(--font-display); text-transform: uppercase; letter-spacing: .04em; min-height: 46px; }
   .tabs button::before { margin-right: 8px; font-family: var(--font-body); }
@@ -196,6 +215,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z" fill="#ffffff" stroke="#020203" stroke-width="2" stroke-linejoin="round"/></svg>
     </button>
     <button id="profileBtn" aria-label="Changer de profil"><span class="tag">Profil</span><span id="profileName">…</span><span class="caret">▾</span></button>
+    <button id="setBtn" aria-label="Réglages : son, sous-titres, flashs">⚙</button>
     <span id="conn" class="led-pill" role="status" aria-label="Déconnecté"><span id="connText">Hors ligne</span></span>
   </div>
   <div class="seg tabs" role="group" aria-label="Mode">
@@ -384,6 +404,23 @@
   </div>
 </div>
 
+<!-- Réglages généraux : les mêmes pour tous les profils. -->
+<div id="setSheet" class="sheet" hidden>
+  <div class="sheetBody" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <h2 id="setTitle">Réglages</h2>
+    <h3 class="sheetHead">Son</h3>
+    <div id="volList" class="list"></div>
+    <div class="label">Musique de fond</div>
+    <div class="choices" id="trackSeg" role="group" aria-label="Musique de fond"></div>
+    <h3 class="sheetHead">Confort</h3>
+    <div id="setToggles" class="list"></div>
+    <div class="row">
+      <button id="setReset" class="c-orange grow">Rétablir par défaut</button>
+      <button id="setClose" class="primary grow">Fermer</button>
+    </div>
+  </div>
+</div>
+
 <!-- Fenêtre de question : remplace les fenêtres du navigateur (nom d'une forme, suppression, nouveau profil). -->
 <div id="dialog" class="sheet center" hidden>
   <form class="sheetBody" id="dlgForm" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
@@ -402,6 +439,7 @@
 <script src="vendor/peerjs.min.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="net.js"></script>
+<script src="reglages.js"></script>
 <script src="templates.js"></script>
 <script src="curves.js"></script>
 <script src="game/world.js"></script>

@@ -94,6 +94,7 @@
       }
     });
     X.Sound.play('win');
+    X.Sound.play('applause');
     if (T.stage >= STAGES) {
       var players = S.fighters.filter(function (f) { return !f.bot; });
       E.after(1.5, function () {

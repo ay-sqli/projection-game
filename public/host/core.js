@@ -15,6 +15,7 @@
   const SPACE = isNode ? require('../view/space.js') : root.SPACE;
   const SOLVER = isNode ? require('./solver.js') : root.SOLVER;
   const MODESLIST = isNode ? require('../modes.js') : root.MODES;
+  const REGLAGES = isNode ? require('../reglages.js') : root.REGLAGES;
   const PLANS = isNode ? require('../plans.js') : root.PLANS;
 
   const DEFAULT_PROFILE = 'Chambre';
@@ -34,6 +35,9 @@
   // (téléphone en veille, page rechargée ou fermée sans que la connexion le dise), elle ne compte
   // plus : son joueur quitte la partie, et revient dès que la manette reparle.
   const PAD_TIMEOUT = 7000;
+  // Identifiant qu'une manette se donne pour la durée de son onglet : des chiffres seulement, pour que
+  // son nom de joueur reste « pad » suivi de chiffres.
+  const PAD_ID_RE = /^\d{6,12}$/;
 
   // ---------- petits outils ----------
 
@@ -70,7 +74,8 @@
     return out;
   };
 
-  // storage : list() → noms, read(nom) → données ou null, write(nom, données), readLast(), writeLast(nom).
+  // storage : list() → noms, read(nom) → données ou null, write(nom, données), readLast(), writeLast(nom),
+  // et, s'ils existent, readSettings() / writeSettings(données) pour les réglages généraux.
   function create(opts) {
     const storage = opts.storage;
     const log = opts.log || function () {};
@@ -232,6 +237,33 @@
     if (state.shapes.length) state.sel.shape = state.shapes[0].id;
     refreshProfiles();
 
+    // Réglages généraux (son, sous-titres, flashs, tremblements) : les mêmes pour tous les profils.
+    // La première fois, ils reprennent les interrupteurs « Musique » et « Sons » du profil ouvert.
+    function loadSettings() {
+      let data = null;
+      try {
+        data = storage.readSettings ? storage.readSettings() : null;
+      } catch (e) {
+        data = null;
+      }
+      return data ? REGLAGES.clean(data) : REGLAGES.fromGame(state.game);
+    }
+    let settingsTimer = null;
+    function writeSettingsNow() {
+      clearTimeout(settingsTimer);
+      settingsTimer = null;
+      try {
+        if (storage.writeSettings) storage.writeSettings(state.settings);
+      } catch (e) {
+        log('Réglages non sauvegardés : ' + e.message);
+      }
+    }
+    function saveSettings() {
+      clearTimeout(settingsTimer);
+      settingsTimer = setTimeout(writeSettingsNow, 400);
+    }
+    state.settings = loadSettings();
+
     // Taille de l'image du projecteur en pixels, annoncée par l'écran du projecteur.
     let proj = { w: 1280, h: 720 };
 
@@ -337,6 +369,33 @@
 
     let lastHud = null; // score de l'équipe et liste des joueurs, envoyés par le projecteur
     let srcCount = 0;
+    // Rang d'arrivée de chaque manette, par identifiant : une manette qui revient garde son rang.
+    let arrivals = 0;
+    const padSince = new Map();
+
+    // Une manette se reconnecte (téléphone sorti de veille, Wi-Fi coupé, page rechargée) avec
+    // l'identifiant qu'elle s'est donné : elle reprend sa place, donc son joueur. Une ancienne connexion
+    // encore ouverte avec le même identifiant ne compte plus (elle ne joue plus et ne fait plus partir
+    // le joueur en se fermant).
+    function adoptPadId(ws, src) {
+      for (const c of clients) {
+        if (c === ws || c.src !== src) continue;
+        if (c.gm || c.wasGm) ws.wasGm = true;
+        c.src = null;
+        c.gm = false;
+        c.wasGm = false;
+        c.role = 'replaced';
+      }
+      ws.src = src;
+      const first = padSince.get(src);
+      if (first) {
+        ws.since = first.since;
+        ws.order = first.order;
+      } else {
+        padSince.set(src, { since: ws.since, order: ws.order });
+      }
+      if (ws.wasGm) revive(ws);
+    }
 
     function sendTo(role, msg) {
       const data = JSON.stringify(msg);
@@ -444,6 +503,8 @@
         case 'hello':
           ws.role = m.role === 'projector' || m.role === 'pad' ? m.role : 'remote';
           ws.since = Date.now();
+          ws.order = ++arrivals;
+          if (ws.role === 'pad' && typeof m.id === 'string' && PAD_ID_RE.test(m.id)) adoptPadId(ws, 'pad' + m.id);
           if (ws.role !== 'projector' && !ws.src) ws.src = (ws.role === 'pad' ? 'pad' : 'tel') + ++srcCount;
         // fallthrough : un écran de projecteur annonce aussi sa taille
         case 'size':
@@ -594,6 +655,18 @@
           state.game = WORLD.cleanSettings(next);
           return 'save';
         }
+        case 'settingsSet': {
+          // Réglages généraux : un volume ({ vol: { music: 6 } }), un interrupteur, ou tout remettre.
+          const next = m.reset === true ? REGLAGES.defaults() : JSON.parse(JSON.stringify(state.settings));
+          if (m.vol && typeof m.vol === 'object') {
+            for (const k of REGLAGES.VOLUMES) if (typeof m.vol[k] === 'number') next.vol[k] = m.vol[k];
+          }
+          for (const k of REGLAGES.TOGGLES) if (typeof m[k] === 'boolean') next[k] = m[k];
+          if (typeof m.track === 'string') next.track = m.track; // musique de fond choisie
+          state.settings = REGLAGES.clean(next);
+          saveSettings();
+          return 'show';
+        }
         case 'arcadeSet':
           // Petit jeu choisi : on y va tout de suite.
           state.arcade = MODESLIST.cleanArcade(Object.assign({}, state.arcade, { game: m.game }));
@@ -735,10 +808,10 @@
         if (c.role === 'remote') remotes++;
         else if (c.role === 'pad' && !c.stale) {
           pads++;
-          if (c.src && !c.gm) padList.push({ src: c.src, since: c.since || 0 });
+          if (c.src && !c.gm) padList.push({ src: c.src, order: c.order || 0 });
         }
       }
-      padList.sort((a, b) => a.since - b.since);
+      padList.sort((a, b) => a.order - b.order);
       const screens = screensInfo();
       lastScreens = JSON.stringify(screens);
       // Le profil en cours figure toujours dans la liste, même avant sa première sauvegarde.
@@ -812,6 +885,7 @@
       },
       flush() {
         if (saveTimer) saveNow();
+        if (settingsTimer) writeSettingsNow();
       },
       clients
     };

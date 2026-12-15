@@ -4,6 +4,8 @@
 // tout un instant (et fige les fantômes). Écrit en ES5.
 (function (root) {
   'use strict';
+  // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
+  var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
   var ARCADE = root.ARCADE;
   if (!ARCADE) return;
@@ -124,7 +126,7 @@
       if (S.creakT <= 0) {
         // Un craquement dans le noir, de temps en temps.
         S.creakT = 6 + Math.random() * 8;
-        X.Sound.noise(0.25, 0.08, 300 + Math.random() * 400);
+        X.Sound.play('door');
       }
       for (var i = 0; i < S.ghosts.length; i++) {
         var g = S.ghosts[i];
@@ -233,7 +235,7 @@
       d.setTransform(dpr, 0, 0, dpr, 0, 0);
       d.globalCompositeOperation = 'source-over';
       d.clearRect(0, 0, A.W, A.H);
-      var night = A.status === 'end' ? 0.5 : 0.97 - S.flash * 1.6;
+      var night = A.status === 'end' ? 0.5 : 0.97 - FX.flash(S.flash * 1.6);
       d.fillStyle = 'rgba(0,0,6,' + Math.max(0.15, night).toFixed(3) + ')';
       d.fillRect(0, 0, A.W, A.H);
       d.globalCompositeOperation = 'destination-out';

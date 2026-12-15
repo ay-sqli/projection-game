@@ -206,7 +206,7 @@
     if (ev.wall || ev.edge) {
       // Rebond contre un mur.
       b.vx = -vxBefore * 0.5;
-      if (Math.abs(vxBefore) > 4 * u) X.Sound.tone('triangle', 400, 300, 0.05, 0.05);
+      if (Math.abs(vxBefore) > 4 * u) X.Sound.play('roll');
     }
     if (ev.landed && wasAir) {
       if (b.floor && b.floor.piece && b.floor.piece.mat === 'trampo') {
@@ -219,7 +219,7 @@
         b.vy = -b.lastVy * 0.3;
         b.onGround = false;
         b.floor = null;
-        X.Sound.tone('triangle', 300, 200, 0.06, 0.07);
+        X.Sound.play('bonk');
       }
     }
     b.lastVy = b.vy;

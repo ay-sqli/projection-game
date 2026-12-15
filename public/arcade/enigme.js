@@ -6,6 +6,8 @@
 // Tout le monde joue ensemble. Écrit en ES5.
 (function (root) {
   'use strict';
+  // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
+  var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
   var ARCADE = root.ARCADE;
   if (!ARCADE) return;
@@ -128,6 +130,7 @@
       var bonus = 10 + Math.round(Math.max(0, A.left) / 10);
       A.players.forEach(function (p) { p.pts += bonus; });
       A.left += 40;
+      X.Sound.play('door');
       X.Sound.play('chest');
       X.toast('La porte s\'ouvre ! +' + bonus + ' et +40 s', '#8dffb4');
     } else {
@@ -155,7 +158,7 @@
       if (bit === X.KEY.JUMP) {
         if (S.typed) {
           S.typed = S.typed.slice(0, -1);
-          X.Sound.play('tick');
+          X.Sound.play('click');
         }
         return;
       }
@@ -163,11 +166,11 @@
       if (!k) return;
       if (k === '⌫') {
         S.typed = S.typed.slice(0, -1);
-        X.Sound.play('tick');
+        X.Sound.play('click');
         return;
       }
       S.typed += k;
-      X.Sound.tone('square', 880, 880, 0.06, 0.06);
+      X.Sound.play('click');
       if (S.typed.length >= S.code.length) check();
     },
     update: function (A, dt) {
@@ -189,7 +192,7 @@
       }
     },
     timeUp: function () {
-      X.finish('Le temps est écoulé !', (A.round - 1) + ' pièce' + (A.round > 2 ? 's' : '') + ' ouverte' + (A.round > 2 ? 's' : ''));
+      X.finish('Le temps est écoulé !', (A.round - 1) + ' pièce' + (A.round > 2 ? 's' : '') + ' ouverte' + (A.round > 2 ? 's' : ''), false);
     },
     draw: function (c, A, u) {
       // Une vieille pièce : papier peint à motifs, meubles en bois.
@@ -352,7 +355,7 @@
 
   function drawPad(c, u) {
     var p = S.pad;
-    var dx = S.shake > 0 ? Math.sin(A.t * 60) * 0.08 * u : 0;
+    var dx = S.shake > 0 ? FX.shake(Math.sin(A.t * 60) * 0.08 * u) : 0;
     c.save();
     c.translate(dx, 0);
     if (root.ART) {

@@ -4,6 +4,8 @@
 // Contre l'ordinateur (deux robots) ou contre les autres joueurs. Moteur : arcade/combat/moteur.js. ES5.
 (function (root) {
   'use strict';
+  // Réglages généraux (reglages.js) : flashs adoucis, clignotements ralentis, tremblements coupés.
+  var FX = root.REGLAGES || { live: { calm: false, shake: true }, flash: function (a) { return a; }, hz: function (f) { return f; }, shake: function (v) { return v; } };
 
   var ARCADE = root.ARCADE;
   var M = root.COMBAT_MOTEUR;
@@ -83,7 +85,7 @@
     drawUnder: function (E, c, u) {
       if (!Z.w) return;
       var col = Z.owner ? Z.owner.color : Z.contested ? '#ff4a4a' : '#ffd426';
-      var warn = Z.t < 3 && Math.floor(Z.t * 6) % 2;
+      var warn = Z.t < 3 && Math.floor(Z.t * FX.hz(3) * 2) % 2;
       c.save();
       // Un rayon de lumière qui tombe sur le meuble.
       var g = c.createLinearGradient(0, Z.y - 5 * u, 0, Z.y);
@@ -126,7 +128,7 @@
     Z.owner = null;
     if (!first) {
       E.banner('La couronne change de meuble !', 1.2);
-      X.Sound.play('zap');
+      X.Sound.play('twinkle');
     }
   }
 
