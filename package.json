@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/*.test.js",
-    "pages": "node scripts/pages-preview.js"
+    "pages": "node scripts/pages-preview.js",
+    "voix": "node scripts/voix.js"
   },
   "dependencies": {
     "qrcode": "^1.5.4",

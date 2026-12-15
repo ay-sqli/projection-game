@@ -72,6 +72,8 @@
     A.players.push(p);
     A.players.sort(function (a, b) { return a.n - b.n; });
     if (A.game && A.game.join) A.game.join(A, p);
+    // Un joueur qui arrive en pleine partie : la voix l'accueille.
+    if (A.status === 'play' && A.players.length > 1) say('nouveau_joueur');
     return p;
   }
 
@@ -124,9 +126,26 @@
     return info ? Math.min(16, 7 + (info.hint || '').length / 30) : 0;
   }
 
+  // La voix off du présentateur (voir Sound.voice dans game/game.js et scripts/voix.js).
+  function say(name, delay) {
+    return !!(Sound && Sound.voice && Sound.voice(name, delay));
+  }
+
+  // Qui la voix annonce à la fin : un joueur, le robot, toute l'équipe, sinon « fin de la partie ».
+  function winnerVoice() {
+    var w = A.winner;
+    if (!w) return 'fin';
+    if (w.team) return 'gagne_equipe';
+    if (w.n >= 1 && w.n <= 4 && !w.label) return 'gagne_j' + w.n;
+    if (/robot/i.test(w.label || '')) return 'gagne_robot';
+    return 'bravo';
+  }
+
   function start(id, intro) {
     A.paused = false;
     A.wantIntro = false;
+    A.saidGo = false;
+    A.saidTen = false;
     A.intro = intro ? introLength(id) : 0;
     A.introMax = A.intro;
     A.introAt = Date.now();
@@ -153,6 +172,8 @@
     });
     A.left = A.game && A.game.duration ? A.game.duration : 0;
     if (A.game && A.world) A.game.start(A);
+    // Avec l'explication, la voix annonce le jeu.
+    if (A.intro > 0) say('jeu_' + id);
   }
 
   function restart() {
@@ -176,6 +197,7 @@
     A.players.forEach(function (p) { p.won = !!A.winner && (A.winner === p || !!A.winner.team); });
     startParty();
     if (Sound) Sound.play('win');
+    say(winnerVoice(), 0.5);
     A.events.push('win');
   }
 
@@ -232,11 +254,20 @@
     if (A.status === 'ready' && A.intro > 0) {
       A.intro = Math.max(0, A.intro - dt);
     } else if (A.status === 'ready') {
+      // Le compte à rebours commence : « Prêts ? Partez ! »
+      if (!A.saidGo) {
+        A.saidGo = true;
+        say('partez');
+      }
       A.timer -= dt;
       if (A.timer <= 0) A.status = 'play';
     } else if (A.status === 'play') {
       if (A.game && A.game.duration) {
         A.left -= dt;
+        if (!A.saidTen && A.game.duration >= 30 && A.left <= 10) {
+          A.saidTen = true;
+          say('dix_secondes');
+        }
         if (A.left <= 0) {
           A.left = 0;
           if (A.game.timeUp) A.game.timeUp(A);

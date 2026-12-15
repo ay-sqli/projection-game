@@ -116,6 +116,61 @@
         updateMusic();
       };
       xhr.send();
+      loadVoices();
+    }
+
+    // ---------- la voix off ----------
+    // Les phrases du présentateur : voix/voix.json (nom → fichier), fichiers générés avec Gemini par
+    // scripts/voix.js. Une seule phrase à la fois ; la musique et l'ambiance baissent pendant qu'elle parle.
+    var voiceBufs = {};
+    var voiceNode = null;
+
+    function loadVoices() {
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', 'voix/voix.json');
+      xhr.onload = function () {
+        var list;
+        try { list = JSON.parse(xhr.responseText); } catch (e) { return; }
+        Object.keys(list || {}).forEach(function (name) {
+          var file = typeof list[name] === 'string' ? list[name] : list[name] && list[name].file;
+          if (file) loadVoice(name, file);
+        });
+      };
+      xhr.send();
+    }
+
+    function loadVoice(name, file) {
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', 'voix/' + encodeURIComponent(file));
+      xhr.responseType = 'arraybuffer';
+      xhr.onload = function () {
+        if (xhr.status !== 200) return;
+        ctx.decodeAudioData(xhr.response, function (buf) { voiceBufs[name] = buf; }, function () {});
+      };
+      xhr.send();
+    }
+
+    // Dit une phrase (après delay secondes) ; faux si elle n'est pas là ou si le son est coupé.
+    function voice(name, delay) {
+      if (!prefs.sfx || !running() || !voiceBufs[name]) return false;
+      var buf = voiceBufs[name];
+      var t0 = ctx.currentTime + (delay || 0);
+      if (voiceNode) {
+        try { voiceNode.stop(t0); } catch (e) { /* déjà finie */ }
+      }
+      var src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(master);
+      src.start(t0);
+      voiceNode = src;
+      [musicNode, ambNode].forEach(function (n) {
+        if (!n) return;
+        var g = n.gain.gain;
+        g.cancelScheduledValues(t0);
+        g.setTargetAtTime(n.vol * 0.3, t0, 0.08);
+        g.setTargetAtTime(n.vol, t0 + buf.duration + 0.15, 0.35);
+      });
+      return true;
     }
 
     function need(name) {
@@ -315,7 +370,7 @@
       src.connect(g);
       g.connect(master);
       src.start();
-      return { src: src, gain: g, name: name };
+      return { src: src, gain: g, name: name, vol: vol };
     }
 
     function fadeOut(node) {
@@ -351,6 +406,7 @@
     return {
       unlock: unlock,
       play: play,
+      voice: voice,
       // Le son ne part qu'après un geste sur cette page (clic ou touche) : règle des navigateurs.
       blocked: function () { return !running(); },
       music: function (on) {
@@ -801,6 +857,7 @@
     });
     G.status = G.paused ? 'pause' : 'ready';
     G.timer = 1.8;
+    if (!G.paused && G.players.length) Sound.voice(n > 1 ? 'niveau_suivant' : 'partez');
     call('level', n, lay);
   }
 
@@ -1587,6 +1644,7 @@
     G.status = 'over';
     G.timer = 1.2;
     Sound.play('lose');
+    Sound.voice('perdu', 0.5);
     emit('lose');
   }
 
@@ -1597,6 +1655,7 @@
     G.winText = text || '';
     if (!G.versus) G.score += 500;
     Sound.play('win');
+    Sound.voice('niveau_reussi', 0.6);
     emit('win');
     call('won');
   }

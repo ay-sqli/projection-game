@@ -1,0 +1,112 @@
+{
+  "jeu_memoire": {
+    "file": "jeu_memoire.mp3",
+    "text": "Mémoire lumineuse !",
+    "voice": "AI Studio"
+  },
+  "jeu_serpent": {
+    "file": "jeu_serpent.mp3",
+    "text": "Serpent de lumière !",
+    "voice": "AI Studio"
+  },
+  "jeu_briques": {
+    "file": "jeu_briques.mp3",
+    "text": "Casse-briques !",
+    "voice": "AI Studio"
+  },
+  "jeu_defense": {
+    "file": "jeu_defense.mp3",
+    "text": "Défense de base !",
+    "voice": "AI Studio"
+  },
+  "jeu_bille": {
+    "file": "jeu_bille.mp3",
+    "text": "Bille à guider !",
+    "voice": "AI Studio"
+  },
+  "jeu_cibles": {
+    "file": "jeu_cibles.mp3",
+    "text": "Tir aux cibles !",
+    "voice": "AI Studio"
+  },
+  "jeu_lampe": {
+    "file": "jeu_lampe.mp3",
+    "text": "Lampe torche !",
+    "voice": "AI Studio"
+  },
+  "perdu": {
+    "file": "perdu.mp3",
+    "text": "Oh non, perdu ! On réessaie ?",
+    "voice": "AI Studio"
+  },
+  "niveau_reussi": {
+    "file": "niveau_reussi.mp3",
+    "text": "Niveau réussi ! Bravo !",
+    "voice": "AI Studio"
+  },
+  "niveau_suivant": {
+    "file": "niveau_suivant.mp3",
+    "text": "Niveau suivant ! Prêts ? Partez !",
+    "voice": "AI Studio"
+  },
+  "fin": {
+    "file": "fin.mp3",
+    "text": "Fin de la partie !",
+    "voice": "AI Studio"
+  },
+  "bravo": {
+    "file": "bravo.mp3",
+    "text": "Bravo !",
+    "voice": "AI Studio"
+  },
+  "gagne_equipe": {
+    "file": "gagne_equipe.mp3",
+    "text": "Bravo, toute l'équipe a gagné !",
+    "voice": "AI Studio"
+  },
+  "gagne_robot": {
+    "file": "gagne_robot.mp3",
+    "text": "Le robot gagne ! Ce sera pour la prochaine fois !",
+    "voice": "AI Studio"
+  },
+  "gagne_j4": {
+    "file": "gagne_j4.mp3",
+    "text": "Le joueur quatre gagne !",
+    "voice": "AI Studio"
+  },
+  "gagne_j3": {
+    "file": "gagne_j3.mp3",
+    "text": "Le joueur trois gagne !",
+    "voice": "AI Studio"
+  },
+  "gagne_j2": {
+    "file": "gagne_j2.mp3",
+    "text": "Le joueur deux gagne !",
+    "voice": "AI Studio"
+  },
+  "gagne_j1": {
+    "file": "gagne_j1.mp3",
+    "text": "Le joueur un gagne !",
+    "voice": "AI Studio"
+  },
+  "nouveau_joueur": {
+    "file": "nouveau_joueur.mp3",
+    "text": "Un nouveau joueur arrive !",
+    "voice": "AI Studio"
+  },
+  "dix_secondes": {
+    "file": "dix_secondes.mp3",
+    "text": "Plus que dix secondes !",
+    "voice": "AI Studio"
+  },
+  "partez": {
+    "file": "partez.mp3",
+    "text": "Prêts ? Partez !",
+    "voice": "AI Studio"
+  },
+  "bienvenue": {
+    "file": "bienvenue.mp3",
+    "text": "Bienvenue dans la salle de jeux ! Choisis ton jeu !",
+    "voice": "AI Studio"
+  }
+}

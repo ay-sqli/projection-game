@@ -110,10 +110,15 @@
   }
 
   // Chaque partie démarre et s'arrête avec son mode : le jeu, les petits jeux, les ambiances.
+  var welcomedAt = 0;
+
   function enterMode(mode) {
     if (mode === 'game') GAME.enter();
     else if (mode === 'arcade' && window.ARCADE) ARCADE.enter();
     else if (mode === 'ambiance' && window.AMBI) AMBI.enter();
+    // De retour à l'accueil : la voix souhaite la bienvenue (pas plus d'une fois toutes les 5 minutes).
+    var Sound = GAME.kit && GAME.kit.Sound;
+    if (mode === 'home' && Sound && Sound.voice && Date.now() - welcomedAt > 300000 && Sound.voice('bienvenue')) welcomedAt = Date.now();
   }
 
   function leaveMode(mode) {
